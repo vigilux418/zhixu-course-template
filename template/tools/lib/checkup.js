@@ -71,6 +71,72 @@ function checkup(only) {
     }
   };
 
+  /** 跳过引擎自己的按钮图标和读毕印章，只查作者写的图。 */
+  const authorSvgs = () =>
+    [...main.querySelectorAll('svg')].filter((svg) => visible(svg) && !svg.matches('.zx-icon, .zx-seal'));
+
+  /** 图的名字：有编号用图号（如“图 4-1”），没有编号但带 id 用“图 #id”，否则用“图”。 */
+  const figureName = (svg) => {
+    const figure = svg.closest('figure');
+    const label = figure?.querySelector(':scope > figcaption')?.dataset.label;
+    if (label) return label;
+    return figure?.id ? `图 #${figure.id}` : '图';
+  };
+
+  /** 把屏幕矩形折算回这张 SVG 自己的 viewBox 坐标系（兼容非零或负原点、窄屏缩放与打印）。 */
+  const svgCoords = (svg) => {
+    const frame = svg.getBoundingClientRect();
+    if (frame.width <= 0 || frame.height <= 0) return null;
+    const vb = svg.viewBox?.baseVal;
+    const hasVb = Boolean(vb && vb.width > 0 && vb.height > 0);
+    const scale = hasVb ? Math.min(frame.width / vb.width, frame.height / vb.height) : 1;
+    const originX = hasVb ? frame.left + (frame.width - vb.width * scale) / 2 - vb.x * scale : frame.left;
+    const originY = hasVb ? frame.top + (frame.height - vb.height * scale) / 2 - vb.y * scale : frame.top;
+    const view = hasVb
+      ? { left: vb.x, right: vb.x + vb.width, top: vb.y, bottom: vb.y + vb.height }
+      : { left: 0, right: frame.width, top: 0, bottom: frame.height };
+    const boxOf = (el) => {
+      const rect = el.getBoundingClientRect();
+      return {
+        left: (rect.left - originX) / scale,
+        right: (rect.right - originX) / scale,
+        top: (rect.top - originY) / scale,
+        bottom: (rect.bottom - originY) / scale,
+        width: rect.width / scale,
+        height: rect.height / scale
+      };
+    };
+    return { view, scale, boxOf };
+  };
+
+  /** 把元素自身的局部包围盒映射到 target 的局部坐标系，兼容旋转、平移与缩放；退化时返回 null。 */
+  const localBoundsIn = (el, target) => {
+    const box = el.getBBox();
+    if (box.width <= 0 && box.height <= 0) return null;
+    const from = el.getScreenCTM();
+    const to = target.getScreenCTM();
+    if (!from || !to || Math.abs(to.a * to.d - to.b * to.c) < 1e-9) return null;
+    const rel = to.inverse().multiply(from);
+    const xs = [];
+    const ys = [];
+    for (const [x, y] of [
+      [box.x, box.y],
+      [box.x + box.width, box.y],
+      [box.x, box.y + box.height],
+      [box.x + box.width, box.y + box.height]
+    ]) {
+      const point = new DOMPoint(x, y).matrixTransform(rel);
+      xs.push(point.x);
+      ys.push(point.y);
+    }
+    return {
+      left: Math.min(...xs),
+      right: Math.max(...xs),
+      top: Math.min(...ys),
+      bottom: Math.max(...ys)
+    };
+  };
+
   const checks = {
     'boot/failed'() {
       if (!html.classList.contains('zx-failed')) return;
@@ -236,11 +302,12 @@ function checkup(only) {
 
     /* 图里的文字伸出了画面：伸出去的部分会被裁掉 */
     'svg/text-out'() {
-      for (const svg of main.querySelectorAll('svg')) {
-        if (!visible(svg)) continue;
-        const frame = svg.getBoundingClientRect();
+      for (const svg of authorSvgs()) {
+        const coords = svgCoords(svg);
+        if (!coords) continue;
+        const frame = coords.view;
         for (const text of svg.querySelectorAll('text')) {
-          const box = text.getBoundingClientRect();
+          const box = coords.boxOf(text);
           const out = Math.max(
             frame.left - box.left,
             box.right - frame.right,
@@ -255,12 +322,50 @@ function checkup(only) {
       }
     },
 
+    /* 显式声明了 <g data-node> 的节点分组里，文字超出了它所属的矩形框（按矩形局部坐标比较，兼容旋转节点） */
+    'svg/text-box'() {
+      for (const svg of authorSvgs()) {
+        const coords = svgCoords(svg);
+        if (!coords) continue;
+        for (const node of svg.querySelectorAll('g[data-node]')) {
+          if (node.parentElement?.closest('g[data-node]')) continue;
+          const rects = [...node.querySelectorAll('rect')].filter((el) => el.closest('g[data-node]') === node);
+          if (rects.length !== 1) continue;
+          const rect = rects[0];
+          const frame = rect.getBBox();
+          const rectCtm = rect.getScreenCTM();
+          if (frame.width <= 0 || frame.height <= 0 || !rectCtm) continue;
+          const scaleX = Math.hypot(rectCtm.a, rectCtm.b) / coords.scale || 1;
+          const scaleY = Math.hypot(rectCtm.c, rectCtm.d) / coords.scale || 1;
+          const texts = [...node.querySelectorAll('text')].filter((el) => el.closest('g[data-node]') === node);
+          for (const text of texts) {
+            const box = localBoundsIn(text, rect);
+            if (!box || box.right - box.left <= 0) continue;
+            const sides = [
+              ['左', (frame.x - box.left) * scaleX],
+              ['右', (box.right - (frame.x + frame.width)) * scaleX],
+              ['上', (frame.y - box.top) * scaleY],
+              ['下', (box.bottom - (frame.y + frame.height)) * scaleY]
+            ].filter(([, over]) => over > 1.5);
+            if (sides.length) {
+              const words = text.textContent.trim().slice(0, 12);
+              const detail = sides.map(([dir, over]) => `${dir}侧 ${Math.round(over)}`).join('、');
+              const label = figureName(svg);
+              const owner = label === '图' ? '图里的' : `${label} 里的`;
+              report('svg/text-box', `${place(svg)}：${owner}文字“${words}”超出了节点框（${detail}，SVG 单位）`);
+            }
+          }
+        }
+      }
+    },
+
     /* 图里的两段文字叠在一起 */
     'svg/text-overlap'() {
-      for (const svg of main.querySelectorAll('svg')) {
-        if (!visible(svg)) continue;
+      for (const svg of authorSvgs()) {
+        const coords = svgCoords(svg);
+        if (!coords) continue;
         const texts = [...svg.querySelectorAll('text')]
-          .map((text) => ({ words: text.textContent.trim().slice(0, 12), box: text.getBoundingClientRect() }))
+          .map((text) => ({ words: text.textContent.trim().slice(0, 12), box: coords.boxOf(text) }))
           .filter(({ box }) => box.width > 0);
         texts.forEach((first, index) => {
           for (const second of texts.slice(index + 1)) {

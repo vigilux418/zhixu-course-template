@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const { TEMPLATE_DIR, loadCjsModule } = require('./files');
 const { sourceOffset } = require('./html');
-const { attr, attrText, closest, getAttr, hasClass, firstNonText, textOf } = require('./dom');
+const { attr, attrText, closest, descendants, getAttr, hasClass, firstNonText, textOf } = require('./dom');
 const { isExternal, schemeOf } = require('./refs');
 
 const REPO_KATEX_PATH = path.join(TEMPLATE_DIR, 'vendor', 'katex', 'katex.min.js');
@@ -78,13 +78,51 @@ function checkPlayer(player, report, site) {
   if (flaw) report.error(player, 'player/src', flaw);
 }
 
+const SVG_NUMBER = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
+
+/** SVG 2 viewBox：四个有限数，以空白和/或单个逗号分隔；原点可为 0 或负数，宽和高必须大于 0。 */
+function isValidViewBox(value) {
+  const trimmed = value.trim();
+  if (!trimmed || /^,|,$|,\s*,/.test(trimmed)) return false;
+  const parts = trimmed.split(/\s*,\s*|\s+/);
+  if (parts.length !== 4) return false;
+  const numbers = parts.map((part) => (SVG_NUMBER.test(part) ? Number(part) : NaN));
+  return numbers.every(Number.isFinite) && numbers[2] > 0 && numbers[3] > 0;
+}
+
 function checkSvg(svg, report) {
-  if (!getAttr(svg, 'viewBox')) {
-    report.error(svg, 'svg/viewbox', '<svg> 必须有 viewBox（注意大小写），这样图才能随页面缩放');
+  const viewBox = getAttr(svg, 'viewBox');
+  if (!viewBox || !isValidViewBox(viewBox.value)) {
+    report.error(
+      viewBox || svg,
+      'svg/viewbox',
+      '<svg> 必须有合法的 viewBox（四个有限数，且宽、高大于 0；注意大小写），这样图才能随页面缩放'
+    );
   }
   const labelled = attr(svg, 'role') === 'img' && attrText(svg, 'aria-label') !== '';
   if (!labelled && attr(svg, 'aria-hidden') !== 'true') {
     report.warn(svg, 'svg/label', '<svg> 要用 role="img" 和 aria-label 说明内容；纯装饰的图写 aria-hidden="true"');
+  }
+}
+
+/** 显式声明的节点分组：<g data-node> 写在 <svg> 里，不能嵌套，包含恰好一个 <rect> 和至少一个 <text>。 */
+function checkSvgNode(element, report) {
+  const inSvg = Boolean(closest(element.parent, (node) => node.name === 'svg'));
+  if (element.name !== 'g' || !inSvg) {
+    report.error(element, 'svg/node', 'data-node 只能写在 <svg> 里的 <g> 上，用来把一个矩形框和它的标签绑成一组');
+    return;
+  }
+  if (closest(element.parent, (node) => getAttr(node, 'data-node') !== undefined)) {
+    report.error(element, 'svg/node', '<g data-node> 不能嵌套在另一个 <g data-node> 里');
+    return;
+  }
+  const own = [...descendants(element)].filter(
+    (node) => closest(node.parent, (ancestor) => getAttr(ancestor, 'data-node') !== undefined) === element
+  );
+  const rects = own.filter((node) => node.name === 'rect');
+  const texts = own.filter((node) => node.name === 'text');
+  if (rects.length !== 1 || texts.length < 1) {
+    report.error(element, 'svg/node', '<g data-node> 里要包含恰好一个 <rect> 和至少一个 <text>');
   }
 }
 
@@ -105,6 +143,7 @@ function checkMedia(lesson, report, site) {
     if (hasClass(element, 'math')) checkMath(element, lesson, report, katexLib);
     if (element.name === 'img') checkImage(element, report, site);
     if (element.name === 'svg') checkSvg(element, report);
+    if (getAttr(element, 'data-node') !== undefined) checkSvgNode(element, report);
     if (PLAYERS.includes(element.name)) checkPlayer(element, report, site);
     if (['img', 'svg', ...PLAYERS].includes(element.name)) checkPlacement(element, report);
   }

@@ -11,11 +11,17 @@ const { launchBrowser } = require('./browser');
 const { checkup } = require('./checkup');
 const { padTo } = require('./report');
 
-/* 打印那一项按 A4 纸去掉页边距之后的版心宽度来排；断行的检查在这里没有意义，只看放不放得下 */
+/* 打印那一项按 A4 纸去掉页边距之后的版心宽度来排；断行的检查在这里没有意义，只看放不放得下和展开后的图 */
 const VIEWS = [
   { label: '1440 宽', width: 1440, height: 900 },
   { label: '390 宽', width: 390, height: 844 },
-  { label: '打印', width: 673, height: 960, media: 'print', only: ['page/overflow', 'table/crushed', 'media/broken'] }
+  {
+    label: '打印',
+    width: 673,
+    height: 960,
+    media: 'print',
+    only: ['page/overflow', 'table/crushed', 'media/broken', 'svg/text-out', 'svg/text-overlap', 'svg/text-box']
+  }
 ];
 const BOOT_TIMEOUT = 10000;
 const FONT_NAMES = { 'Zhixu Serif': '正文字体', 'Zhixu Kai': '楷体', 'Zhixu Mono': '等宽字体' };
@@ -35,11 +41,12 @@ const ADVICE = {
   'line/stretched': '这一行里有一长串不能断开的字符（网址、标识符）：放进 <code>，或者改短',
   'media/broken': '核对图片的路径和文件名（大小写也要一致），图片要放在课程目录里',
   'svg/text-out': '把这段文字挪回画面里，或者把 viewBox 改大',
+  'svg/text-box': '把节点里的 <rect> 加宽或加高，或者把文字改短、分两行排',
   'svg/text-overlap': '把这两段文字的位置拉开，或者把文字改短',
   'font/system': '内置字体没有用上：确认 template/fonts/ 完整；如果文件都在，这是引擎的缺陷'
 };
 
-/* —— 下面三个函数会被送进页面里运行，函数体不能引用外面的任何东西 —— */
+/* —— 下面这些函数会被送进页面里运行，函数体不能引用外面的任何东西 —— */
 
 /** 等引擎启动完、字体到位。返回 'ok' 或 'timeout'。 */
 function settled(timeout) {
@@ -52,6 +59,18 @@ function settled(timeout) {
     };
     tick();
   });
+}
+
+/** 打印媒体模拟不会自动触发 beforeprint：显式触发以展开折叠块，并等打印布局与字体稳定。 */
+function preparePrint() {
+  dispatchEvent(new Event('beforeprint'));
+  void document.body.offsetHeight;
+  return document.fonts.ready.then(() => undefined);
+}
+
+/** 结束打印体检后成对触发 afterprint，恢复折叠块开合状态、手风琴分组与主题。 */
+function restorePrint() {
+  dispatchEvent(new Event('afterprint'));
 }
 
 /**
@@ -109,8 +128,26 @@ async function examine(page, url, view) {
   if ((await page.evaluate(settled, BOOT_TIMEOUT)) === 'timeout') {
     return [{ rule: 'boot/timeout', message: `${BOOT_TIMEOUT / 1000} 秒内没有启动完成`, times: 1 }];
   }
-  const issues = await page.evaluate(checkup, view.only);
-  if (!view.media) issues.push(...(await fontIssues(page)));
+  let issues;
+  if (view.media === 'print') {
+    await page.evaluate(preparePrint);
+    let checkError = null;
+    try {
+      issues = await page.evaluate(checkup, view.only);
+    } catch (error) {
+      checkError = error;
+      throw error;
+    } finally {
+      try {
+        await page.evaluate(restorePrint);
+      } catch (restoreError) {
+        if (!checkError) throw restoreError;
+      }
+    }
+  } else {
+    issues = await page.evaluate(checkup, view.only);
+    issues.push(...(await fontIssues(page)));
+  }
   for (const text of new Set(page.errors)) issues.unshift({ rule: 'console/error', message: text.slice(0, 200) });
   return merge(issues);
 }

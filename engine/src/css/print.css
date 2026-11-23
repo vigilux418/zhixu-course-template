@@ -149,6 +149,10 @@
     min-width: 0 !important;
   }
 
+  .zx-code-ref {
+    text-decoration: none !important;
+  }
+
   .zx-table,
   div.zx-math {
     overflow: visible !important;

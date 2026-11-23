@@ -105,7 +105,7 @@ function codeLineCount(pre) {
 /** 代码块显示的行号范围：data-lines 给出起始行号，默认从 1 开始。 */
 function codeLineRange(pre) {
   const first = Number(attr(pre, 'data-lines')) || 1;
-  return { first, last: first + codeLineCount(pre) - 1 };
+  return { first, last: first + (codeLineCount(pre) - 1) };
 }
 
 function termOf(dfn) {

@@ -2,7 +2,11 @@
 /* 各个组件看起来对不对：字体、颜色、对齐、题型的区分。 */
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { ENGINE, course, makeCourse, newContext, open } = require('./harness');
+const fs = require('fs');
+const path = require('path');
+const { ENGINE, PACKED, course, makeCourse, newContext, open } = require('./harness');
+
+const AXE = require.resolve('axe-core/axe.min.js');
 
 test('B01 代码块用的是内置的等宽字体，代码里的汉字不落到宋体', async () => {
   const context = await newContext();
@@ -432,3 +436,229 @@ test('正文的字重：普通屏幕上的浅底主题加重到 460；深色主�
   assert.deepEqual(await weights({ deviceScaleFactor: 2 }, '?theme=light'), ['400', '400', '400', '400']);
   assert.deepEqual(await weights(null, '?theme=light', { font: 'sans' }), ['400', '400', '400', '400']);
 });
+
+test('代码讲解：单行、连续区间与前导零兼容；反向悬停只亮当前行；独立标签按钮可聚焦且无嵌套交互；宽标签不撞正文', async () => {
+  const codeLines = Array.from({ length: 21 }, (_, index) => `step_${index + 1} = ${index + 1}`).join('\n');
+  const root = makeCourse('code-notes-range', {
+    'lesson.html': [
+      '<section id="notes-demo">',
+      '<h2>多行代码讲解</h2>',
+      `<pre data-lang="python" data-lines="100"><code>${codeLines}</code></pre>`,
+      '<ol class="code-notes">',
+      '  <li data-line="100">单行讲解，里面可以带 <a href="#notes-demo">本节链接</a> 与 <dfn data-def="示例术语。">术语</dfn>。</li>',
+      '  <li data-line="102-106">外层区间：覆盖 102 到 106 行。</li>',
+      '  <li data-line="104-105">内层重叠区间：只强调 104 到 105 行。</li>',
+      '  <li data-line="0110">兼容前导零：解析为第 110 行。</li>',
+      '  <li data-line="112-112">同起止行归一为第 112 行。</li>',
+      '  <li data-line="100-120">三位数宽区间标签，测试窄屏下不压正文。</li>',
+      '</ol>',
+      '</section>'
+    ].join('\n')
+  });
+
+  const context = await newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await open(context, root, 'lesson.html');
+  assert.deepEqual(page.errors, [], '含 0110、112-112、100-120 的讲解不应报错');
+
+  const state = () =>
+    page.evaluate(() => ({
+      labels: [...document.querySelectorAll('.code-notes .zx-code-ref')].map((el) => el.textContent),
+      litLines: [...document.querySelectorAll('.zx-line.is-lit')].map((el) => Number(el.dataset.line)),
+      litNotes: [...document.querySelectorAll('.code-notes > li.is-lit')].map((el) => el.dataset.line),
+      pressed: [...document.querySelectorAll('.code-notes .zx-code-ref[aria-pressed="true"]')].map(
+        (el) => el.closest('li').dataset.line
+      )
+    }));
+
+  assert.deepEqual((await state()).labels, [
+    '第 100 行',
+    '第 102–106 行',
+    '第 104–105 行',
+    '第 110 行',
+    '第 112 行',
+    '第 100–120 行'
+  ]);
+
+  // 悬停连续区间讲解：精确点亮整段
+  await page.locator('.code-notes > li[data-line="102-106"]').hover();
+  assert.deepEqual(await state(), {
+    labels: ['第 100 行', '第 102–106 行', '第 104–105 行', '第 110 行', '第 112 行', '第 100–120 行'],
+    litLines: [102, 103, 104, 105, 106],
+    litNotes: ['102-106'],
+    pressed: []
+  });
+
+  // 悬停前导零 0110 与 112-112：分别点亮第 110 行和第 112 行
+  await page.locator('.code-notes > li[data-line="0110"]').hover();
+  assert.deepEqual((await state()).litLines, [110]);
+  await page.locator('.code-notes > li[data-line="112-112"]').hover();
+  assert.deepEqual((await state()).litLines, [112]);
+
+  // 反向悬停重叠代码行 104：只点亮第 104 行与覆盖它的全部讲解，不铺满 100–120
+  await page.locator('.zx-line[data-line="104"]').hover();
+  assert.deepEqual((await state()).litLines, [104]);
+  assert.deepEqual((await state()).litNotes, ['102-106', '104-105', '100-120']);
+  await page.mouse.move(5, 5);
+  assert.deepEqual((await state()).litLines, []);
+
+  // 键盘聚焦独立按钮点亮整段，回车切换锁定，再按取消
+  const refBtn = page.locator('.code-notes > li[data-line="104-105"] .zx-code-ref');
+  await refBtn.focus();
+  assert.deepEqual((await state()).litLines, [104, 105]);
+  await page.keyboard.press('Enter');
+  assert.deepEqual((await state()).pressed, ['104-105']);
+  await refBtn.evaluate((el) => el.blur());
+  assert.deepEqual((await state()).litLines, [104, 105], '锁定后失焦仍保持点亮');
+  await refBtn.click();
+  assert.deepEqual((await state()).pressed, []);
+  assert.deepEqual((await state()).litLines, []);
+
+  // 混合输入：鼠标停在前一条讲解（102-106）上时按 Tab 迁焦到 104-105，新焦点立即接管高亮；随后鼠标操作恢复联动
+  await page.locator('.code-notes > li[data-line="102-106"]').hover();
+  assert.deepEqual((await state()).litLines, [102, 103, 104, 105, 106]);
+  await page.locator('.code-notes > li[data-line="102-106"] .zx-code-ref').focus();
+  await page.keyboard.press('Tab');
+  assert.equal(
+    await page.evaluate(() => document.activeElement?.closest('li')?.dataset.line),
+    '104-105',
+    '按一次 Tab 焦点应落到下一条讲解按钮'
+  );
+  assert.deepEqual(
+    (await state()).litLines,
+    [104, 105],
+    '鼠标仍停在 102-106 时，Tab 聚焦 104-105 应立即切换点亮 104–105 行'
+  );
+  assert.deepEqual((await state()).litNotes, ['104-105']);
+  // 随后移动鼠标到另一条讲解与代码行：鼠标联动仍然正常
+  await page.locator('.code-notes > li[data-line="112-112"]').hover();
+  assert.deepEqual((await state()).litLines, [112], '键盘接管之后，鼠标移到另一条讲解应恢复点亮');
+  await page.locator('.zx-line[data-line="100"]').hover();
+  assert.deepEqual((await state()).litLines, [100], '鼠标移到代码行应恢复反向点亮');
+  await page.mouse.move(5, 5);
+  await page.evaluate(() => document.activeElement?.blur());
+  assert.deepEqual((await state()).litLines, []);
+
+  // 无障碍复核：含链接和术语的讲解条不触发 nested-interactive 等违规
+  await page.addScriptTag({ path: AXE });
+  const axeViolations = await page.evaluate(async () => {
+    const res = await window.axe.run('.code-notes', {
+      runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'] }
+    });
+    return res.violations.map((item) => item.id);
+  });
+  assert.deepEqual(axeViolations, [], '独立行号按钮下 axe-core 应当零违规');
+
+  // 三档视口下宽标签“第 100–120 行”都不顶到讲解正文起点，也不横向溢出
+  for (const width of [320, 390, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    const geometry = await page.evaluate(() => {
+      const li = document.querySelector('.code-notes > li[data-line="100-120"]');
+      const ref = li.querySelector('.zx-code-ref').getBoundingClientRect();
+      const body = li.querySelector('.zx-code-note-body').getBoundingClientRect();
+      return {
+        gap: Math.round((body.left - ref.right) * 10) / 10,
+        overflowing: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1
+      };
+    });
+    assert.ok(geometry.gap >= 4, `${width} 宽下标签与正文之间应有清晰间距（实际 ${geometry.gap}px）`);
+    assert.equal(geometry.overflowing, false, `${width} 宽下整页不应横向溢出`);
+  }
+
+  await context.close();
+});
+
+test('代码讲解（触屏）：长代码目标行在屏外时，点按行号标签自动滚动到目标行并点亮整段，再点按取消', async () => {
+  const longCode = Array.from({ length: 65 }, (_, index) => `line_${index + 1} = ${index + 1}`).join('\n');
+  const root = makeCourse('code-notes-touch', {
+    'lesson.html': [
+      '<section id="long-code">',
+      '<h2>长代码跳转</h2>',
+      `<pre data-lang="python" data-lines><code>${longCode}</code></pre>`,
+      '<ol class="code-notes">',
+      '  <li data-line="3-5">开头的三行在长代码滚到底部后会离开屏幕。</li>',
+      '  <li data-line="62">末尾的收尾行。</li>',
+      '</ol>',
+      '</section>'
+    ].join('\n')
+  });
+
+  const context = await newContext({
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: ENGINE !== 'firefox'
+  });
+  const page = await open(context, root, 'lesson.html');
+
+  const firstRef = page.locator('.code-notes > li[data-line="3-5"] .zx-code-ref');
+  await firstRef.scrollIntoViewIfNeeded();
+  const before = await page.evaluate(
+    () => document.querySelector('.zx-line[data-line="3"]').getBoundingClientRect().bottom
+  );
+  assert.ok(before < 52, `点按前第 3 行应在屏外或书眉上方（bottom=${before}）`);
+
+  await firstRef.tap();
+  const after = await page.evaluate(() => {
+    const header = document.querySelector('.zx-header').getBoundingClientRect().bottom;
+    const line3 = document.querySelector('.zx-line[data-line="3"]').getBoundingClientRect();
+    return {
+      inView: line3.top >= header - 1 && line3.bottom <= innerHeight + 1,
+      litLines: [...document.querySelectorAll('.zx-line.is-lit')].map((el) => Number(el.dataset.line)),
+      pressed: document.querySelector('.code-notes > li[data-line="3-5"] .zx-code-ref').getAttribute('aria-pressed')
+    };
+  });
+  assert.deepEqual(after, { inView: true, litLines: [3, 4, 5], pressed: 'true' });
+
+  // 滚回讲解并再次点按：取消锁定高亮
+  await firstRef.scrollIntoViewIfNeeded();
+  await firstRef.tap();
+  const cleared = await page.evaluate(() => ({
+    litLines: [...document.querySelectorAll('.zx-line.is-lit')].map((el) => Number(el.dataset.line)),
+    pressed: document.querySelector('.code-notes > li[data-line="3-5"] .zx-code-ref').getAttribute('aria-pressed')
+  }));
+  assert.deepEqual(cleared, { litLines: [], pressed: 'false' });
+
+  await context.close();
+});
+
+test(
+  '代码讲解（防御）：未通过校验的超长错误区间和超安全整数起始行号不卡死页面，且保留讲解正文',
+  { skip: PACKED && '未通过静态校验的讲义只在目录版里直接打开' },
+  async () => {
+    const root = makeCourse('code-notes-unbounded', {
+      'lesson.html': '<section id="one"><h2>占位</h2><p>占位。</p></section>'
+    });
+    const file = path.join(root, 'lesson.html');
+    const unchecked = [
+      '<section id="one">',
+      '<h2>未校验的超长区间与超安全整数</h2>',
+      '<pre data-lang="text" data-lines data-mark="1-100000000"><code>第一行\n第二行</code></pre>',
+      '<ol class="code-notes">',
+      '  <li data-line="1-10000">超长错误区间只应匹配实际渲染的两行。</li>',
+      '</ol>',
+      '<pre data-lang="text" data-lines="9007199254740992"><code>甲\n乙</code></pre>',
+      '<ol class="code-notes">',
+      '  <li data-line="9007199254740992">超出安全整数时页面照常启动，正文依然可读。</li>',
+      '</ol>',
+      '</section>'
+    ].join('\n');
+    fs.writeFileSync(
+      file,
+      fs.readFileSync(file, 'utf8').replace('<section id="one"><h2>占位</h2><p>占位。</p></section>', unchecked)
+    );
+
+    const context = await newContext();
+    const page = await open(context, root, 'lesson.html');
+    assert.deepEqual(page.errors, []);
+
+    const texts = await page.locator('.zx-code-note-body').allTextContents();
+    assert.deepEqual(texts, ['超长错误区间只应匹配实际渲染的两行。', '超出安全整数时页面照常启动，正文依然可读。']);
+
+    // 悬停 1-10000：立即只点亮实际渲染的 1、2 行
+    await page.locator('.code-notes > li[data-line="1-10000"]').hover();
+    const lit = await page.evaluate(() =>
+      [...document.querySelectorAll('.zx-line.is-lit')].map((el) => Number(el.dataset.line))
+    );
+    assert.deepEqual(lit, [1, 2]);
+    await context.close();
+  }
+);

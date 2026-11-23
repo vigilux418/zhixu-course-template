@@ -359,7 +359,10 @@ const CASES = [
       F(code('text', ['一', '二'], ' data-mark="0"')),
       F(code('text', ['一', '二'], ' data-lines="10" data-mark="1"')),
       F(code('text', ['一', '二'], ' data-lines="0"')),
-      F(code('text', ['一', '二'], ' data-lines="x"'))
+      F(code('text', ['一', '二'], ' data-lines="x"')),
+      F(code('text', ['一', '二'], ' data-lines="9007199254740992"')),
+      F(code('text', ['一', '二'], ' data-lines="9007199254740991"')),
+      F(code('text', ['一', '二'], ' data-mark="9007199254740992"'))
     ],
     good: [
       F(code('text', ['一', '二', '三'], ' data-mark="1,2-3"')),
@@ -373,18 +376,32 @@ const CASES = [
       F(notes('<li data-line="1">前面没有代码</li>')),
       F(lines(TWO_LINES, '<p>隔了一段</p>', notes('<li data-line="1">不相邻</li>'))),
       F(lines(TWO_LINES, notes('<li data-line="3">超出范围</li>'))),
+      F(lines(TWO_LINES, notes('<li data-line="1-3">区间超出范围</li>'))),
+      F(lines(TWO_LINES, notes('<li data-line="2-1">倒序区间</li>'))),
       F(lines(TWO_LINES, notes('<li>没有行号</li>'))),
-      F(lines(TWO_LINES, notes('<li data-line="1-2">不是整数</li>'))),
+      F(lines(TWO_LINES, notes('<li data-line="1,2">不支持逗号离散写法</li>'))),
+      F(lines(TWO_LINES, notes('<li data-line="1 - 2">不能有空格</li>'))),
       F(lines(TWO_LINES, '<ul class="code-notes">', '<li data-line="1">不是 ol</li>', '</ul>')),
-      F(lines(code('text', ['一', '二'], ' data-lines="10"'), notes('<li data-line="1">按显示的行号算</li>')))
+      F(lines(code('text', ['一', '二'], ' data-lines="10"'), notes('<li data-line="1">按显示的行号算</li>'))),
+      F(
+        lines(
+          code('text', ['一', '二'], ' data-lines="9007199254740992"'),
+          notes('<li data-line="9007199254740992">超出安全整数</li>')
+        )
+      ),
+      F(lines(TWO_LINES, notes('<li data-line="1-9007199254740992">末行超出安全整数</li>')))
     ],
     good: [
-      F(lines(TWO_LINES, notes('<li data-line="1">第一行</li>', '<li data-line="2">第二行</li>'))),
+      F(lines(TWO_LINES, notes('<li data-line="1">第一行</li>', '<li data-line="1-2">连续两行</li>'))),
       F(
         lines(
           code('text', ['一', '二'], ' data-lines="10"'),
           '<!-- 注释不算隔开 -->',
-          notes('<li data-line="11">第二行</li>')
+          notes(
+            '<li data-line="011">兼容前导零</li>',
+            '<li data-line="11-11">同起止行归一</li>',
+            '<li data-line="10-11">带起始偏移的连续区间</li>'
+          )
         )
       )
     ]
@@ -490,10 +507,58 @@ const CASES = [
   {
     rule: 'svg/viewbox',
     bad: [
-      F('<svg role="img" aria-label="图"><rect width="1" height="1"/></svg>'),
-      F('<svg viewbox="0 0 1 1" role="img" aria-label="图"></svg>')
+      F(FIG('<svg role="img" aria-label="图"><rect width="1" height="1"/></svg>')),
+      F(FIG('<svg viewbox="0 0 1 1" role="img" aria-label="图"></svg>')),
+      F(FIG('<svg viewBox="" role="img" aria-label="图"></svg>')),
+      F(FIG('<svg viewBox="0 0 10" role="img" aria-label="图"></svg>')),
+      F(FIG('<svg viewBox="0 0 0 10" role="img" aria-label="图"></svg>')),
+      F(FIG('<svg viewBox="0 0 10 -5" role="img" aria-label="图"></svg>')),
+      F(FIG('<svg viewBox="0 0 abc 10" role="img" aria-label="图"></svg>')),
+      F(FIG('<svg viewBox="0,,0 10 10" role="img" aria-label="图"></svg>'))
     ],
-    good: [F(FIG(SVG))]
+    good: [
+      F(FIG(SVG)),
+      F(FIG('<svg viewBox="-50 -20 100 40" role="img" aria-label="负原点画布"><rect width="10" height="10"/></svg>')),
+      F(
+        FIG(
+          '<svg viewBox="0, 0, 100.5, 40.5" role="img" aria-label="逗号分隔画布"><rect width="10" height="10"/></svg>'
+        )
+      )
+    ]
+  },
+  {
+    rule: 'svg/node',
+    bad: [
+      F('<div data-node><p>不在 svg 里</p></div>'),
+      F(FIG('<svg viewBox="0 0 100 40" role="img" aria-label="图"><rect data-node width="80" height="30"/></svg>')),
+      F(
+        FIG(
+          '<svg viewBox="0 0 100 40" role="img" aria-label="图"><g data-node><text x="50" y="25">缺框</text></g></svg>'
+        )
+      ),
+      F(
+        FIG(
+          '<svg viewBox="0 0 100 40" role="img" aria-label="图"><g data-node><rect width="80" height="30"/></g></svg>'
+        )
+      ),
+      F(
+        FIG(
+          '<svg viewBox="0 0 100 40" role="img" aria-label="图"><g data-node><rect width="80" height="30"/><rect width="40" height="10"/><text x="50" y="25">双框</text></g></svg>'
+        )
+      ),
+      F(
+        FIG(
+          '<svg viewBox="0 0 100 40" role="img" aria-label="图"><g data-node><rect width="80" height="30"/><text x="50" y="20">外</text><g data-node><rect width="20" height="10"/><text x="10" y="8">内</text></g></g></svg>'
+        )
+      )
+    ],
+    good: [
+      F(
+        FIG(
+          '<svg viewBox="0 0 120 60" role="img" aria-label="节点分组"><g data-node><rect class="f-card s-line" x="10" y="10" width="100" height="40" rx="6"/><text class="t-title" x="60" y="28" text-anchor="middle">标题</text><text class="t-small" x="60" y="44" text-anchor="middle">副标</text></g></svg>'
+        )
+      )
+    ]
   },
   {
     rule: 'svg/label',

@@ -22,6 +22,8 @@ const {
 } = require('./harness');
 const { courseSource, fragmentPage, lessonPage, section } = require('../tools/helpers');
 const { checkup } = require(path.join(REPO, 'template', 'tools', 'lib', 'checkup.js'));
+const { look } = require(path.join(REPO, 'template', 'tools', 'lib', 'look.js'));
+const { launchBrowser } = require(path.join(REPO, 'template', 'tools', 'lib', 'browser.js'));
 
 // 这个文件验收的是工具本身，和验收用哪种形态的课程无关：只在文件夹形态的那一轮里跑
 const tools = { skip: PACKED && '工具本身的验收只在文件夹形态的那一轮里跑' };
@@ -131,6 +133,227 @@ test('look --shots：截图写到系统临时目录，报告里列出路径', on
     []
   );
 });
+
+test(
+  'look：显式节点分组短标签通过、长标签报 svg/text-box、旋转节点按局部坐标判定、合法柱状图零误报、打印态检出隐藏插图',
+  once,
+  () => {
+    const cleanPage = [
+      '<section id="ok-svg">',
+      '<h2>正常对照图</h2>',
+      '<figure id="fig-short">',
+      '<svg viewBox="-10 -10 360 180" role="img" aria-label="短标签节点、旋转短标签节点与合法柱状图">',
+      '  <g data-node>',
+      '    <rect class="f-card s-line" x="10" y="10" width="120" height="44" rx="8"/>',
+      '    <text class="t-title" x="70" y="38" text-anchor="middle">输入</text>',
+      '  </g>',
+      '  <g data-node transform="rotate(45 250 75)">',
+      '    <rect class="f-card s-muted" x="200" y="34" width="100" height="82" rx="8"/>',
+      '    <text class="t-title" x="250" y="80" text-anchor="middle">短标签</text>',
+      '  </g>',
+      '  <rect class="f-accent-soft s-accent" x="10" y="130" width="150" height="28" rx="4"/>',
+      '  <text class="t-small" x="150" y="148" text-anchor="middle">完成率 65%</text>',
+      '</svg>',
+      '<figcaption>短标签节点、旋转 45 度短标签节点与跨柱端标注的柱状图。</figcaption>',
+      '</figure>',
+      '</section>'
+    ].join('\n');
+
+    const cleanRoot = makeCourse('svg-clean', { 'lesson.html': cleanPage });
+    assert.equal(zx(cleanRoot, 'build').status, 0);
+    const cleanLook = zx(cleanRoot, 'look', 'lesson');
+    assert.equal(cleanLook.status, 0, cleanLook.output);
+    assert.match(cleanLook.output, /✓ 渲染检查没有发现问题/);
+
+    const flawedSvgPage = [
+      '<section id="bad-svg">',
+      '<h2>节点越框与隐藏插图</h2>',
+      '<figure id="fig-overflow">',
+      '<svg viewBox="-20 -15 320 180" role="img" aria-label="水平长标签超出节点框">',
+      '  <g data-node>',
+      '    <rect class="f-card s-muted" x="90" y="34" width="100" height="82" rx="8"/>',
+      '    <text class="t-title" x="140" y="80" text-anchor="middle">逐一检查候选答案</text>',
+      '  </g>',
+      '</svg>',
+      '<figcaption>水平长标签节点。</figcaption>',
+      '</figure>',
+      '<figure id="fig-rotated-overflow">',
+      '<svg viewBox="-20 -15 320 180" role="img" aria-label="旋转长标签超出节点框">',
+      '  <g data-node transform="rotate(45 140 75)">',
+      '    <rect class="f-card s-muted" x="90" y="34" width="100" height="82" rx="8"/>',
+      '    <text class="t-title" x="140" y="80" text-anchor="middle">逐一检查其余答案</text>',
+      '  </g>',
+      '</svg>',
+      '<figcaption>旋转 45 度长标签节点。</figcaption>',
+      '</figure>',
+      '<div class="tabs">',
+      '  <div data-tab="默认页"><p>第一页正常。</p></div>',
+      '  <div data-tab="第二页">',
+      '    <figure id="fig-tab-bad">',
+      '      <svg viewBox="0 0 240 80" role="img" aria-label="选项卡隐藏越框图">',
+      '        <g data-node>',
+      '          <rect class="f-card s-line" x="60" y="16" width="80" height="40" rx="6"/>',
+      '          <text class="t-title" x="100" y="42" text-anchor="middle">选项卡长标签溢出</text>',
+      '        </g>',
+      '      </svg>',
+      '    </figure>',
+      '  </div>',
+      '</div>',
+      '<div class="stepper" data-title="演示隐藏帧">',
+      '  <figure>',
+      '    <svg viewBox="0 0 240 60" role="img" aria-label="第一帧正常"><rect class="f-card s-line" x="10" y="10" width="220" height="40" rx="6"/></svg>',
+      '    <figcaption>第一帧正常。</figcaption>',
+      '  </figure>',
+      '  <figure>',
+      '    <svg viewBox="0 0 240 60" role="img" aria-label="第二帧越界"><text x="180" y="36">演示第二帧伸出画布的文字</text></svg>',
+      '    <figcaption>第二帧越界。</figcaption>',
+      '  </figure>',
+      '</div>',
+      '<details name="fold-pair">',
+      '  <summary>收起的折叠块</summary>',
+      '  <figure id="fig-detail-bad">',
+      '    <svg viewBox="0 0 240 80" role="img" aria-label="折叠块隐藏越框图">',
+      '      <g data-node>',
+      '        <rect class="f-card s-line" x="60" y="16" width="80" height="40" rx="6"/>',
+      '        <text class="t-title" x="100" y="42" text-anchor="middle">折叠块长标签溢出</text>',
+      '      </g>',
+      '    </svg>',
+      '  </figure>',
+      '</details>',
+      '<details name="fold-pair" open>',
+      '  <summary>展开的折叠块</summary>',
+      '  <p>同组另一项。</p>',
+      '</details>',
+      '<div class="quiz" data-answer="a">',
+      '  <p>解析里带越界图的小测？</p>',
+      '  <ol><li>对</li><li>错</li></ol>',
+      '  <div class="explain">',
+      '    <figure id="fig-quiz-bad">',
+      '      <svg viewBox="0 0 240 80" role="img" aria-label="小测解析隐藏越框图">',
+      '        <g data-node>',
+      '          <rect class="f-card s-line" x="60" y="16" width="80" height="40" rx="6"/>',
+      '          <text class="t-title" x="100" y="42" text-anchor="middle">小测解析长标签溢出</text>',
+      '        </g>',
+      '      </svg>',
+      '    </figure>',
+      '  </div>',
+      '</div>',
+      '</section>'
+    ].join('\n');
+
+    const badRoot = makeCourse('svg-flawed-nodes', { 'lesson.html': flawedSvgPage });
+    assert.equal(zx(badRoot, 'build').status, 0);
+    const badLook = zx(badRoot, 'look', 'lesson');
+    assert.equal(badLook.status, 1, badLook.output);
+    // 1440、390 与打印三档各自独立检出水平越框与旋转 45 度越框，且注明 SVG 单位
+    const viewBounds = [
+      ['1440 宽', '  390 宽'],
+      ['390 宽', '  打印'],
+      ['打印', '\n改法：']
+    ];
+    for (const [viewLabel, nextMarker] of viewBounds) {
+      const start = badLook.output.indexOf(`  ${viewLabel}`);
+      const end = badLook.output.indexOf(nextMarker, start + 1);
+      const section = badLook.output.slice(start, end);
+      assert.match(
+        section,
+        /svg\/text-box\s+“节点越框与隐藏插图”一节：图 1-1 里的文字“逐一检查候选答案”超出了节点框（左侧 \d+、右侧 \d+，SVG 单位）/,
+        `${viewLabel} 应检出水平越框`
+      );
+      assert.match(
+        section,
+        /svg\/text-box\s+“节点越框与隐藏插图”一节：图 1-2 里的文字“逐一检查其余答案”超出了节点框（左侧 \d+、右侧 \d+，SVG 单位）/,
+        `${viewLabel} 应检出旋转 45 度后的节点越框`
+      );
+    }
+    // 打印态检出默认视图隐藏的四处插图（第二页签、演示第二帧、折叠块、小测参考答案）
+    assert.match(badLook.output, /打印[\s\S]*svg\/text-box\s+.*“选项卡长标签溢出”超出了节点框/);
+    assert.match(badLook.output, /打印[\s\S]*svg\/text-out\s+.*“演示第二帧伸出画布的文字”有 \d+ 像素伸出了画面/);
+    assert.match(badLook.output, /打印[\s\S]*svg\/text-box\s+.*“折叠块长标签溢出”超出了节点框/);
+    assert.match(badLook.output, /打印[\s\S]*svg\/text-box\s+“参考答案”一节：.*“小测解析长标签溢出”超出了节点框/);
+    assert.match(badLook.output, / {2}svg\/text-box\s+把节点里的 <rect> 加宽或加高/);
+  }
+);
+
+test(
+  'look：打印态成对触发 beforeprint/afterprint 后，真实页面里的同名折叠组开合状态和 name 原样恢复',
+  once,
+  async () => {
+    const root = makeCourse('svg-print-restore', {
+      'lesson.html': [
+        '<section id="folds">',
+        '<h2>同名折叠组</h2>',
+        '<details name="fold-pair">',
+        '  <summary>第一项（默认收起）</summary>',
+        '  <figure id="fig-fold">',
+        '    <svg viewBox="0 0 240 80" role="img" aria-label="折叠块里的图">',
+        '      <g data-node>',
+        '        <rect class="f-card s-line" x="60" y="16" width="80" height="40" rx="6"/>',
+        '        <text class="t-title" x="100" y="42" text-anchor="middle">折叠块长标签溢出</text>',
+        '      </g>',
+        '    </svg>',
+        '  </figure>',
+        '</details>',
+        '<details name="fold-pair" open>',
+        '  <summary>第二项（默认展开）</summary>',
+        '  <p>同组另一项。</p>',
+        '</details>',
+        '</section>'
+      ].join('\n')
+    });
+    assert.equal(zx(root, 'build').status, 0);
+
+    let duringPrint = null;
+    let afterPrint = null;
+    const result = await look(root, ['lesson.html'], {
+      launch: async () => {
+        const real = await launchBrowser();
+        return {
+          name: real.name,
+          async newPage() {
+            const page = await real.newPage();
+            let inPrint = false;
+            const origSetView = page.setView.bind(page);
+            const origEvaluate = page.evaluate.bind(page);
+            const snapshot = () =>
+              origEvaluate(() =>
+                [...document.querySelectorAll('details')].map((el) => ({
+                  open: el.open,
+                  name: el.getAttribute('name')
+                }))
+              );
+            page.setView = async (view) => {
+              inPrint = view.media === 'print';
+              return origSetView(view);
+            };
+            page.evaluate = async (fn, ...args) => {
+              const out = await origEvaluate(fn, ...args);
+              if (inPrint && fn.name === 'preparePrint') duringPrint = await snapshot();
+              if (inPrint && fn.name === 'restorePrint') afterPrint = await snapshot();
+              return out;
+            };
+            return page;
+          },
+          close: () => real.close()
+        };
+      }
+    });
+
+    const printIssues = result.pages[0].views.find((view) => view.label === '打印').issues;
+    assert.ok(
+      printIssues.some((issue) => issue.rule === 'svg/text-box' && issue.message.includes('折叠块长标签溢出')),
+      `打印态应检出收起折叠块里的越框标签：${JSON.stringify(printIssues)}`
+    );
+    assert.deepEqual(duringPrint, [
+      { open: true, name: null },
+      { open: true, name: null }
+    ]);
+    assert.deepEqual(afterPrint, [
+      { open: false, name: 'fold-pair' },
+      { open: true, name: 'fold-pair' }
+    ]);
+  }
+);
 
 /** 导出一门课的单文件，返回它的地址。 */
 function packed(root) {

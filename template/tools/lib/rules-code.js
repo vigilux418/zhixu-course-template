@@ -48,26 +48,45 @@ function checkLanguage(pre, report, highlighter = hljs, extraLanguages = EXTRA_L
   }
 }
 
-/** data-mark 的写法是否合法（如 "3,5-7"），且每个行号都落在代码块的行号范围内。 */
+function isSafeRange(range) {
+  return (
+    Number.isSafeInteger(range.first) &&
+    Number.isSafeInteger(range.last) &&
+    range.first >= 1 &&
+    range.first <= range.last
+  );
+}
+
+/** data-mark 的写法是否合法（如 "3,5-7"），且每个行号都落在代码块的安全行号范围内。 */
 function isValidMark(value, range) {
+  if (!isSafeRange(range)) return false;
   return value.split(',').every((part) => {
     const found = /^(\d+)(?:-(\d+))?$/.exec(part);
     if (!found) return false;
     const from = Number(found[1]);
-    const to = Number(found[2] || found[1]);
-    return range.first <= from && from <= to && to <= range.last;
+    const to = Number(found[2] ?? found[1]);
+    return (
+      Number.isSafeInteger(from) && Number.isSafeInteger(to) && range.first <= from && from <= to && to <= range.last
+    );
   });
 }
 
 function checkLineAttributes(pre, report) {
   const lines = getAttr(pre, 'data-lines');
-  if (lines && !/^([1-9]\d*)?$/.test(lines.value)) {
-    report.error(lines, 'code/mark', 'data-lines 要么留空，要么写起始行号（正整数）');
+  const range = codeLineRange(pre);
+  const safeRange = isSafeRange(range);
+  if (lines && (!/^([1-9]\d*)?$/.test(lines.value) || !safeRange)) {
+    report.error(lines, 'code/mark', 'data-lines 要么留空，要么写起始行号（正整数，且末行号不超过安全整数上限）');
   }
   const mark = getAttr(pre, 'data-mark');
-  const range = codeLineRange(pre);
-  if (mark && !isValidMark(mark.value, range)) {
-    report.error(mark, 'code/mark', `data-mark 要写成 "3,5-7" 这样的行号，并且在 ${range.first}–${range.last} 之间`);
+  if (mark && (!safeRange || !isValidMark(mark.value, range))) {
+    report.error(
+      mark,
+      'code/mark',
+      safeRange
+        ? `data-mark 要写成 "3,5-7" 这样的行号，并且在 ${range.first}–${range.last} 之间`
+        : 'data-lines 起始行号超出安全整数范围，无法校验 data-mark'
+    );
   }
 }
 
@@ -103,15 +122,33 @@ function checkBlock(pre, lesson, report, highlighter, extraLanguages) {
 function checkNotes(notes, report) {
   const pre = previousElement(notes);
   if (notes.name !== 'ol' || !pre || pre.name !== 'pre') {
-    report.error(notes, 'code/notes', '逐行讲解要写成 <ol class="code-notes">，并且紧跟在 <pre> 后面');
+    report.error(notes, 'code/notes', '代码讲解要写成 <ol class="code-notes">，并且紧跟在 <pre> 后面');
     return;
   }
   const range = codeLineRange(pre);
+  const safeRange = isSafeRange(range);
   for (const item of childElements(notes)) {
     const line = attr(item, 'data-line') || '';
-    const valid = item.name === 'li' && /^\d+$/.test(line) && range.first <= Number(line) && Number(line) <= range.last;
+    const found = /^(\d+)(?:-(\d+))?$/.exec(line);
+    const from = found ? Number(found[1]) : NaN;
+    const to = found ? Number(found[2] ?? found[1]) : NaN;
+    const valid =
+      item.name === 'li' &&
+      Boolean(found) &&
+      safeRange &&
+      Number.isSafeInteger(from) &&
+      Number.isSafeInteger(to) &&
+      range.first <= from &&
+      from <= to &&
+      to <= range.last;
     if (!valid) {
-      report.error(item, 'code/notes', `每条讲解都是带 data-line 的 <li>，行号在 ${range.first}–${range.last} 之间`);
+      report.error(
+        item,
+        'code/notes',
+        safeRange
+          ? `每条讲解都是带 data-line 的 <li>，写单行或连续行段（如 "3" 或 "6-8"），行号在 ${range.first}–${range.last} 之间`
+          : '代码块的起始行号超出安全整数范围，无法匹配讲解行号'
+      );
     }
   }
 }

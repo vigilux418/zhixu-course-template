@@ -144,3 +144,48 @@ test('browser：关闭命令没有应答时，仍终止进程并清理临时配�
   assert.equal(signal, 'SIGKILL');
   assert.equal(fs.existsSync(profile), false);
 });
+
+test('look：打印视图在体检前后成对触发 beforeprint 与 afterprint，体检抛错也不漏恢复', async () => {
+  const root = makeCourse({ 'lesson.html': fragmentPage('<p>正文。</p>') });
+  const events = [];
+  const runFake = async (failCheckup) => {
+    events.length = 0;
+    return look(root, ['lesson.html'], {
+      launch: async () => ({
+        name: 'fake-chrome',
+        newPage: async () => {
+          let inPrint = false;
+          return {
+            errors: [],
+            setView: async (view) => {
+              inPrint = view.media === 'print';
+            },
+            goto: async () => {},
+            evaluate: async (fn, ...args) => {
+              if (!inPrint) return fn.name === 'settled' ? 'ok' : fn.name === 'markBundledText' ? {} : [];
+              events.push(fn.name);
+              if (fn.name === 'settled') return 'ok';
+              if (fn.name === 'checkup') {
+                if (failCheckup) throw new Error('模拟打印体检异常');
+                assert.ok(args[0].includes('svg/text-box'), '打印视图包含 svg/text-box');
+                assert.ok(args[0].includes('svg/text-out'), '打印视图包含 svg/text-out');
+                assert.ok(args[0].includes('svg/text-overlap'), '打印视图包含 svg/text-overlap');
+                return [];
+              }
+              return undefined;
+            },
+            fontsUsed: async () => [],
+            close: async () => {}
+          };
+        },
+        close: async () => {}
+      })
+    });
+  };
+
+  await runFake(false);
+  assert.deepEqual(events, ['settled', 'preparePrint', 'checkup', 'restorePrint']);
+
+  await assert.rejects(() => runFake(true), /模拟打印体检异常/);
+  assert.deepEqual(events, ['settled', 'preparePrint', 'checkup', 'restorePrint']);
+});

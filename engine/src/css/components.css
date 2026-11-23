@@ -384,24 +384,65 @@ main details > :last-child {
 }
 
 .code-notes > li {
-  position: relative;
   margin: 0;
-  padding: var(--s-1) var(--s-2) var(--s-1) 5.4em;
+  padding: var(--s-1) var(--s-2);
   border-radius: var(--r-1);
 }
 
-.code-notes > li::before {
+.code-notes:not(.zx-code-notes) > li::before {
   content: '第 ' attr(data-line) ' 行';
+  margin-right: var(--s-2);
   color: var(--accent);
   font-family: var(--font-sans);
   font-size: var(--ui-xs);
   font-weight: 700;
-  line-height: 2;
-  position: absolute;
-  left: 0;
-  width: 4.6em;
-  text-align: right;
   white-space: nowrap;
+}
+
+.zx-code-notes {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  column-gap: var(--s-2);
+}
+
+.zx-code-notes > li {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: baseline;
+}
+
+.zx-code-ref {
+  position: relative;
+  justify-self: end;
+  padding: 0 var(--s-1);
+  border: 0;
+  border-radius: var(--r-0);
+  background: none;
+  color: var(--accent);
+  font-family: var(--font-sans);
+  font-size: var(--ui-xs);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 2;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+/* 触屏上把行号标签的点按范围在行内略微扩宽，不影响排版 */
+.zx-code-ref::after {
+  content: '';
+  position: absolute;
+  inset: calc(-1 * var(--s-1));
+}
+
+.zx-code-ref[aria-pressed='true'] {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.zx-code-note-body {
+  min-width: 0;
 }
 
 .code-notes > li.is-lit {

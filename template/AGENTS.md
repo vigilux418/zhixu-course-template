@@ -221,14 +221,14 @@ window.ZHIXU_COURSE = {
     return -1</code></pre>
 <ol class="code-notes">
   <li data-line="3">用 <code>&lt;=</code>：区间只剩一个元素时仍要检查它。</li>
-  <li data-line="8">目标更大，去右半边；<code>mid</code> 已经排除，所以加一。</li>
+  <li data-line="7-8">目标更大，去右半边；<code>mid</code> 已经排除，所以加一。</li>
 </ol>
 ```
 
 - `data-lang`：语言名，如 `python`、`javascript`、`typescript`、`c`、`cpp`、`java`、`go`、`rust`、`sql`、`bash`、`json`、`yaml`、`html`、`css`、`latex`；不需要高亮时写 `text`。
 - `data-file`：显示在代码框顶部的文件名。**带 `data-file` 的代码是一份完整、能运行的文件**：`build` 会检查 JSON、JavaScript、Python 的语法。片段和有意写错的示范不要加它。
 - `data-lines`：显示行号；`data-lines="10"` 表示从第 10 行开始编号。`data-mark="4,6-8"`：标亮指定的行，行号以显示出来的为准。
-- `<ol class="code-notes">`：紧跟在 `<pre>` 后面的逐行讲解，每条用 `data-line` 指向一行。
+- `<ol class="code-notes">`：紧跟在 `<pre>` 后面的代码讲解，每条用 `data-line` 指向单行或连续行段（如 `data-line="3"`、`data-line="7-8"`）。悬停、键盘聚焦或点按行号标签都会点亮对应行段；目标行在屏外时点按标签会自动滚到该行。
 - `<code>` 后面紧跟代码的第一行，不要另起一行，否则顶部会多出一个空行。
 - `<pre><code>` 与行内 `<code>` 里只能有文字。`<` 写成 `&lt;`，`&` 写成 `&amp;`；漏了的，`build` 会替你改好。
 
@@ -267,13 +267,19 @@ window.ZHIXU_COURSE = {
 ```html
 <figure>
   <svg viewBox="0 0 360 120" role="img" aria-label="三个步骤依次相连">
-    <rect class="f-card s-line" x="10" y="35" width="90" height="50" rx="8"/>
-    <rect class="f-accent-soft s-accent" x="135" y="35" width="90" height="50" rx="8"/>
-    <rect class="f-mark-soft s-mark" x="260" y="35" width="90" height="50" rx="8"/>
+    <g data-node>
+      <rect class="f-card s-line" x="10" y="35" width="90" height="50" rx="8"/>
+      <text class="t-title" x="55" y="65" text-anchor="middle">输入</text>
+    </g>
+    <g data-node>
+      <rect class="f-accent-soft s-accent" x="135" y="35" width="90" height="50" rx="8"/>
+      <text class="t-title" x="180" y="65" text-anchor="middle">处理</text>
+    </g>
+    <g data-node>
+      <rect class="f-mark-soft s-mark" x="260" y="35" width="90" height="50" rx="8"/>
+      <text class="t-title" x="305" y="65" text-anchor="middle">输出</text>
+    </g>
     <path class="s-muted w2" d="M100 60H135M225 60H260"/>
-    <text class="t-title" x="55" y="65" text-anchor="middle">输入</text>
-    <text class="t-title" x="180" y="65" text-anchor="middle">处理</text>
-    <text class="t-title" x="305" y="65" text-anchor="middle">输出</text>
     <text class="t-small" x="180" y="108" text-anchor="middle">每一步都必须明确</text>
   </svg>
   <figcaption>算法把输入一步步变成输出。</figcaption>
@@ -281,9 +287,11 @@ window.ZHIXU_COURSE = {
 ```
 
 - 图片和 SVG 都要放在 `<figure>` 里。`<figcaption>` 是图题，会自动编号。并排的两三张图放进 `<div class="figures">`。
-- 内联 SVG 必须有 `viewBox`，并用 `role="img"` 与 `aria-label` 说明内容。`viewBox` 的一个单位就是屏幕上的一个像素，屏幕窄时等比缩小；宽度不要超过 660，文字默认 14 像素。文字不要伸出 `viewBox`，也不要互相重叠（`look` 会查）。
+- 内联 SVG 必须有合法的 `viewBox`（四个有限数，宽和高必须大于 0，原点可为 0 或负数），并用 `role="img"` 与 `aria-label` 说明内容。`viewBox` 的一个单位就是屏幕上的一个像素，屏幕窄时等比缩小；宽度不要超过 660。
+- 字号与留白：文字默认 `14` 像素，`t-title` 为 `16` 像素粗体，`t-small` 为 `12` 像素，`t-mono` 为等宽字。估算宽度时，一个汉字约 1 个字号、西文和数字约 0.6 个字号；节点框两侧各留 14–16 像素余量，以免不同系统的黑体宽度略有差异时贴边。`<text>` 的 `y` 是文字基线而非垂直中心：单行居中约写 `框中心 y + 0.35 × 字号`（例如 `y="35" height="50"` 的方框中心在 `60`，配 `16` 像素 `t-title` 写 `y="65"`），或写 `dominant-baseline="central"`。
+- 节点框绑定与检查：框内带文字的节点用 `<g data-node>` 包起来，里面放恰好一个 `<rect>` 和一条或多条 `<text>`（不要嵌套 `<g data-node>`）。`build` 会校验分组结构，`look` 会在 `viewBox` 坐标系下检查文字有没有伸出画布、超出节点框或互相重叠；非默认选项卡、步进演示非首帧、折叠块与小测解析里的插图也会在打印视图中一并检查。
 - 不要写死颜色，用工具类，图就会跟随明暗主题。颜色名：`ink`（最深）、`text`、`muted`、`line`（细线）、`accent`、`accent-soft`、`mark`、`mark-soft`、`card`、`soft`；`f-颜色名` 是填充，`s-颜色名` 是描边。线宽 `w1`、`w2`，虚线 `dash`。文字 `t-title` 为标题字，`t-small` 为小字，`t-mono` 为等宽字。
-- 位图写 `<img src="images/x.png" alt="说明文字">`，文件放在 `images/`，`alt` 必填。显示得比原图小的图，读者可以点开看原始大小。
+- 位图写 `<img src="images/x.png" alt="说明文字">`，文件放在 `images/`，`alt` 必填。显示得比原图小的图，读者可以点开看原始大小。注意：通过 `<img>` 加载的外部 `.svg` 不会跟随明暗主题，`look` 也只检查它能否加载、不检查图内文字是否越框；需要主题跟随和版面检查的图请直接内联 `<svg>`。
 - 音频和视频同样放在 `<figure>` 里：`<audio src="media/x.mp3" controls></audio>`、`<video src="media/x.mp4" controls></video>`。文件放在课程目录里，`controls` 必写。文件尽量压小：`pack` 会把它们嵌进单文件，超过 20 MB 会提醒。
 
 ### 5.9 步骤、流程、时间线、一排格子、树

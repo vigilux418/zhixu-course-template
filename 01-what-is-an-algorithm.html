@@ -48,7 +48,7 @@
 
 <section id="algo-steps-to-code">
 <h2>把步骤写成程序</h2>
-<p>把上面三步翻译成 Python，只要十来行。每一行都能对应回一个具体动作：记住、比较、更新、交出答案。代码下方的三条讲解，对应最值得记住的三行；没学过 Python 也没关系，先读讲解即可。</p>
+<p>把上面三步翻译成 Python，只要十来行。每一行都能对应回一个具体动作：记住、比较、更新、交出答案。代码下方的三条讲解，对应最值得记住的三处；没学过 Python 也没关系，先读讲解即可。</p>
 <pre data-lang="python" data-file="find_max.py" data-lines data-mark="2-3"><code>def find_max(numbers):
     if not numbers:
         raise ValueError("输入不能为空")
@@ -62,7 +62,7 @@
 print(find_max([8, 3, 12, 5, 9, 2, 16, 7]))  # 16</code></pre>
 <ol class="code-notes">
   <li data-line="5">先记住第一张：它是“已经看过”的数里最大的。</li>
-  <li data-line="7">只有更大的数，才值得更新记录。</li>
+  <li data-line="7-8">只有更大的数，才值得更新记录。</li>
   <li data-line="9">返回记录；遍历结束时，“已经看过”就是“全部”。</li>
 </ol>
 <p>标亮的第 2–3 行不是“找最大值”本身，而是给算法划定的适用范围；真正的主体从第 5 行开始。</p>

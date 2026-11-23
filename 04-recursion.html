@@ -68,7 +68,7 @@
 print(factorial(5))  # 120
 print(factorial(0))  # 1</code></pre>
     <ol class="code-notes">
-      <li data-line="3">终止条件：命中边界就直接返回，不再向下调用。</li>
+      <li data-line="2-3">终止条件：命中边界就直接返回，不再向下调用。</li>
       <li data-line="4">递归步骤：先让下一层算出 <span class="math">(n - 1)!</span>，再乘上 <span class="math">n</span>。</li>
     </ol>
   </div>
@@ -83,7 +83,7 @@ print(factorial(0))  # 1</code></pre>
 console.log(factorial(5)); // 120
 console.log(factorial(0)); // 1</code></pre>
     <ol class="code-notes">
-      <li data-line="3">终止条件：命中边界就直接返回。</li>
+      <li data-line="2-4">终止条件：命中边界就直接返回。</li>
       <li data-line="5">递归步骤：调用参数小一号的自己。</li>
     </ol>
   </div>
@@ -99,30 +99,42 @@ console.log(factorial(0)); // 1</code></pre>
   <svg viewBox="0 0 660 292" role="img" aria-label="factorial(3) 的调用栈：三层依次向下调用到 factorial(1) 这个边界，再逐层返回 1、2、6">
     <text class="t-title" x="30" y="34">向下调用：层层等待</text>
     <text class="t-title" x="380" y="34">向上返回：层层相乘</text>
-    <rect class="f-card s-muted" x="30" y="50" width="260" height="58" rx="12"/>
-    <text class="t-title" x="160" y="76" text-anchor="middle">factorial(3)</text>
-    <text class="t-small" x="160" y="96" text-anchor="middle">等待 factorial(2) 的结果</text>
+    <g data-node>
+      <rect class="f-card s-muted" x="30" y="50" width="260" height="58" rx="12"/>
+      <text class="t-title" x="160" y="76" text-anchor="middle">factorial(3)</text>
+      <text class="t-small" x="160" y="96" text-anchor="middle">等待 factorial(2) 的结果</text>
+    </g>
     <path class="f-ink" d="M156 110 L164 110 L160 130 Z"/>
-    <rect class="f-card s-muted" x="30" y="132" width="260" height="58" rx="12"/>
-    <text class="t-title" x="160" y="158" text-anchor="middle">factorial(2)</text>
-    <text class="t-small" x="160" y="178" text-anchor="middle">等待 factorial(1) 的结果</text>
+    <g data-node>
+      <rect class="f-card s-muted" x="30" y="132" width="260" height="58" rx="12"/>
+      <text class="t-title" x="160" y="158" text-anchor="middle">factorial(2)</text>
+      <text class="t-small" x="160" y="178" text-anchor="middle">等待 factorial(1) 的结果</text>
+    </g>
     <path class="f-ink" d="M156 192 L164 192 L160 212 Z"/>
-    <rect class="f-mark-soft s-mark w2" x="30" y="214" width="260" height="58" rx="12"/>
-    <text class="t-title" x="160" y="240" text-anchor="middle">factorial(1)</text>
-    <text class="t-small" x="160" y="260" text-anchor="middle">命中边界，直接返回 1</text>
+    <g data-node>
+      <rect class="f-mark-soft s-mark w2" x="30" y="214" width="260" height="58" rx="12"/>
+      <text class="t-title" x="160" y="240" text-anchor="middle">factorial(1)</text>
+      <text class="t-small" x="160" y="260" text-anchor="middle">命中边界，直接返回 1</text>
+    </g>
     <path class="s-muted" d="M294 243 L362 243"/>
     <path class="f-ink" d="M360 239 L376 243 L360 247 Z"/>
-    <rect class="f-card s-muted" x="380" y="214" width="250" height="58" rx="12"/>
-    <text class="t-title" x="505" y="240" text-anchor="middle">返回 1</text>
-    <text class="t-small" x="505" y="260" text-anchor="middle">边界给出答案</text>
+    <g data-node>
+      <rect class="f-card s-muted" x="380" y="214" width="250" height="58" rx="12"/>
+      <text class="t-title" x="505" y="240" text-anchor="middle">返回 1</text>
+      <text class="t-small" x="505" y="260" text-anchor="middle">边界给出答案</text>
+    </g>
     <path class="f-ink" d="M501 208 L509 208 L505 192 Z"/>
-    <rect class="f-card s-muted" x="380" y="132" width="250" height="58" rx="12"/>
-    <text class="t-title" x="505" y="158" text-anchor="middle">2 × 1 = 2</text>
-    <text class="t-small" x="505" y="178" text-anchor="middle">交回上一层</text>
+    <g data-node>
+      <rect class="f-card s-muted" x="380" y="132" width="250" height="58" rx="12"/>
+      <text class="t-title" x="505" y="158" text-anchor="middle">2 × 1 = 2</text>
+      <text class="t-small" x="505" y="178" text-anchor="middle">交回上一层</text>
+    </g>
     <path class="f-ink" d="M501 126 L509 126 L505 110 Z"/>
-    <rect class="f-accent-soft s-accent w2" x="380" y="50" width="250" height="58" rx="12"/>
-    <text class="t-title" x="505" y="76" text-anchor="middle">3 × 2 = 6</text>
-    <text class="t-small" x="505" y="96" text-anchor="middle">最终答案</text>
+    <g data-node>
+      <rect class="f-accent-soft s-accent w2" x="380" y="50" width="250" height="58" rx="12"/>
+      <text class="t-title" x="505" y="76" text-anchor="middle">3 × 2 = 6</text>
+      <text class="t-small" x="505" y="96" text-anchor="middle">最终答案</text>
+    </g>
   </svg>
   <figcaption>递归的两个阶段：向下调用时每一层都在等待，触到边界之后开始逐层返回，答案在回来的路上才凑齐。</figcaption>
 </figure>
