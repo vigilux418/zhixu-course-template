@@ -67,7 +67,7 @@ node engine/tests/e2e/run.js    # 端到端验收：Chromium、Firefox、WebKit 
 
 ## 范围、版本承诺、浏览器与体积
 
-**范围与 LTS 维护承诺（`v6.0.2-lts`）。** 本版延续第六代新课程的 LTS 基线，版本号写在 `template/VERSION` 与 `engine/package.json`（`6.0.2`），对应 Git 标签 `v6.0.2-lts`。
+**范围与 LTS 维护承诺（`v6.1.0-lts`）。** 本版延续第六代新课程的 LTS 基线，版本号写在 `template/VERSION` 与 `engine/package.json`（`6.1.0`），对应 Git 标签 `v6.1.0-lts`。
 
 - **同代冻结契约**：写作契约（`template/AGENTS.md`）、课程 `id`、讲义文件名规则、小测与任务题键哈希算法（FNV-1a）、本地学习记录结构与备份格式（`format: 1`）、以及 `zx` 命令行入口与退出码在 `6.x` 周期内保持向后兼容，已有第六代课程可直接通过整包替换 `template/` 完成平滑升级。v5 课程和学习记录请继续使用其对应的历史版本。
 - **作者与维护环境**：本版以 **Node 26 LTS（`26.x`，实测 Windows 11 + Node 26.13.0）** 为首个 LTS 的官方写课工具与维护基线；写课无需安装任何第三方依赖。
@@ -79,7 +79,7 @@ node engine/tests/e2e/run.js    # 端到端验收：Chromium、Firefox、WebKit 
 
 | 口径                     | 大小     | 说明                                                                                  |
 | ------------------------ | -------- | ------------------------------------------------------------------------------------- |
-| 引擎自己的样式和脚本     | 0.19 MiB | `zhixu.css` 85 KiB、`app.js` 99 KiB、`zhixu.js` 14 KiB，都没有压缩                    |
+| 引擎自己的样式和脚本     | 0.20 MiB | `zhixu.css` 86 KiB、`app.js` 103 KiB、`zhixu.js` 14 KiB，都没有压缩                   |
 | 一门可以直接复制走的课程 | 9.0 MiB  | 示例课的四讲加 `template/`：字体 6.9 MiB、KaTeX 与 highlight.js 1.5 MiB、工具 0.2 MiB |
 | 完整母版                 | 9.8 MiB  | 再加上 `engine/`（源码、测试、测试课），不含 `node_modules`、`export/`、`.out/`       |
 | 导出的单文件             | 10.4 MiB | 示例课含许可声明；其中主样式与公式内嵌字体 Base64 合计 9.54 MiB（约 92%）             |
