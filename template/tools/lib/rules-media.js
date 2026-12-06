@@ -4,8 +4,22 @@ const fs = require('fs');
 const path = require('path');
 const { TEMPLATE_DIR, loadCjsModule } = require('./files');
 const { sourceOffset } = require('./html');
-const { attr, attrText, closest, descendants, getAttr, hasClass, firstNonText, textOf } = require('./dom');
+const {
+  attr,
+  attrText,
+  childElements,
+  closest,
+  descendants,
+  getAttr,
+  hasClass,
+  firstNonText,
+  textOf
+} = require('./dom');
 const { isExternal, schemeOf } = require('./refs');
+const { ALLOWED_SHARED_LIBS, MAX_SNAPSHOT_BYTES, decodeVisualPayload, validateVisualHtml } = require('./visual');
+
+const VISUAL_LIB_SET = new Set(ALLOWED_SHARED_LIBS);
+const SNAPSHOT_DATA_RE = /^data:image\/(?:jpeg|png|webp|svg\+xml);base64,([A-Za-z0-9+/=]+)$/;
 
 const REPO_KATEX_PATH = path.join(TEMPLATE_DIR, 'vendor', 'katex', 'katex.min.js');
 const REPO_KATEX_BYTES = fs.readFileSync(REPO_KATEX_PATH);
@@ -60,8 +74,88 @@ function checkImage(image, report, site) {
     report.error(image, 'img/alt', '<img> 必须有非空的 alt，说明图里是什么');
   }
   const src = attrText(image, 'src');
+  if (getAttr(image, 'data-visual-snapshot') !== undefined) {
+    const figure = closest(image, (node) => node.name === 'figure' && getAttr(node, 'data-zx-visual') !== undefined);
+    if (!figure) {
+      report.error(
+        image,
+        'visual/snapshot',
+        'data-visual-snapshot 只能用在带 data-zx-visual 的 <figure> 里的 <img> 上'
+      );
+      return;
+    }
+    const match = SNAPSHOT_DATA_RE.exec(src);
+    if (!match) {
+      report.error(image, 'visual/snapshot', '交互图静态快照必须使用 data:image/(jpeg|png|webp|svg+xml);base64,...');
+      return;
+    }
+    if (Buffer.from(match[1], 'base64').length > MAX_SNAPSHOT_BYTES) {
+      report.error(
+        image,
+        'visual/snapshot',
+        `交互图静态快照超过 ${MAX_SNAPSHOT_BYTES / 1024} KiB 预算，请压缩尺寸或画质`
+      );
+    }
+    return;
+  }
   const flaw = src === '' ? '<img> 缺少 src' : localFileFlaw(src, site, '图片');
   if (flaw) report.error(image, 'img/src', flaw);
+}
+
+/** 校验内嵌交互图 <figure data-zx-visual> 的元数据与离线沙箱边界。 */
+function checkVisualFigure(element, report) {
+  const payloadAttr = getAttr(element, 'data-zx-visual');
+  if (element.name !== 'figure') {
+    report.error(payloadAttr || element, 'visual/markup', 'data-zx-visual 只能写在 <figure> 元素上');
+    return;
+  }
+  const heightAttr = getAttr(element, 'data-visual-height');
+  if (heightAttr !== undefined) {
+    const rawHeight = heightAttr.value.trim();
+    const height = Number(rawHeight);
+    if (!/^\d+$/.test(rawHeight) || !Number.isInteger(height) || height < 260 || height > 960) {
+      report.error(heightAttr, 'visual/height', 'data-visual-height 必须是 260 到 960 之间的整数');
+    }
+  }
+  const libsAttr = getAttr(element, 'data-visual-libs');
+  const declaredLibs = new Set();
+  if (libsAttr !== undefined) {
+    const items = libsAttr.value
+      .split(',')
+      .map((item) => item.trim())
+      .filter(Boolean);
+    if (!items.length) {
+      report.error(libsAttr, 'visual/libs', 'data-visual-libs 不能为空；未用共享库时请省略该属性');
+    }
+    for (const item of items) {
+      if (!VISUAL_LIB_SET.has(item)) {
+        report.error(
+          libsAttr,
+          'visual/libs',
+          `data-visual-libs 含未知库名“${item}”；允许值：${ALLOWED_SHARED_LIBS.join('、')}`
+        );
+      } else {
+        declaredLibs.add(item);
+      }
+    }
+  }
+  const fallback = [...descendants(element)].find((node) => getAttr(node, 'data-visual-fallback') !== undefined);
+  if (!fallback || !textOf(fallback).trim()) {
+    report.error(element, 'visual/fallback', '交互图 <figure> 必须包含非空的 [data-visual-fallback] 降级摘要');
+  }
+  const caption = childElements(element).find((node) => node.name === 'figcaption');
+  if (!caption || !textOf(caption).trim()) {
+    report.error(element, 'visual/caption', '交互图 <figure> 必须包含非空的 <figcaption> 图题');
+  }
+  const decoded = decodeVisualPayload(payloadAttr.value);
+  if (decoded.error) {
+    report.error(payloadAttr, 'visual/payload', decoded.error);
+    return;
+  }
+  const htmlError = validateVisualHtml(decoded.html, declaredLibs);
+  if (htmlError) {
+    report.error(payloadAttr, 'visual/policy', htmlError);
+  }
 }
 
 /** 音频和视频只做最小的支持：课程目录里的一个文件，带着播放控件。 */
@@ -142,6 +236,7 @@ function checkMedia(lesson, report, site) {
   for (const element of lesson.elements) {
     if (hasClass(element, 'math')) checkMath(element, lesson, report, katexLib);
     if (element.name === 'img') checkImage(element, report, site);
+    if (getAttr(element, 'data-zx-visual') !== undefined) checkVisualFigure(element, report);
     if (element.name === 'svg') checkSvg(element, report);
     if (getAttr(element, 'data-node') !== undefined) checkSvgNode(element, report);
     if (PLAYERS.includes(element.name)) checkPlayer(element, report, site);

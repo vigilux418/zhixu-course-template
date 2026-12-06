@@ -6,7 +6,17 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
-const { PACKED, REPO, makeCourse, scratch, pack, newContext, open } = require('./harness');
+const {
+  PACKED,
+  REPO,
+  makeCourse,
+  scratch,
+  pack,
+  newContext,
+  open,
+  noteSource,
+  waitNoteSourceValue
+} = require('./harness');
 
 const LESSON = 'lesson.html';
 const section = (content) => ['<section id="part">', '<h2>小节</h2>', content, '</section>'].join('\n');
@@ -21,15 +31,13 @@ const press = (page, label) => page.getByRole('button', { name: label, exact: tr
 /** 打开笔记面板，返回文本框。 */
 async function openNotes(page) {
   await press(page, '本讲笔记');
-  const area = page.locator('textarea.zx-notes');
-  await area.waitFor();
-  return area;
+  return noteSource(page);
 }
 
-const notesStatus = (page) => page.locator('.zx-dialog--sheet [role="status"]').textContent();
+const notesStatus = (page) => page.locator('.zx-note-status').textContent();
+const waitNoteStatus = (page, hasText) => page.locator('.zx-note-status').filter({ hasText }).waitFor();
 const closePanel = (page) => page.keyboard.press('Escape');
-const waitForValue = (page, value) =>
-  page.waitForFunction((text) => document.querySelector('textarea.zx-notes').value === text, value);
+const waitForValue = (page, value) => waitNoteSourceValue(page, value);
 
 /**
  * 做一件会让这一页按存储里最新的记录重搭的事，等它搭好。文件夹里是整页重新载入；
@@ -46,7 +54,7 @@ async function rebuilt(page, action) {
 /** 选一个文件“从备份恢复”，返回状态栏里给读者看的那句话。 */
 async function restore(page, text) {
   await page.evaluate(() => (document.querySelector('.zx-status').textContent = ''));
-  await page.setInputFiles('input[type="file"]', {
+  await page.setInputFiles('.zx-dialog:has(.zx-status) input[type="file"]', {
     name: 'backup.json',
     mimeType: 'application/json',
     buffer: Buffer.from(text)
@@ -256,6 +264,7 @@ test('B39 通知晚到：别处已经改了笔记，这一页接着输入不会�
   const page = await open(context, root, LESSON);
   const area = await openNotes(page);
   await area.pressSequentially('本页先写的。');
+  await waitNoteStatus(page, '已保存');
 
   // 另一个标签页写了新内容，而通知还没到：直接改存储，本页收不到通知
   await page.evaluate((file) => {
@@ -264,6 +273,7 @@ test('B39 通知晚到：别处已经改了笔记，这一页接着输入不会�
     localStorage.setItem('zhixu:course:late', JSON.stringify(data));
   }, LESSON);
   await area.pressSequentially('接着写。');
+  await waitNoteStatus(page, '在别处改过');
 
   const adopt = page.getByRole('button', { name: '载入最新内容' });
   assert.equal((await storedRecord(page, 'late')).notes[LESSON], '别处写的新内容。', '存储里的内容没有被盖掉');
@@ -279,6 +289,7 @@ test('B39 通知晚到：别处已经改了笔记，这一页接着输入不会�
   assert.equal(await area.inputValue(), '别处写的新内容。');
   assert.equal(await adopt.isVisible(), false);
   await area.pressSequentially('然后照常保存。');
+  await waitNoteStatus(page, '已保存');
   assert.equal((await storedRecord(page, 'late')).notes[LESSON], '别处写的新内容。然后照常保存。');
   assert.equal(await notesStatus(page), '已保存');
   await context.close();
@@ -313,11 +324,14 @@ test('B14 浏览器不许存储时如实说明：页面顶部提示一次，笔�
 
   const area = await openNotes(page);
   await area.pressSequentially('存不进去的草稿');
+  await waitNoteStatus(page, '没有保存');
   assert.match(await notesStatus(page), /没有保存/);
   await closePanel(page);
-  await openNotes(page);
-  assert.equal(await area.inputValue(), '存不进去的草稿', '关掉面板再打开，草稿仍在');
+  assert.equal(await area.inputValue(), '存不进去的草稿', '无法暂存时留在编辑器');
+  page.on('dialog', (dialog) => dialog.accept());
+  await press(page, '放弃草稿');
   await closePanel(page);
+  await page.locator('.zx-notebook[open]').waitFor({ state: 'hidden' });
 
   const slot = page.locator('.zx-seal-slot');
   await slot.click();

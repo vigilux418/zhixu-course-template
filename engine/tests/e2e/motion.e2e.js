@@ -3,7 +3,7 @@
  * 系统设了“减弱动态效果”时，它们都只有一瞬。 */
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { course, makeCourse, newContext, open, lessonFiles } = require('./harness');
+const { course, makeCourse, newContext, open, lessonFiles, noteSource } = require('./harness');
 
 const SAMPLE = '02-binary-search.html';
 const PHONE = { viewport: { width: 390, height: 844 } };
@@ -20,7 +20,7 @@ const settled = (locator) =>
 const slowDown = (page, ms = 2000) =>
   page.addStyleTag({ content: `html:root { --dur-1: ${ms}ms; --dur-2: ${ms}ms; }` });
 
-test('浮层进场：打开时淡入；居中的从下面一点升上来，目录和笔记从屏幕两边滑进来；放完就在原位', async () => {
+test('浮层进场：设置从下方升起，目录从左边滑进，笔记从底部滑进', async () => {
   const context = await newContext(PHONE);
   const page = await open(context, course('sample'), SAMPLE);
   await slowDown(page);
@@ -45,7 +45,7 @@ test('浮层进场：打开时淡入；居中的从下面一点升上来，目�
   await page.getByRole('button', { name: '目录' }).click();
   assert.deepEqual(await entrance(), expected('-100% 0'), '目录：从左边滑进来');
   await page.getByRole('button', { name: '本讲笔记' }).click();
-  assert.deepEqual(await entrance(), expected('100% 0'), '笔记：从右边滑进来');
+  assert.deepEqual(await entrance(), expected('0 100%'), '笔记：从底部滑进来');
   assert.deepEqual(page.errors, []);
   await context.close();
 });
@@ -374,8 +374,9 @@ test('换主题：连着换不出错；换完马上关面板、开笔记，页�
   await page.keyboard.press('Escape');
   await closed(page);
   await page.keyboard.press('n');
-  await page.locator('textarea.zx-notes').pressSequentially('还活着');
-  assert.equal(await page.locator('textarea.zx-notes').inputValue(), '还活着');
+  const src = await noteSource(page);
+  await src.pressSequentially('还活着');
+  assert.equal(await src.inputValue(), '还活着');
   await page.waitForFunction(() => document.documentElement.getAnimations().length === 0);
   assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'light');
   assert.deepEqual(page.errors, []);

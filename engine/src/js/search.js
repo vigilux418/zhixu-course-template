@@ -67,10 +67,7 @@ export function setupSearch() {
     if (link.href === location.href) arrive();
   });
 
-  return () => {
-    show(el);
-    input.select();
-  };
+  return () => show(el, () => input.select());
 }
 
 function resultLink(entry, words, id) {

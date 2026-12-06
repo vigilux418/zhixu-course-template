@@ -295,21 +295,6 @@
   border-radius: var(--r-2) 0 0 var(--r-2);
 }
 
-.zx-notes {
-  flex: 1;
-  min-height: 12em;
-  padding: var(--s-4) var(--s-5);
-  border: 0;
-  outline: 0;
-  background: none;
-  color: var(--ink);
-  font-family: var(--font-read);
-  font-weight: var(--w-body);
-  font-size: var(--ui-lg);
-  line-height: 1.8;
-  resize: none;
-}
-
 .zx-dialog-foot {
   display: flex;
   flex: none;
@@ -355,11 +340,13 @@
   }
 
   .zx-dock > dialog[open]:not(:modal) {
+    --away: 0 0;
     position: sticky;
     top: var(--header-h);
     width: auto;
     max-width: 440px;
     height: calc(100dvh - var(--header-h));
+    margin-left: auto;
     border-radius: 0;
     box-shadow: none;
     pointer-events: auto;

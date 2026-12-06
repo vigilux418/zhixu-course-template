@@ -1,0 +1,4 @@
+interface:
+  display_name: "知序写课"
+  short_description: "用授权资料写出可离线阅读、可复算、经过真实渲染验收的知序课程"
+  default_prompt: "用 $zhixu-course 根据这份资料为初学者写一讲知序课程，并交付体检结果和单文件。"

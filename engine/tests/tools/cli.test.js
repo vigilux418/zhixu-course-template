@@ -413,7 +413,17 @@ test('pack：导出一个 HTML 到 export/，课程里别的文件一个字节�
     packed.pages['lesson.html'].body,
     /href="data:text\/csv; charset=utf-8;base64,[A-Za-z0-9+/=]+" download="data\.csv"/
   );
-  assert.deepEqual(Object.keys(packed.files).sort(), ['../course/course.js', '../course/data.js', 'app.js']);
+  assert.deepEqual(Object.keys(packed.files).sort(), [
+    '../course/course.js',
+    '../course/data.js',
+    'app.js',
+    'vendor/katex/katex.min.css',
+    'vendor/katex/katex.min.js',
+    'vendor/notes/editor.css',
+    'vendor/notes/editor.js',
+    'vendor/notes/mermaid.js'
+  ]);
+  assert.match(html, /\[template\/vendor\/notes\/LICENSES\.txt\]/);
   assert.match(html, /<script data-packed>/);
   assert.doesNotMatch(html, /url\(['"]?fonts\//, '字体都嵌进来了');
   const notices = /<!-- zx-licenses\n([\s\S]+?)\n-->/.exec(html)[1];
@@ -426,7 +436,10 @@ test('pack：导出一个 HTML 到 export/，课程里别的文件一个字节�
   ]) {
     assert.ok(notices.includes(readText(path.join(TEMPLATE_DIR, name)).trimEnd()), name);
   }
-  assert.doesNotMatch(notices, /\[template\/vendor\//);
+  assert.match(notices, /\[template\/vendor\/notes\/LICENSES\.txt\]/);
+  assert.match(notices, /\[template\/vendor\/notes\/MERMAID-LICENSES\.txt\]/);
+  assert.match(notices, /\[template\/vendor\/katex\/LICENSE\]/);
+  assert.doesNotMatch(notices, /\[template\/vendor\/highlight\//);
 });
 
 test('pack：内嵌公式和代码着色时，单文件也带上它们的完整许可', () => {

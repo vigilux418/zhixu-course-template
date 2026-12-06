@@ -28,7 +28,8 @@
   var pendingScroll;
   var FEATURES = {
     code: ['vendor/highlight/highlight.min.js'],
-    math: ['vendor/katex/katex.min.css', 'vendor/katex/katex.min.js']
+    math: ['vendor/katex/katex.min.css', 'vendor/katex/katex.min.js'],
+    noteEditor: ['vendor/notes/editor.css', 'vendor/notes/editor.js']
   };
   /* 解析完再执行，执行完之前不画第一帧：读者看到的第一帧就是做完全部增强的页面。 */
   var DEFERRED = ' defer blocking="render"';
@@ -154,7 +155,11 @@
   }
 
   function go(page, id) {
-    location.href = url(page, id);
+    var navigate = function () {
+      location.href = url(page, id);
+    };
+    if (page !== ZHIXU.file && ZHIXU.beforeNavigate) ZHIXU.beforeNavigate(navigate);
+    else navigate();
   }
 
   /** 单文件里换到 name 这一页：运行时在页面里换。它没能运行起来的话（这时页面上只有正文），
@@ -207,6 +212,15 @@
 
   /** 一项功能（code 是代码着色，math 是公式）需要的全部文件。 */
   function need(feature) {
+    if (feature === 'noteEditor') {
+      return need('math')
+        .then(function () {
+          return Promise.all(FEATURES.noteEditor.map(load));
+        })
+        .then(function () {
+          return window.ZHIXU.editorReady;
+        });
+    }
     return Promise.all(FEATURES[feature].map(load));
   }
 
@@ -298,6 +312,9 @@
     takeHistoryScroll: takeHistoryScroll,
     go: go,
     load: load,
+    readFile: function (name) {
+      return pack ? pack.files[name] : undefined;
+    },
     need: need,
     next: next,
     onTurn: null, // 单文件里换到某一页：运行时接上（main.js）
@@ -341,7 +358,11 @@
     next();
   } else {
     document.write(
-      written('../course/course.js', '') + written('../course/data.js', '') + '<script>ZHIXU.next()</' + 'script>'
+      '<meta http-equiv="Content-Security-Policy" content="frame-src \'none\'">' +
+        written('../course/course.js', '') +
+        written('../course/data.js', '') +
+        '<script>ZHIXU.next()</' +
+        'script>'
     );
   }
 })();

@@ -154,6 +154,10 @@ async function openPage(cdp) {
 
   return {
     errors,
+    async blockRemoteResources() {
+      await send('Network.enable');
+      await send('Network.setBlockedURLs', { urls: ['http://*', 'https://*', 'ws://*', 'wss://*', 'file://*'] });
+    },
     /** 视口大小；media 为 'print' 时按打印样式排版。 */
     async setView({ width, height, media = '' }) {
       await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
@@ -210,6 +214,46 @@ async function openPage(cdp) {
     async contentHeight() {
       const { cssContentSize } = await send('Page.getLayoutMetrics');
       return cssContentSize.height;
+    },
+    /** 派发可信的浏览器级按键（Enter / Space 可直接激活原生 button 等控件）。 */
+    async dispatchKey(rawKey) {
+      const special = {
+        Enter: { key: 'Enter', code: 'Enter', keyCode: 13, text: '\r' },
+        Space: { key: ' ', code: 'Space', keyCode: 32, text: ' ' },
+        ' ': { key: ' ', code: 'Space', keyCode: 32, text: ' ' },
+        Tab: { key: 'Tab', code: 'Tab', keyCode: 9 },
+        Escape: { key: 'Escape', code: 'Escape', keyCode: 27 },
+        Backspace: { key: 'Backspace', code: 'Backspace', keyCode: 8 },
+        Delete: { key: 'Delete', code: 'Delete', keyCode: 46 },
+        Home: { key: 'Home', code: 'Home', keyCode: 36 },
+        End: { key: 'End', code: 'End', keyCode: 35 },
+        PageUp: { key: 'PageUp', code: 'PageUp', keyCode: 33 },
+        PageDown: { key: 'PageDown', code: 'PageDown', keyCode: 34 },
+        ArrowLeft: { key: 'ArrowLeft', code: 'ArrowLeft', keyCode: 37 },
+        ArrowUp: { key: 'ArrowUp', code: 'ArrowUp', keyCode: 38 },
+        ArrowRight: { key: 'ArrowRight', code: 'ArrowRight', keyCode: 39 },
+        ArrowDown: { key: 'ArrowDown', code: 'ArrowDown', keyCode: 40 }
+      };
+      const mapped = Object.hasOwn(special, rawKey) ? special[rawKey] : null;
+      const key = mapped ? mapped.key : String(rawKey);
+      const code =
+        mapped?.code ||
+        (/^[a-zA-Z]$/.test(key) ? `Key${key.toUpperCase()}` : /^[0-9]$/.test(key) ? `Digit${key}` : undefined);
+      const keyCode = mapped?.keyCode ?? (key.length === 1 ? key.toUpperCase().charCodeAt(0) : 0);
+      const text = mapped?.text ?? (key.length === 1 ? key : undefined);
+      await send('Page.bringToFront').catch(() => null);
+      const base = {
+        key,
+        ...(code ? { code } : {}),
+        windowsVirtualKeyCode: keyCode,
+        nativeVirtualKeyCode: keyCode
+      };
+      await send('Input.dispatchKeyEvent', {
+        ...base,
+        type: text ? 'keyDown' : 'rawKeyDown',
+        ...(text ? { text, unmodifiedText: text } : {})
+      });
+      await send('Input.dispatchKeyEvent', { ...base, type: 'keyUp' });
     },
     /** 截下页面上的一块，返回 JPEG 的字节。clip 是 { x, y, width, height, scale }。 */
     async screenshot(clip) {

@@ -2,16 +2,14 @@
 /* 笔记面板的基本功：写下的内容，刷新、换页、换宽度之后再打开都还在。 */
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { makeCourse, newContext, open } = require('./harness');
+const { makeCourse, newContext, open, noteSource } = require('./harness');
 
 const section = (text) => ['<section id="part">', '<h2>小节</h2>', `<p>${text}</p>`, '</section>'].join('\n');
 
 /** 打开笔记面板，返回文本框。 */
 async function openNotes(page) {
   await page.getByRole('button', { name: '本讲笔记', exact: true }).click();
-  const area = page.locator('textarea.zx-notes');
-  await area.waitFor();
-  return area;
+  return noteSource(page);
 }
 
 for (const [label, viewport] of [

@@ -52,38 +52,46 @@ export function enhanceNotes(main) {
   });
 }
 
+let termPop;
+let termGlossary;
+
+export function bindTerm(dfn) {
+  if (!termPop || !termGlossary || dfn.dataset.zxTermBound) return;
+  const term = dfn.textContent.trim();
+  const entry = dfn.dataset.def ? { def: dfn.dataset.def, file: page.file } : termGlossary.get(term);
+  if (!entry) return;
+  const toggle = (event) => {
+    const origin = entry.file === page.file ? null : lessonByFile(entry.file);
+    const source =
+      origin && h('a', { href: ZHIXU.url(origin.file, entry.id) }, `出自${lessonName(origin)}《${origin.title}》`);
+    source?.addEventListener('click', () => carryFind([term.toLowerCase()], origin.file, entry.id));
+    termPop.replaceChildren(...[h('b', null, term), entry.def, source].filter(Boolean));
+    togglePop(dfn, termPop, event);
+  };
+  dfn.dataset.zxTermBound = '1';
+  dfn.tabIndex = 0;
+  dfn.setAttribute('role', 'button');
+  dfn.addEventListener('click', toggle);
+  dfn.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    event.preventDefault();
+    toggle(event);
+  });
+}
+
 export function enhanceTerms(main) {
-  const glossary = new Map(terms.map((entry) => [entry.term, entry]));
-  const pop = h('div.zx-pop', { popover: 'auto' });
-  document.body.append(pop);
+  termGlossary = new Map(terms.map((entry) => [entry.term, entry]));
+  termPop = h('div.zx-pop', { popover: 'auto' });
+  document.body.append(termPop);
   // 术语的浮层挂在正文栏外面，单文件里换页时自己收；记着的“最近打开的浮层”也是这一页的
   onClear(() => {
-    pop.remove();
+    termPop?.remove();
+    termPop = undefined;
+    termGlossary = undefined;
     shown = null;
   });
 
-  for (const dfn of $$('dfn', main)) {
-    const term = dfn.textContent.trim();
-    const entry = dfn.dataset.def ? { def: dfn.dataset.def, file: page.file } : glossary.get(term);
-    if (!entry) continue;
-
-    const toggle = (event) => {
-      const origin = entry.file === page.file ? null : lessonByFile(entry.file);
-      const source =
-        origin && h('a', { href: ZHIXU.url(origin.file, entry.id) }, `出自${lessonName(origin)}《${origin.title}》`);
-      source?.addEventListener('click', () => carryFind([term.toLowerCase()], origin.file, entry.id));
-      pop.replaceChildren(...[h('b', null, term), entry.def, source].filter(Boolean));
-      togglePop(dfn, pop, event);
-    };
-    dfn.tabIndex = 0;
-    dfn.setAttribute('role', 'button');
-    dfn.addEventListener('click', toggle);
-    dfn.addEventListener('keydown', (event) => {
-      if (event.key !== 'Enter' && event.key !== ' ') return;
-      event.preventDefault();
-      toggle(event);
-    });
-  }
+  for (const dfn of $$('dfn', main)) bindTerm(dfn);
 }
 
 /* —— 浮层的开关 ——

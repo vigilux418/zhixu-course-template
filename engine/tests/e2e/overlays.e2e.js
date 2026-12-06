@@ -8,6 +8,8 @@ const { course, makeCourse, newContext, open, REPO } = require('./harness');
 const { checkup } = require(path.join(REPO, 'template', 'tools', 'lib', 'checkup.js'));
 
 const LESSON = '01-what-is-an-algorithm.html'; // 示例课第一讲：正文里有浮到页边的旁注
+const editor = (page) => page.locator('.zx-note-rich .ProseMirror');
+const readyToType = (page) => page.waitForFunction(() => document.activeElement?.matches('.zx-note-rich .ProseMirror'));
 
 const notes = (page) =>
   page.evaluate(() => {
@@ -15,7 +17,7 @@ const notes = (page) =>
     return {
       open: Boolean(el?.open),
       modal: Boolean(el?.matches(':modal')),
-      typing: document.activeElement?.matches('textarea.zx-notes') ?? false
+      typing: document.activeElement?.matches('.zx-note-rich .ProseMirror') ?? false
     };
   });
 
@@ -30,13 +32,14 @@ const column = (page) =>
 const floats = (page) =>
   page.evaluate(() => [...document.querySelectorAll('.zx-note--margin')].map((note) => getComputedStyle(note).float));
 
-test('B10 笔记打开就能打字；在文本框里拖选、拖到面板外才松手，面板不关；点背景才关', async () => {
+test('B10 笔记打开就能打字；拖选到面板外才松手，面板不关；点背景才关', async () => {
   const context = await newContext({ viewport: { width: 1024, height: 768 } });
   const page = await open(context, course('sample'), LESSON);
   await page.keyboard.press('n');
-  await page.keyboard.type('直接打字，不用先点一下。');
-  const area = page.locator('textarea.zx-notes');
-  assert.equal(await area.inputValue(), '直接打字，不用先点一下。');
+  await readyToType(page);
+  await page.keyboard.insertText('直接打字，不用先点一下。');
+  const area = editor(page);
+  assert.equal(await area.textContent(), '直接打字，不用先点一下。');
   assert.deepEqual(await notes(page), { open: true, modal: true, typing: true });
 
   const box = await area.boundingBox();
@@ -47,6 +50,7 @@ test('B10 笔记打开就能打字；在文本框里拖选、拖到面板外才�
   assert.equal((await notes(page)).open, true, '拖选到面板外松手，面板应当还开着');
 
   await page.mouse.click(120, 400);
+  await page.locator('.zx-notebook[open]').waitFor({ state: 'hidden' });
   assert.equal((await notes(page)).open, false, '在背景上按下并抬起，面板关闭');
   await context.close();
 });
@@ -60,9 +64,10 @@ for (const width of [1280, 1440]) {
     assert.ok(inMargin.length > 0 && inMargin.every((value) => value === 'right'), '平时旁注浮在页边');
 
     await page.keyboard.press('n');
-    await page.keyboard.type('边读边写。');
+    await readyToType(page);
+    await page.keyboard.insertText('边读边写。');
     assert.deepEqual(await notes(page), { open: true, modal: false, typing: true });
-    assert.equal(await page.locator('textarea.zx-notes').inputValue(), '边读边写。');
+    assert.equal(await editor(page).textContent(), '边读边写。');
     assert.deepEqual(await column(page), before, '正文栏不动');
     const panel = await page.locator('.zx-dialog--sheet').boundingBox();
     assert.ok(panel.x >= before[1], `面板的左边（${panel.x}）不越过正文的右边（${before[1]}）`);
@@ -90,8 +95,9 @@ for (const width of [1280, 1440]) {
     await page.waitForFunction(() => !document.querySelector('dialog:modal'));
     assert.equal((await notes(page)).open, true);
 
-    await page.locator('textarea.zx-notes').focus();
+    await editor(page).focus();
     await page.keyboard.press('Escape');
+    await page.locator('.zx-notebook[open]').waitFor({ state: 'hidden' });
     assert.equal((await notes(page)).open, false, '在面板里按 Esc 收起');
     assert.ok(
       (await floats(page)).every((value) => value === 'right'),
@@ -101,26 +107,29 @@ for (const width of [1280, 1440]) {
     // 面板收起后，浏览器要到下一帧才把焦点从里面的文本框挪开
     await page.waitForFunction(() => document.activeElement === document.body);
     await page.keyboard.press('n');
+    await readyToType(page);
     assert.equal((await notes(page)).open, true);
-    assert.equal(await page.locator('textarea.zx-notes').inputValue(), '边读边写。');
+    assert.equal(await editor(page).textContent(), '边读边写。');
     await page.evaluate(() => document.activeElement.blur());
     await page.keyboard.press('n');
+    await page.locator('.zx-notebook[open]').waitFor({ state: 'hidden' });
     assert.equal((await notes(page)).open, false, '再按一次 n 收起');
     assert.deepEqual(page.errors, []);
     await context.close();
   });
 }
 
-test('B10 停靠着的时候窗口变窄：面板收起，再打开是滑出的面板', async () => {
+test('B10 停靠着的时候窗口变窄：保留草稿，改为底部模态面板', async () => {
   const context = await newContext({ viewport: { width: 1440, height: 900 } });
   const page = await open(context, course('sample'), LESSON);
   await page.keyboard.press('n');
+  await readyToType(page);
   assert.deepEqual(await notes(page), { open: true, modal: false, typing: true });
+  await page.keyboard.insertText('窗口调整前写下的内容');
   await page.setViewportSize({ width: 1024, height: 768 });
-  await page.waitForFunction(() => !document.querySelector('.zx-dialog--sheet').open);
+  await page.waitForSelector('.zx-dialog--sheet:modal');
   assert.ok((await floats(page)).every((value) => value === 'right'));
-  await page.keyboard.press('n');
-  assert.deepEqual(await notes(page), { open: true, modal: true, typing: true });
+  assert.equal(await editor(page).textContent(), '窗口调整前写下的内容');
   await context.close();
 });
 
@@ -158,7 +167,7 @@ test('B29 模态浮层开着的时候，遮罩盖满整个窗口，滚动条让�
     }
     if (width >= 1280) {
       await page.keyboard.press('n');
-      await page.locator('.zx-dialog--sheet[open]').waitFor();
+      await readyToType(page);
       await page.evaluate(() => document.activeElement.blur()); // 焦点在笔记里的话，按 / 是打字
     }
     const places = () =>
@@ -171,7 +180,11 @@ test('B29 模态浮层开着的时候，遮罩盖满整个窗口，滚动条让�
           text: edges('main > section p'),
           header: edges('.zx-header'),
           lastTool: edges('.zx-header > :last-child'),
-          progress: edges('.zx-progress'),
+          // 进度线的 scale 表示纵向进度。这里用未缩放宽度核对横向占位。
+          progress: [
+            document.querySelector('.zx-progress').getBoundingClientRect().left,
+            document.querySelector('.zx-progress').offsetWidth
+          ],
           docked: document.querySelector('.zx-dialog--sheet[open]') ? edges('.zx-dialog--sheet') : null
         };
       });

@@ -2,8 +2,9 @@
 'use strict';
 /* 知序写作工具的命令行入口。在课程根目录运行：node template/tools/zx.js <命令>
  * 只有 build 会改讲义（转义代码和公式里的 < 和 &）；check、look、outline、pack、preview 都只读。 */
+const fs = require('fs');
 const path = require('path');
-const { COURSE_FILE, UsageError, isFile } = require('./lib/files');
+const { COURSE_FILE, UsageError, isFile, isInside } = require('./lib/files');
 const { checkCourse } = require('./lib/check');
 const { build } = require('./lib/build');
 const { createLesson, initCourse } = require('./lib/scaffold');
@@ -12,6 +13,7 @@ const { formatReport, focusOn, widthOf, padTo } = require('./lib/report');
 const { formatOutline } = require('./lib/outline');
 const { look, formatLook } = require('./lib/look');
 const { pack } = require('./lib/pack');
+const { readVisual, inspectVisual, visualFigure, writeVisualIntoLesson } = require('./lib/visual');
 
 const DEFAULT_PORT = 4173;
 const INDENT = ' '.repeat(2);
@@ -23,6 +25,10 @@ const COMMAND_HELP = [
   ['new <名> "<标题>" [--unit N]', '新建一讲并登记到清单，例如 new 05-sorting "排序"；默认登记到最后一个单元'],
   ['pack', '把整门课导出成一个 HTML（写到 export/ 下），发到手机上用浏览器就能看'],
   ['preview [--port N]', '本地预览；讲义改动后自动重新生成数据'],
+  [
+    'visual <清单.json> [--json] [--emit] [--out 文件] [--into 讲义.html [--id ID]] [--shots 目录]',
+    '检查交互图、回放控件与断言；--emit/--out/--into 通过后输出或写入讲义图件'
+  ],
   ['init <目录> "<标题>" [--id ID]', '用当前这份引擎新建一门空课程；课程标识默认自动生成']
 ];
 const COMMAND_WIDTH = Math.max(...COMMAND_HELP.map(([command]) => widthOf(command))) + 2;
@@ -179,6 +185,58 @@ function runInit(args) {
   return exitCode(result);
 }
 
+async function runVisual(args) {
+  const json = takeFlag(args, '--json');
+  const emit = takeFlag(args, '--emit');
+  const inlineLibs = takeFlag(args, '--inline-libs');
+  const noSnapshot = takeFlag(args, '--no-snapshot');
+  const shots = takeOption(args, '--shots');
+  const out = takeOption(args, '--out');
+  const into = takeOption(args, '--into');
+  const targetId = takeOption(args, '--id');
+  expectArgCount(args, 1);
+  const root = courseRoot();
+  const images = shots && path.resolve(root, shots);
+  if (images && !isInside(root, images)) throw new UsageError('截图目录应位于当前课程中');
+  const outFile = out && path.resolve(root, out);
+  if (outFile && !isInside(root, outFile)) throw new UsageError('输出文件应位于当前课程中');
+  try {
+    const item = readVisual(root, args[0], { inlineLibs });
+    const wantFigure = emit || Boolean(outFile) || Boolean(into);
+    const report = await inspectVisual(item, { shots: images, captureSnapshot: wantFigure && !noSnapshot });
+    const { snapshot, ...publicReport } = report;
+    const figureId = targetId || `visual-${item.id}`;
+    const figure = wantFigure && report.ok ? visualFigure(item, { snapshot, id: figureId }) : null;
+    if (figure && outFile) {
+      fs.mkdirSync(path.dirname(outFile), { recursive: true });
+      fs.writeFileSync(outFile, `${figure}\n`, 'utf8');
+    }
+    if (figure && into) {
+      writeVisualIntoLesson(root, into, figure, figureId);
+    }
+    if (emit && report.ok && !json && !outFile && !into) {
+      console.log(figure);
+    } else {
+      const result = { ...publicReport };
+      if (figure && outFile) {
+        result.out = path.relative(root, outFile).replace(/\\/g, '/');
+        result.figureBytes = Buffer.byteLength(figure);
+      }
+      if (figure && into) {
+        result.into = into;
+        result.figureId = targetId || `visual-${item.id}`;
+        result.figureBytes = Buffer.byteLength(figure);
+      }
+      if (figure && emit && !outFile && !into) result.figure = figure;
+      console.log(JSON.stringify(result, null, 2));
+    }
+    return report.ok ? 0 : 1;
+  } catch (error) {
+    console.log(JSON.stringify({ ok: false, error: error.message }));
+    return 1;
+  }
+}
+
 const COMMANDS = new Map([
   ['build', runBuild],
   ['check', runCheck],
@@ -187,6 +245,7 @@ const COMMANDS = new Map([
   ['new', runNew],
   ['pack', runPack],
   ['preview', runPreview],
+  ['visual', runVisual],
   ['init', runInit]
 ]);
 

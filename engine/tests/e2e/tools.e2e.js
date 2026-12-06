@@ -15,6 +15,7 @@ const {
   course,
   freshCourse,
   makeCourse,
+  noteSource,
   scratch,
   installTemplate,
   zx,
@@ -437,13 +438,13 @@ test('pack：单文件在手机宽度下打开就是整门课：翻页、搜索�
 
   // 笔记写在这一页，翻走再回来还在
   await page.getByRole('button', { name: '本讲笔记' }).click();
-  await page.locator('textarea.zx-notes').pressSequentially('单文件里记的笔记');
+  await (await noteSource(page)).pressSequentially('单文件里记的笔记');
   await page.keyboard.press('Escape');
   const here = await page.evaluate(() => ZHIXU.file);
   await turned(page, () => page.locator('.zx-brand').click(), 'index.html');
   await turned(page, () => page.goBack(), here);
   await page.getByRole('button', { name: '本讲笔记' }).click();
-  assert.equal(await page.locator('textarea.zx-notes').inputValue(), '单文件里记的笔记');
+  assert.equal(await (await noteSource(page)).inputValue(), '单文件里记的笔记');
 
   // 封面上的错题入口：点它不重新载入，滚到“错题回顾”那一栏
   await page.keyboard.press('Escape');

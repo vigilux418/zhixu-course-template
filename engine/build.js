@@ -12,7 +12,7 @@ const vm = require('vm');
 
 const SRC = path.join(__dirname, 'src');
 const OUT = path.join(__dirname, '..', 'template');
-const CSS_ORDER = ['tokens', 'base', 'layout', 'components', 'home', 'overlays', 'print'];
+const CSS_ORDER = ['tokens', 'base', 'layout', 'components', 'home', 'overlays', 'notebook', 'print'];
 const NOTICE = '由 engine/build.js 生成，请勿直接修改；源码在 engine/src';
 
 const read = (...parts) => fs.readFileSync(path.join(SRC, ...parts), 'utf8');

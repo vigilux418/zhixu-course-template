@@ -1,0 +1,25 @@
+知序写课 Skill（skills/zhixu-course）第三方声明 / NOTICE
+
+本目录中的交互图视觉评审协议（references/visual-critic.md）及可选桥接脚本
+（engine/paperviz-critic-bridge.py）参考并改编自：
+
+  PaperVizAgent (PaperBanana)
+  Copyright Google LLC
+  https://github.com/google-research/papervizagent
+  Referenced upstream files (main @ e088a8fff74cc363b6897c0843631fff76484908, verified 2026-12-05):
+    - agents/critic_agent.py
+    - utils/paperviz_processor.py
+    - LICENSE
+  Licensed under the Apache License, Version 2.0 (the "License");
+  you may not use these files except in compliance with the License.
+  Full license text is bundled alongside this NOTICE in:
+      skills/zhixu-course/LICENSE-APACHE-2.0.txt
+  You may also obtain a copy of the License at:
+      http://www.apache.org/licenses/LICENSE-2.0
+
+相对上游的主要修改说明：
+1. 将静态论文插图评审维度扩展为适配离线交互式教学图件的四维量表（忠实度、可读性、
+   教学交互清晰度、浅/纸/深三色主题与窄屏美学）。
+2. 将上游缺失图像或解析异常时的默认放行行为（"No changes needed."）改为严格
+   fail-closed 校验（缺图、未实读截图或字段不全时一律判定 pending/fail）。
+3. 本仓库核心运行与写课工具（template/）不包含上游 Python 代码与运行依赖。

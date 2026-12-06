@@ -1,6 +1,20 @@
 'use strict';
 /* 每条规则的正反例。bad 里的每门课都必须报告这条规则；good 里的每门课必须一个问题都没有。 */
+const { gzipSync } = require('zlib');
 const { pad, HEAD, htmlPage, lessonPage, section, fragmentPage, courseSource } = require('./helpers');
+
+const VISUAL_CSP =
+  "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'";
+const gzipB64 = (html) => gzipSync(html, { level: 9 }).toString('base64');
+const GOOD_VISUAL_PAYLOAD = gzipB64(
+  `<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="${VISUAL_CSP}"><title>示例</title></head><body><p>ok</p></body></html>`
+);
+const GOOD_VISUAL_LIB_PAYLOAD = gzipB64(
+  `<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="${VISUAL_CSP}"><style data-zx-lib="ui"></style></head><body><p>ok</p></body></html>`
+);
+const GOOD_VISUAL_FIG = `<figure id="visual-ok" data-zx-visual="${GOOD_VISUAL_PAYLOAD}" data-visual-height="420"><p data-visual-fallback>离线摘要。</p><figcaption>示例交互图</figcaption></figure>`;
+const TINY_JPEG_URI =
+  'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AVN//2Q==';
 
 const LESSON = 'lesson.html';
 const BODY = ['<main>', '<h1>测试讲</h1>', section('<p>正文。</p>'), '</main>'].join('\n');
@@ -947,6 +961,101 @@ const CASES = [
         'index.html': '首页不是一讲，不检查',
         'notes/draft.html': '子目录里的页面不算'
       })
+    ]
+  },
+
+  // 交互图离线边界
+  {
+    rule: 'visual/markup',
+    bad: [F(`<div data-zx-visual="${GOOD_VISUAL_PAYLOAD}"><p data-visual-fallback>摘要</p></div>`)],
+    good: [F(GOOD_VISUAL_FIG)]
+  },
+  {
+    rule: 'visual/height',
+    bad: [
+      F(
+        `<figure data-zx-visual="${GOOD_VISUAL_PAYLOAD}" data-visual-height="120"><p data-visual-fallback>摘要</p><figcaption>图</figcaption></figure>`
+      ),
+      F(
+        `<figure data-zx-visual="${GOOD_VISUAL_PAYLOAD}" data-visual-height="1200"><p data-visual-fallback>摘要</p><figcaption>图</figcaption></figure>`
+      ),
+      F(
+        `<figure data-zx-visual="${GOOD_VISUAL_PAYLOAD}" data-visual-height="400px"><p data-visual-fallback>摘要</p><figcaption>图</figcaption></figure>`
+      )
+    ],
+    good: [F(GOOD_VISUAL_FIG)]
+  },
+  {
+    rule: 'visual/libs',
+    bad: [
+      F(
+        `<figure data-zx-visual="${GOOD_VISUAL_PAYLOAD}" data-visual-libs=""><p data-visual-fallback>摘要</p><figcaption>图</figcaption></figure>`
+      ),
+      F(
+        `<figure data-zx-visual="${GOOD_VISUAL_PAYLOAD}" data-visual-libs="d3,unknown"><p data-visual-fallback>摘要</p><figcaption>图</figcaption></figure>`
+      )
+    ],
+    good: [
+      F(
+        `<figure data-zx-visual="${GOOD_VISUAL_LIB_PAYLOAD}" data-visual-libs="ui"><p data-visual-fallback>摘要</p><figcaption>图</figcaption></figure>`
+      )
+    ]
+  },
+  {
+    rule: 'visual/fallback',
+    bad: [
+      F(`<figure data-zx-visual="${GOOD_VISUAL_PAYLOAD}"><figcaption>缺少摘要</figcaption></figure>`),
+      F(
+        `<figure data-zx-visual="${GOOD_VISUAL_PAYLOAD}"><p data-visual-fallback>   </p><figcaption>空摘要</figcaption></figure>`
+      )
+    ],
+    good: [F(GOOD_VISUAL_FIG)]
+  },
+  {
+    rule: 'visual/caption',
+    bad: [F(`<figure data-zx-visual="${GOOD_VISUAL_PAYLOAD}"><p data-visual-fallback>摘要</p></figure>`)],
+    good: [F(GOOD_VISUAL_FIG)]
+  },
+  {
+    rule: 'visual/payload',
+    bad: [
+      F('<figure data-zx-visual="not-base64!!!"><p data-visual-fallback>摘要</p><figcaption>图</figcaption></figure>'),
+      F('<figure data-zx-visual="YWJjZA=="><p data-visual-fallback>摘要</p><figcaption>图</figcaption></figure>')
+    ],
+    good: [F(GOOD_VISUAL_FIG)]
+  },
+  {
+    rule: 'visual/policy',
+    bad: [
+      F(
+        `<figure data-zx-visual="${gzipB64('<!doctype html><html><head><title>无 CSP</title></head><body><p>x</p></body></html>')}"><p data-visual-fallback>摘要</p><figcaption>图</figcaption></figure>`
+      ),
+      F(
+        `<figure data-zx-visual="${gzipB64(`<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="${VISUAL_CSP}"><style>body{background:url(https://leak.invalid/a.png)}</style></head><body></body></html>`)}"><p data-visual-fallback>摘要</p><figcaption>图</figcaption></figure>`
+      ),
+      F(
+        `<figure data-zx-visual="${GOOD_VISUAL_LIB_PAYLOAD}"><p data-visual-fallback>摘要</p><figcaption>未声明库</figcaption></figure>`
+      )
+    ],
+    good: [F(GOOD_VISUAL_FIG)]
+  },
+  {
+    rule: 'visual/snapshot',
+    bad: [
+      F(
+        `<figure><img data-visual-snapshot src="${TINY_JPEG_URI}" alt="不在交互图内"><figcaption>图</figcaption></figure>`
+      ),
+      F(
+        `<figure data-zx-visual="${GOOD_VISUAL_PAYLOAD}"><img data-visual-snapshot src="data:text/html;base64,QQ==" alt="坏类型"><p data-visual-fallback>摘要</p><figcaption>图</figcaption></figure>`
+      ),
+      F(
+        `<figure data-zx-visual="${GOOD_VISUAL_PAYLOAD}"><img data-visual-snapshot src="data:image/jpeg;base64,${Buffer.alloc(81 * 1024).toString('base64')}" alt="超预算"><p data-visual-fallback>摘要</p><figcaption>图</figcaption></figure>`
+      )
+    ],
+    good: [
+      F(
+        `<figure data-zx-visual="${GOOD_VISUAL_PAYLOAD}"><img data-visual-snapshot src="${TINY_JPEG_URI}" alt="快照"><p data-visual-fallback>摘要</p><figcaption>图</figcaption></figure>`
+      )
     ]
   }
 ];

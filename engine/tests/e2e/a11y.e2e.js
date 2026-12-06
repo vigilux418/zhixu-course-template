@@ -181,7 +181,8 @@ for (const theme of THEMES) {
     await collect('设置');
 
     await page.keyboard.press('n');
-    await page.keyboard.type('一条笔记');
+    await page.waitForFunction(() => document.activeElement?.matches('.zx-note-rich .ProseMirror'));
+    await page.keyboard.insertText('一条笔记');
     await collect('笔记');
     await context.close();
     assert.deepEqual([...new Set(found)], []);

@@ -63,6 +63,7 @@ const ICONS = {
   menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
   search: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>',
   note: '<path d="M4 20h4L19.5 8.5a2.1 2.1 0 0 0-3-3L5 17z"/><path d="M14.5 7.5l3 3"/>',
+  more: '<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3" stroke-linecap="round"/>',
   print: '<path d="M7 9V4h10v5"/><rect x="4" y="9" width="16" height="8" rx="2"/><path d="M7 14h10v6H7z"/>',
   type: '<path d="M3 18l5-12 5 12M5 14h6"/><circle cx="17.5" cy="14.5" r="3"/><path d="M20.5 11.5V18"/>',
   close: '<path d="M6 6l12 12M18 6L6 18"/>',
@@ -202,7 +203,7 @@ function dialog(classes, ...children) {
     pressedOnBackdrop = event.target === el;
   });
   el.addEventListener('click', (event) => {
-    if (pressedOnBackdrop && event.target === el) el.close();
+    if (pressedOnBackdrop && event.target === el) closePanel(el);
   });
   document.body.append(el);
   return el;
@@ -211,20 +212,51 @@ function dialog(classes, ...children) {
 /** 带标题栏和关闭按钮的浮层。 */
 function panel(classes, title, ...children) {
   const el = dialog(classes);
-  const close = tool('close', '关闭', () => el.close());
+  const close = tool('close', '关闭', () => closePanel(el));
   el.append(h('div.zx-dialog-head', null, h('h2', null, title), close), ...children);
   return el;
 }
 
 /** 以模态方式打开一个浮层，先关掉正开着的那个。 */
-function show(el) {
-  $('dialog:modal')?.close();
+function show(el, opened) {
+  const modal = $('dialog:modal');
+  if (modal === el) {
+    opened?.();
+    return;
+  }
+  if (modal) closePanel(modal, () => openModal(el, opened));
+  else openModal(el, opened);
+}
+
+const panelGuards = new WeakMap();
+
+function guardPanel(el, guard) {
+  panelGuards.set(el, guard);
+  el.addEventListener('cancel', (event) => {
+    event.preventDefault();
+    closePanel(el);
+  });
+}
+
+function closePanel(el, closed) {
+  const close = () => {
+    el.close();
+    closed?.();
+  };
+  const guard = panelGuards.get(el);
+  if (guard) guard(close);
+  else close();
+}
+
+function openModal(el, opened) {
+  if (!el.isConnected || el.open) return;
   // 模态浮层一开，页面停止滚动，滚动条连同给它留的位置就收起来了。页面因此宽了多少，
   // 样式就垫回去多少，版面不横移（overlays.css）
   const width = () => root.getBoundingClientRect().width;
   const before = width();
   el.showModal();
   root.style.setProperty('--scrollbar', `${width() - before}px`);
+  opened?.();
 }
 
 const modalOpen = () => Boolean($('dialog:modal'));
@@ -369,6 +401,15 @@ function update(change) {
 
 /** 整份替换（恢复备份）；传入 null 即清空。返回是否写入成功。 */
 const saveRecord = persist;
+
+/** 讲级笔记继续用旧格式。先比较底稿，检测到来自另一标签页的更新就不动记录。 */
+function saveLectureNote(file, baseline, markdown) {
+  const data = record();
+  if ((data.notes[file] ?? '') !== baseline) return 'conflict';
+  if (markdown) data.notes[file] = markdown;
+  else delete data.notes[file];
+  return persist(data) ? 'saved' : 'unavailable';
+}
 
 /** 别的标签页改了这门课的记录时，调用 listener。signal 跟着调用它的那一页一起失效。 */
 function onRemoteChange(listener, signal) {
@@ -625,15 +666,4660 @@ function stairPlan(units) {
   };
 }
 
+// —— note-commands.js ——
+/** 按本机 Typora 1.14.18 方向计算升降级后的标题级别（0 表示正文段落）。 */
+function nextHeadingLevel(current, direction) {
+  if (direction === 'heading-up') return current === 0 ? 6 : Math.max(1, current - 1);
+  return current === 0 || current === 6 ? 0 : current + 1;
+}
+
+/** 允许网页、邮箱与课程内相对/锚点链接（与 noteEditor.linkAllowed 对齐）。 */
+function isAllowedNoteLink(address) {
+  const raw = String(address ?? '').trim();
+  if (!raw || /[\u0000-\u0020\u007f<>]/.test(raw)) return false;
+  return (
+    /^(?:https?:\/\/|mailto:)/i.test(raw) ||
+    /^(?:[a-z0-9][a-z0-9-]*\.html(?:#[a-z][a-z0-9-]*)?|#[a-z][a-z0-9-]*)$/.test(raw)
+  );
+}
+
+function noteShortcut(event) {
+  if (event.isComposing || event.keyCode === 229) return undefined;
+  const key = event.key.toLowerCase();
+  const mod = event.ctrlKey || event.metaKey;
+  if (event.altKey && event.shiftKey && !mod) {
+    if (key === 't' || event.code === 'KeyT') return 'table';
+    if (key === '5' || event.code === 'Digit5') return 'strike';
+    if (key === 'm' || event.code === 'KeyM') return 'inline-math';
+    return undefined;
+  }
+  if (!mod || event.altKey) return undefined;
+  if (!event.shiftKey) {
+    if (/^[0-6]$/.test(key)) return `heading-${key}`;
+    if (event.code === 'Backslash' || key === '\\') return 'clear-format';
+    return {
+      '/': 'mode',
+      k: 'link',
+      t: 'table',
+      b: 'bold',
+      i: 'italic',
+      s: 'save',
+      '=': 'heading-up',
+      '-': 'heading-down'
+    }[key];
+  }
+  return (
+    { k: 'code', m: 'math', q: 'quote', h: 'hr' }[key] ??
+    { BracketLeft: 'ordered', BracketRight: 'unordered', Backquote: 'inline-code' }[event.code]
+  );
+}
+
+const insertionCommands = [
+  ['link', '链接', 'Ctrl+K', true],
+  ['inline-math', '行内公式', 'Alt+Shift+M', true],
+  ['strike', '删除线', 'Alt+Shift+5', true],
+  ['clear-format', '清除格式', 'Ctrl+\\', true],
+  ['table', '表格', 'Alt+Shift+T / Ctrl+T', false],
+  ['code', '代码块', 'Ctrl+Shift+K', false],
+  ['math', '公式块', 'Ctrl+Shift+M', false],
+  ['hr', '分隔线', 'Ctrl+Shift+H', false],
+  ['mermaid', 'Mermaid 图', '', false]
+];
+
+const prefToggles = [
+  ['noteCodeWrap', '代码折行', '代码块与源码自动折行'],
+  ['noteCodeNumbers', '代码行号', '显示代码与源码行号']
+];
+
+function insertionToolbar(apply, insertLink, restoreFocus, editorPrefs = null) {
+  const url = h('input', {
+    'aria-label': '链接地址',
+    type: 'text',
+    required: true,
+    placeholder: 'https://…、#锚点 或 02-xxx.html#锚点'
+  });
+  const cancel = h('button.zx-btn', { type: 'button' }, '取消');
+  const linkForm = h(
+    'form.zx-note-link-form',
+    { hidden: true },
+    url,
+    h('button.zx-btn', { type: 'submit' }, '插入链接'),
+    cancel
+  );
+  const prefButtons = editorPrefs
+    ? prefToggles.map(([key, label, hint]) => {
+        const button = h(
+          'button.zx-btn',
+          {
+            type: 'button',
+            'data-note-pref': key,
+            'aria-pressed': String(editorPrefs.get(key)),
+            title: hint
+          },
+          label
+        );
+        button.addEventListener('click', () => {
+          const next = !editorPrefs.get(key);
+          editorPrefs.set(key, next);
+          button.setAttribute('aria-pressed', String(next));
+        });
+        return button;
+      })
+    : [];
+  const summary = h('summary', null, '插入');
+  const choices = h(
+    'details.zx-note-insert',
+    null,
+    summary,
+    h(
+      'div',
+      null,
+      insertionCommands.map(([command, label, hint, inline]) => {
+        const button = h(
+          'button.zx-btn',
+          {
+            type: 'button',
+            'data-note-command': command,
+            'data-inline-safe': inline ? '1' : '0',
+            title: hint || label
+          },
+          label
+        );
+        button.addEventListener('click', () => {
+          choices.open = false;
+          apply(command);
+        });
+        return button;
+      }),
+      prefButtons
+    )
+  );
+  function closeLink(refocus = false) {
+    if (linkForm.hidden) return false;
+    linkForm.hidden = true;
+    if (refocus) restoreFocus?.();
+    return true;
+  }
+  cancel.addEventListener('click', () => closeLink(true));
+  linkForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    if (insertLink(url.value.trim())) closeLink(true);
+  });
+  function openLink() {
+    choices.open = false;
+    linkForm.hidden = false;
+    url.value = '';
+    url.focus({ preventScroll: true });
+  }
+  function inlineOnly(value) {
+    for (const button of choices.querySelectorAll('[data-note-command]')) {
+      button.hidden = value && button.dataset.inlineSafe !== '1';
+    }
+  }
+  function closeChoices(refocus = false) {
+    if (!choices.open) return false;
+    choices.open = false;
+    if (refocus) summary.focus({ preventScroll: true });
+    return true;
+  }
+  function syncPrefs() {
+    if (!editorPrefs) return;
+    for (const button of prefButtons) {
+      button.setAttribute('aria-pressed', String(editorPrefs.get(button.dataset.notePref)));
+    }
+  }
+  return {
+    choices,
+    linkForm,
+    openLink,
+    closeLink,
+    closeChoices,
+    inlineOnly,
+    syncPrefs,
+    clear: () => {
+      choices.open = false;
+      linkForm.hidden = true;
+    }
+  };
+}
+
+function stripInlineFormatting(text) {
+  return text.replace(/\[([^\]]+)\]\((?:<[^>]+>|[^)]+)\)/g, '$1').replace(/(\*\*|__|~~|\*|_|`)/g, '');
+}
+
+/** 计算源码模式下的替换区间与文本（供 textarea 回退与 CodeMirror 6 源码编辑器共用）。 */
+function computeSourceEdit(value, start, end, command, address) {
+  const selected = value.slice(start, end);
+  const fence = (language, body) => {
+    let length = 3;
+    for (const [run] of selected.matchAll(/~+/g)) length = Math.max(length, run.length + 1);
+    const delimiter = '~'.repeat(length);
+    return `\n\n${delimiter}${language}\n${body}\n${delimiter}\n\n`;
+  };
+  const inline = {
+    bold: `**${selected || '文字'}**`,
+    italic: `*${selected || '文字'}*`,
+    strike: `~~${selected || '文字'}~~`,
+    'inline-code': '\x60' + (selected || 'code') + '\x60',
+    'inline-math': '$' + (selected || 'x') + '$',
+    'clear-format': selected ? stripInlineFormatting(selected) : undefined,
+    link: `[${(selected || address || '').replace(/[\\[\]]/g, '\\$&')}](<${address}>)`
+  };
+  const block = {
+    table: '\n\n| 列 1 | 列 2 |\n| --- | --- |\n|  |  |\n\n',
+    code: fence('', selected),
+    math: `\n\n$$\n${selected}\n$$\n\n`,
+    hr: '\n\n---\n\n',
+    mermaid: fence('mermaid', 'flowchart LR\n  A[开始] --> B[完成]'),
+    quote: selected
+      .split('\n')
+      .map((line) => `> ${line}`)
+      .join('\n'),
+    ordered: selected
+      .split('\n')
+      .map((line, index) => `${index + 1}. ${line}`)
+      .join('\n'),
+    unordered: selected
+      .split('\n')
+      .map((line) => `- ${line}`)
+      .join('\n')
+  };
+  let from = start;
+  let to = end;
+  let replacement = inline[command] ?? block[command];
+  if (command === 'clear-format' && !selected) {
+    from = value.lastIndexOf('\n', start - 1) + 1;
+    const lineEnd = value.indexOf('\n', end);
+    to = lineEnd < 0 ? value.length : lineEnd;
+    replacement = stripInlineFormatting(value.slice(from, to).replace(/^#{1,6} /, ''));
+  }
+  if (command.startsWith('heading-')) {
+    from = value.lastIndexOf('\n', start - 1) + 1;
+    const lineEnd = value.indexOf('\n', end);
+    to = lineEnd < 0 ? value.length : lineEnd;
+    const line = value.slice(from, to);
+    const match = line.match(/^(#{1,6}) /);
+    const current = match ? match[1].length : 0;
+    const level =
+      command === 'heading-up' || command === 'heading-down'
+        ? nextHeadingLevel(current, command)
+        : Number(command.slice(8));
+    replacement = (level ? '#'.repeat(level) + ' ' : '') + line.replace(/^#{1,6} /, '');
+  }
+  return replacement === undefined ? null : { from, to, replacement };
+}
+
+function insertSourceCommand(area, command, address) {
+  const edit = computeSourceEdit(area.value, area.selectionStart, area.selectionEnd, command, address);
+  if (!edit) return false;
+  area.focus({ preventScroll: true });
+  area.setSelectionRange(edit.from, edit.to);
+  if (!document.execCommand('insertText', false, edit.replacement)) {
+    area.setRangeText(edit.replacement, edit.from, edit.to, 'end');
+    area.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+  return true;
+}
+
+// —— note-composer.js ——
+const INLINE_SAFE_COMMANDS = new Set([
+  'bold',
+  'italic',
+  'strike',
+  'inline-code',
+  'inline-math',
+  'link',
+  'clear-format'
+]);
+
+function noteButton(label, attrs = {}) {
+  return h('button.zx-btn', { type: 'button', ...attrs }, label);
+}
+
+function noteTheme(value, changed) {
+  const select = h('select.zx-note-theme', { 'aria-label': '笔记主题' }, [
+    h('option', { value: 'book' }, '跟随正文主题'),
+    h('option', { value: 'latex' }, 'LaTeX 浅色'),
+    h('option', { value: 'latex-dark' }, 'LaTeX Dark')
+  ]);
+  select.value = value || 'book';
+  select.addEventListener('change', () => changed(select.value));
+  return select;
+}
+
+function createNoteComposer({ change, mismatch, message, composition, flush, save, editorPrefs }) {
+  const richButton = noteButton('即时排版', { 'aria-pressed': 'true' });
+  const sourceButton = noteButton('Markdown', { 'aria-pressed': 'false' });
+  const previewButton = noteButton('预览', { 'aria-pressed': 'false', hidden: true });
+  const area = h('textarea.zx-notes', {
+    'aria-label': '笔记 Markdown 源码',
+    placeholder: '写下要点、疑问或推导。'
+  });
+  const cmHost = h('div.zx-note-cm', { hidden: true });
+  const preview = h('div.zx-note-preview', { hidden: true, tabindex: '0', 'aria-label': '笔记预览' });
+  const pending = h('p.zx-note-loading', { role: 'status', hidden: true }, '正在打开笔记…');
+  const rich = h('div.zx-note-rich', { hidden: true });
+
+  let source = '';
+  let mode = 'rich';
+  let active = false;
+  let composingInput = false;
+  let currentEditor;
+  let currentSourceEditor;
+  let editorWork = Promise.resolve();
+  let renderSerial = 0;
+  let needsFocus = false;
+  let sourceCaret;
+  let inlineOnly = false;
+  let mismatchPaused = false;
+
+  function focusActiveEditor() {
+    if (mode === 'rich') currentEditor?.focus();
+    else if (mode === 'source') {
+      if (currentSourceEditor) currentSourceEditor.focus();
+      else area.focus({ preventScroll: true });
+    } else preview.focus({ preventScroll: true });
+  }
+
+  const inserts = insertionToolbar(
+    runCommand,
+    (address) => {
+      if (!isAllowedNoteLink(address)) {
+        message('请输入完整的网页、邮箱或课程内链接（如 #锚点、02-xxx.html#锚点）');
+        return false;
+      }
+      return applyCommand('link', address);
+    },
+    focusActiveEditor,
+    editorPrefs
+  );
+  const el = h(
+    'div.zx-note-composer',
+    null,
+    h('div.zx-note-tools', null, richButton, sourceButton, previewButton, inserts.choices),
+    inserts.linkForm,
+    h('div.zx-note-surface', null, area, cmHost, rich, preview, pending)
+  );
+
+  function controls() {
+    richButton.setAttribute('aria-pressed', String(mode === 'rich'));
+    sourceButton.setAttribute('aria-pressed', String(mode === 'source'));
+    previewButton.hidden = mode === 'rich';
+    inserts.choices.hidden = mode === 'preview';
+    previewButton.setAttribute('aria-pressed', String(mode === 'preview'));
+  }
+
+  function paintTextareaFallback() {
+    cmHost.hidden = true;
+    area.value = source;
+    area.hidden = false;
+    if (sourceCaret !== undefined) {
+      const position = source.slice(0, sourceCaret).replace(/\r\n?/g, '\n').length;
+      area.setSelectionRange(position, position);
+      sourceCaret = undefined;
+    }
+    if (needsFocus) area.focus({ preventScroll: true });
+  }
+
+  function paintSource(current) {
+    if (ZHIXU.noteEditor?.mountSource) {
+      area.hidden = true;
+      cmHost.hidden = false;
+      try {
+        const cm = ZHIXU.noteEditor.mountSource(cmHost, source, {
+          caret: sourceCaret,
+          codeWrap: editorPrefs ? editorPrefs.get('noteCodeWrap') : true,
+          codeNumbers: editorPrefs ? editorPrefs.get('noteCodeNumbers') : true,
+          changed(next) {
+            if (current() && currentSourceEditor === cm) changeText(next);
+          }
+        });
+        sourceCaret = undefined;
+        currentSourceEditor = cm;
+        if (needsFocus) cm.focus();
+        return;
+      } catch {
+        currentSourceEditor = undefined;
+      }
+    }
+    paintTextareaFallback();
+  }
+
+  function paint() {
+    const serial = ++renderSerial;
+    const current = () => active && serial === renderSerial;
+    controls();
+    area.hidden = cmHost.hidden = rich.hidden = preview.hidden = pending.hidden = true;
+    const oldEditor = currentEditor;
+    const oldSource = currentSourceEditor;
+    currentEditor = undefined;
+    currentSourceEditor = undefined;
+    editorWork = editorWork
+      .then(() => {
+        oldSource?.destroy();
+        return oldEditor?.destroy();
+      })
+      .then(async () => {
+        if (!current()) return;
+        if (mode === 'source') {
+          if (!ZHIXU.noteEditor?.mountSource) {
+            try {
+              await ZHIXU.need('noteEditor');
+            } catch {
+              // Fall back cleanly to plain <textarea> when editor bundle fails to load.
+            }
+            if (!current()) return;
+          }
+          paintSource(current);
+          return;
+        }
+        pending.hidden = false;
+        await ZHIXU.need('noteEditor');
+        if (!current()) return;
+        pending.hidden = true;
+        if (mode === 'preview') {
+          ZHIXU.noteEditor.preview(preview, source);
+          preview.hidden = false;
+          if (needsFocus) preview.focus({ preventScroll: true });
+          return;
+        }
+
+        rich.hidden = false;
+        const editor = await ZHIXU.noteEditor.mount(rich, source, {
+          inlineOnly,
+          codeWrap: editorPrefs ? editorPrefs.get('noteCodeWrap') : true,
+          openLink: () => inserts.openLink(),
+          changed() {
+            if (!current() || !currentEditor) return;
+            const res = currentEditor.readSafe
+              ? currentEditor.readSafe()
+              : { ok: true, markdown: currentEditor.read() };
+            if (!res.ok || mismatchPaused) {
+              mismatchPaused = true;
+              source = res.markdown;
+              mismatch?.(res.markdown, res.ok ? 'awaiting-source-review' : res.reason);
+              return;
+            }
+            changeText(res.markdown);
+          },
+          source(next, caret, holdAutosave = false) {
+            if (!current()) return;
+            sourceCaret = caret;
+            if (holdAutosave || mismatchPaused) {
+              mismatchPaused = true;
+              source = next;
+              mismatch?.(next, 'source-handoff');
+              selectMode('source');
+              return;
+            }
+            changeText(next);
+            selectMode('source');
+            message('已在 Markdown 源码中保留原文');
+          },
+          message
+        });
+        if (!current()) {
+          await editor?.destroy();
+          return;
+        }
+        if (!editor) {
+          mode = 'source';
+          controls();
+          rich.hidden = true;
+          paintSource(current);
+          message(
+            mismatchPaused
+              ? '已保留当前草稿并暂停自动保存，请在 Markdown 源码中核对并确认后保存。'
+              : '该笔记含有需在 Markdown 源码中编辑的内容'
+          );
+          return;
+        }
+        currentEditor = editor;
+        if (needsFocus) editor.focus();
+      })
+      .catch(() => {
+        if (!current()) return;
+        mode = 'source';
+        controls();
+        pending.hidden = rich.hidden = true;
+        paintTextareaFallback();
+        message(
+          mismatchPaused
+            ? '已保留当前草稿并暂停自动保存，请在 Markdown 源码中核对并确认后保存。'
+            : '即时排版无法打开，仍可编辑 Markdown'
+        );
+      });
+  }
+
+  function changeText(text) {
+    if (source === text) return;
+    source = text;
+    if (mismatchPaused) {
+      mismatch?.(text, 'source-edit-pending-confirm');
+      return;
+    }
+    change(text);
+  }
+
+  function selectMode(next) {
+    if (composingInput) {
+      message('请先完成当前输入');
+      return;
+    }
+    if (mode === next) return;
+    inserts.clear();
+    if (!mismatchPaused) flush();
+    mode = next;
+    needsFocus = true;
+    paint();
+    if (mismatchPaused && next === 'source') {
+      message('已保留当前草稿并暂停自动保存，核对并点击确认或按 Ctrl+S 后保存。');
+    }
+  }
+
+  function start(text, preferredMode = mode, focus = false, singleParagraph = false, { blocked = false } = {}) {
+    source = text;
+    sourceCaret = undefined;
+    mismatchPaused = Boolean(blocked);
+    active = true;
+    mode = preferredMode;
+    needsFocus = focus;
+    inlineOnly = singleParagraph;
+    inserts.inlineOnly(singleParagraph);
+    inserts.clear();
+    el.hidden = false;
+    paint();
+  }
+
+  function stop() {
+    active = false;
+    el.hidden = true;
+    composingInput = false;
+    inserts.clear();
+    paint();
+  }
+
+  function applyCommand(command, address) {
+    if (mode === 'rich') return currentEditor?.act(command, address) ?? false;
+    if (mode === 'source') {
+      if (currentSourceEditor) {
+        const { value, from, to } = currentSourceEditor.selection();
+        const edit = computeSourceEdit(value, from, to, command, address);
+        if (!edit) return false;
+        currentSourceEditor.replace(edit.from, edit.to, edit.replacement);
+        return true;
+      }
+      return insertSourceCommand(area, command, address);
+    }
+    return false;
+  }
+
+  function runCommand(command) {
+    if (composingInput) return message('请先完成当前输入');
+    if (command === 'mode') return selectMode(mode === 'rich' ? 'source' : 'rich');
+    if (command === 'save') return save();
+    if (mode === 'preview') return;
+    if (command === 'link') return inserts.openLink();
+    if (inlineOnly && !INLINE_SAFE_COMMANDS.has(command)) return message('段落改写支持行内格式');
+    if (!applyCommand(command)) message('此处无法插入，请把光标移到正文');
+  }
+
+  /** 分层关闭编辑器内部浮层，返回 true 表示本次 Esc 已被内层消费，外层笔记框保持打开。 */
+  function dismissLayer() {
+    if (inserts.closeLink(true)) return true;
+    if (inserts.closeChoices(true)) return true;
+    if (mode === 'rich') {
+      const visible = (node) =>
+        node && node.getClientRects().length > 0 && getComputedStyle(node).visibility !== 'hidden';
+      const slash = rich.querySelector('.milkdown-slash-menu[data-show="true"]');
+      if (visible(slash)) {
+        if (!currentEditor?.dismiss?.('slash')) slash.setAttribute('data-show', 'false');
+        currentEditor?.focus();
+        return true;
+      }
+      const list = rich.querySelector(
+        '.milkdown-code-block .language-picker.show, .milkdown-code-block [role="listbox"]'
+      );
+      if (visible(list)) {
+        const trigger = list.closest('.milkdown-code-block')?.querySelector('.language-button');
+        if (trigger) {
+          trigger.click();
+          trigger.focus({ preventScroll: true });
+        } else {
+          list.classList.remove('show');
+          currentEditor?.focus();
+        }
+        queueMicrotask(() => {
+          if (!rich.contains(document.activeElement)) {
+            if (trigger?.isConnected) trigger.focus({ preventScroll: true });
+            else currentEditor?.focus();
+          }
+        });
+        return true;
+      }
+      const latexEdit = rich.querySelector(
+        '.milkdown-latex-inline-edit[data-show="true"], .milkdown-latex-inline-edit'
+      );
+      if (visible(latexEdit) && (latexEdit.dataset.show === 'true' || latexEdit.contains(document.activeElement))) {
+        const cancelBtn = latexEdit.querySelector('.cancel-button, [data-action="cancel"]');
+        if (cancelBtn) cancelBtn.click();
+        else latexEdit.setAttribute('data-show', 'false');
+        currentEditor?.focus();
+        return true;
+      }
+      const linkEdit = rich.querySelector(
+        '.milkdown-link-edit[data-show="true"], .milkdown-link-preview[data-show="true"]'
+      );
+      if (visible(linkEdit)) {
+        linkEdit.setAttribute('data-show', 'false');
+        currentEditor?.focus();
+        return true;
+      }
+    }
+    return false;
+  }
+
+  el.addEventListener(
+    'keydown',
+    (event) => {
+      if (composingInput) return;
+      const inLinkForm = inserts.linkForm.contains(event.target);
+      if (inLinkForm) return;
+      const inToolbar = Boolean(event.target.closest('.zx-note-tools'));
+      const fromEditor =
+        event.target === area ||
+        cmHost.contains(event.target) ||
+        rich.contains(event.target) ||
+        event.target === preview;
+      if (!fromEditor && !inToolbar) return;
+      const command = noteShortcut(event);
+      if (!command) return;
+      if (mode === 'preview' && !['mode', 'save'].includes(command)) return;
+      if (inToolbar && !['link', 'mode', 'save'].includes(command)) return;
+      // Rich mode's nested CodeMirror owns ordinary edits inside a fenced code block.
+      if (
+        mode === 'rich' &&
+        event.target.closest('.zx-note-rich') &&
+        event.target.closest('.cm-editor') &&
+        !['mode', 'save'].includes(command)
+      ) {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      runCommand(command);
+    },
+    true
+  );
+
+  area.addEventListener('input', () => changeText(area.value));
+  el.addEventListener(
+    'compositionstart',
+    () => {
+      composingInput = true;
+      composition(true);
+    },
+    true
+  );
+  el.addEventListener(
+    'compositionend',
+    () => {
+      // The editor gets the final input event before the next task.
+      const serial = renderSerial;
+      setTimeout(() => {
+        if (serial !== renderSerial) return;
+        composingInput = false;
+        composition(false);
+      }, 0);
+    },
+    true
+  );
+  richButton.addEventListener('click', () => selectMode('rich'));
+  sourceButton.addEventListener('click', () => selectMode('source'));
+  previewButton.addEventListener('click', () => selectMode(mode === 'preview' ? 'source' : 'preview'));
+
+  return {
+    el,
+    start,
+    stop,
+    focus: focusActiveEditor,
+    dismissLayer,
+    openSource: () => selectMode('source'),
+    clearMismatch() {
+      mismatchPaused = false;
+    },
+    retheme: () => currentSourceEditor?.retheme?.(),
+    syncPrefs() {
+      inserts.syncPrefs();
+      const next = {
+        codeWrap: editorPrefs ? editorPrefs.get('noteCodeWrap') : true,
+        codeNumbers: editorPrefs ? editorPrefs.get('noteCodeNumbers') : true
+      };
+      currentSourceEditor?.setPrefs?.(next);
+      currentEditor?.setPrefs?.(next);
+    },
+    editing: () => active && mode !== 'preview',
+    mode: () => mode,
+    isComposing: () => composingInput
+  };
+}
+
+// —— note-drafts.js ——
+/* Only drafts that need recovery live here. Learning-record and annotation backups contain saved records. */
+
+const draftKey = `zhixu:drafts:${course.id}`;
+const sessionDrafts = new Map(ZHIXU.read(draftKey, 'sessionStorage') ?? []);
+
+const recoverNote = (key) => sessionDrafts.get(key);
+const recoveredNotes = () => [...sessionDrafts.values()];
+const sameNoteTarget = (one, other) =>
+  one.file === other.file && JSON.stringify(one.anchor) === JSON.stringify(other.anchor);
+
+function keepNoteDraft(state) {
+  const { key, target, base, markdown, blocked } = state;
+  const entry = blocked ? { key, target, base, markdown, blocked: true } : { key, target, base, markdown };
+  sessionDrafts.set(key, entry);
+  return ZHIXU.write(draftKey, [...sessionDrafts], 'sessionStorage');
+}
+
+function dropNoteDraft(key) {
+  if (sessionDrafts.delete(key)) ZHIXU.write(draftKey, [...sessionDrafts], 'sessionStorage');
+}
+
+const FENCE_RE = /^ {0,3}(`{3,}|~{3,}|\${2,})(.*)$/;
+const ATX_RE = /^( {0,3})(#{1,6})(?:([ \t]+)(.*)|[ \t]*)$/;
+const SETEXT_RE = /^ {0,3}(=+|-+)[ \t]*$/;
+const NON_SETEXT_LEADER =
+  /^(?:[ \t]*$| {4,}|\t| {0,3}(?:#{1,6}(?![^ \t])|>|[-+*][ \t]|\d{1,9}[.)][ \t]|`{3,}|~{3,}|\${2,}|\[(?:\\.|[^\]\\])+\]:))/;
+const DEF_FOOTNOTE_RE = /^( {0,3})\[\^([^\]\s]+)\]:(.*)$/;
+const DEF_REF_RE = /^( {0,3})\[((?!\^)(?:\\.|[^\]\\])+)\]:([ \t]*\S.*)$/;
+const DEF_REF_HEAD_RE = /^( {0,3})\[((?!\^)(?:\\.|[^\]\\])+)\]:([ \t]*)$/;
+/** CommonMark 0.31.2 §4.6 第 1–5 类可跨空行 HTML 块起止规则。 */
+const HTML_BLOCK_RULES = [
+  { open: /^ {0,3}<(?:pre|script|style|textarea)(?:$|[\t >])/i, close: /<\/(?:pre|script|style|textarea)>/i },
+  { open: /^ {0,3}<!--/, close: /-->/ },
+  { open: /^ {0,3}<\?/, close: /\?>/ },
+  { open: /^ {0,3}<![A-Za-z]/, close: />/ },
+  { open: /^ {0,3}<!\[CDATA\[/, close: /\]\]>/ }
+];
+const normRef = (label) =>
+  label
+    .replace(/[\t\n\r ]+/g, ' ')
+    .replace(/^ | $/g, '')
+    .toLowerCase()
+    .toUpperCase();
+const isEscapedAt = (text, index) => {
+  let slashes = 0;
+  for (let i = index - 1; i >= 0 && text[i] === '\\'; i -= 1) slashes += 1;
+  return slashes % 2 === 1;
+};
+
+function findUnescapedDollarRun(text, minLen) {
+  for (let i = 0; i < text.length;) {
+    if (text[i] === '\\') {
+      i += 2;
+      continue;
+    }
+    if (text[i] === '$') {
+      let end = i;
+      while (end < text.length && text[end] === '$') end += 1;
+      if (end - i >= minLen) return end;
+      i = end;
+      continue;
+    }
+    i += 1;
+  }
+  return -1;
+}
+
+function replaceOutsideInlineCode(line, transform) {
+  let out = '';
+  let i = 0;
+  let plainStart = 0;
+  while (i < line.length) {
+    if (line[i] === '`') {
+      let tickEnd = i;
+      while (tickEnd < line.length && line[tickEnd] === '`') tickEnd += 1;
+      const run = line.slice(i, tickEnd);
+      const close = line.indexOf(run, tickEnd);
+      if (close !== -1) {
+        out += transform(line.slice(plainStart, i));
+        out += line.slice(i, close + run.length);
+        i = close + run.length;
+        plainStart = i;
+        continue;
+      }
+      i = tickEnd;
+      continue;
+    }
+    i += 1;
+  }
+  return out + transform(line.slice(plainStart));
+}
+
+/**
+ * 隔离单条 Markdown 正文（C5）：
+ * 1. 未闭合围栏用更长 ~~~markdown 整条包裹，避免吞掉后续条目；
+ * 2. 将正文中的 ATX / Setext 标题整体下移到 baseDepth 之下（封顶 H6）；
+ * 3. 当提供 scopeId 时，对条目内定义的引用链接 [id]: 与脚注 [^id]: 做命名空间消歧。
+ */
+function isolateMarkdownBody(raw, baseDepth = 2, scopeId = '') {
+  const astIsolate = globalThis.ZHIXU?.noteEditor?.isolateMarkdown;
+  if (typeof astIsolate === 'function') return astIsolate(raw, baseDepth, scopeId);
+  const markdown = String(raw ?? '').replace(/\r\n?/g, '\n');
+  const lines = markdown.split('\n');
+  let open;
+  let htmlClose;
+  const fencedFlags = [];
+  for (const line of lines) {
+    if (!open && htmlClose) {
+      fencedFlags.push(true);
+      if (htmlClose.test(line)) htmlClose = undefined;
+      continue;
+    }
+    if (!open) {
+      const rule = HTML_BLOCK_RULES.find((item) => item.open.test(line));
+      if (rule) {
+        fencedFlags.push(true);
+        if (!rule.close.test(line)) htmlClose = rule.close;
+        continue;
+      }
+    }
+    const match = line.match(FENCE_RE);
+    if (match) {
+      if (open) {
+        fencedFlags.push(true);
+        if (match[1][0] === open[0] && match[1].length >= open.length && !match[2].trim()) open = undefined;
+        continue;
+      }
+      if (match[1][0] === '$') {
+        const tail = match[2];
+        if (!tail.trim()) {
+          open = match[1];
+          fencedFlags.push(true);
+          continue;
+        }
+        const closeEnd = findUnescapedDollarRun(tail, match[1].length);
+        if (closeEnd !== -1) {
+          // Pair any additional unescaped $$ runs on the same line (e.g. "$$x^2$$ and $$y^2" leaves an open fence).
+          let pos = closeEnd;
+          let unclosedRun;
+          while (pos < tail.length) {
+            const nextOpen = findUnescapedDollarRun(tail.slice(pos), 2);
+            if (nextOpen === -1) break;
+            let runStart = pos + nextOpen - 1;
+            while (runStart > pos && tail[runStart - 1] === '$') runStart -= 1;
+            const run = tail.slice(runStart, pos + nextOpen);
+            const afterOpen = pos + nextOpen;
+            const nextClose = findUnescapedDollarRun(tail.slice(afterOpen), run.length);
+            if (nextClose === -1) {
+              if (!/^\d/.test(tail.slice(afterOpen).trim())) unclosedRun = run;
+              break;
+            }
+            pos = afterOpen + nextClose;
+          }
+          if (unclosedRun) {
+            open = unclosedRun;
+            fencedFlags.push(true);
+            continue;
+          }
+          const after = tail.slice(closeEnd).trim();
+          fencedFlags.push(after.length === 0);
+          continue;
+        }
+        if (/^\d/.test(tail.trim())) {
+          fencedFlags.push(false);
+          continue;
+        }
+        open = match[1];
+        fencedFlags.push(true);
+        continue;
+      }
+      if (match[1][0] === '~' || !match[2].includes(match[1][0])) {
+        open = match[1];
+        fencedFlags.push(true);
+        continue;
+      }
+    }
+    fencedFlags.push(Boolean(open));
+  }
+  if (open || htmlClose) {
+    let longest = 2;
+    for (const match of markdown.matchAll(/~+/g)) longest = Math.max(longest, match[0].length);
+    const wrapper = '~'.repeat(longest + 1);
+    return `${wrapper}markdown\n${markdown}\n${wrapper}`;
+  }
+
+  const shifted = [];
+  let afterRefHead = false;
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
+    if (fencedFlags[i]) {
+      shifted.push({ text: line, code: true, fenced: true });
+      afterRefHead = false;
+      continue;
+    }
+    if (afterRefHead && /^\s*\S/.test(line)) {
+      // Destination continuation line of a multi-line reference link definition ([id]:\n  https://...).
+      shifted.push({ text: line, code: false, fenced: false, refDest: true });
+      afterRefHead = false;
+      continue;
+    }
+    afterRefHead = false;
+    if (/^(?: {4}|\t)/.test(line)) {
+      shifted.push({ text: line, code: true, fenced: false });
+      continue;
+    }
+    if (SETEXT_RE.test(line) && shifted.length > 0) {
+      let startIdx = shifted.length;
+      while (startIdx > 0) {
+        const prev = shifted[startIdx - 1];
+        if (prev.code || prev.refDest || prev.heading || prev.setextBreak || NON_SETEXT_LEADER.test(prev.text)) break;
+        startIdx -= 1;
+      }
+      if (startIdx < shifted.length) {
+        const level = line.trim().startsWith('=') ? 1 : 2;
+        const next = Math.min(6, baseDepth + level);
+        const parts = shifted.splice(startIdx).map((item) => item.text.trim());
+        const joined = parts.join(' ').replace(/(^|[ \t])(#+)$/, (_, space, hashes) => `${space}\\${hashes}`);
+        shifted.push({ text: `${'#'.repeat(next)} ${joined}`, code: false, fenced: false, heading: true });
+        continue;
+      }
+    }
+    const atx = line.match(ATX_RE);
+    if (atx) {
+      const next = Math.min(6, baseDepth + atx[2].length);
+      shifted.push({
+        text: `${atx[1]}${'#'.repeat(next)}${atx[3] ?? ''}${atx[4] ?? ''}`,
+        code: false,
+        fenced: false,
+        heading: true
+      });
+      continue;
+    }
+    if (DEF_REF_HEAD_RE.test(line)) afterRefHead = true;
+    const isBreak = NON_SETEXT_LEADER.test(line) || DEF_REF_RE.test(line) || DEF_FOOTNOTE_RE.test(line);
+    shifted.push({ text: line, code: false, fenced: false, setextBreak: isBreak });
+  }
+
+  if (!scopeId) return shifted.map(({ text }) => text).join('\n');
+
+  const footnotes = new Set();
+  const refs = new Map();
+  for (let i = 0; i < shifted.length; i += 1) {
+    const item = shifted[i];
+    if (item.code) continue;
+    const fn = item.text.match(DEF_FOOTNOTE_RE);
+    if (fn) {
+      footnotes.add(normRef(fn[2]));
+      continue;
+    }
+    const rf = item.text.match(DEF_REF_RE);
+    if (rf) {
+      refs.set(normRef(rf[2]), rf[2].trim());
+      continue;
+    }
+    const rfh = item.text.match(DEF_REF_HEAD_RE);
+    if (rfh && i + 1 < shifted.length && !shifted[i + 1].code && /^\s*\S+/.test(shifted[i + 1].text)) {
+      refs.set(normRef(rfh[2]), rfh[2].trim());
+    }
+  }
+  if (!footnotes.size && !refs.size) return shifted.map(({ text }) => text).join('\n');
+
+  const rewriteInline = (segment) => {
+    let out = segment;
+    if (footnotes.size) {
+      out = out.replace(/\[\^([^\]\s]+)\]/g, (m, id) => (footnotes.has(normRef(id)) ? `[^${id}-${scopeId}]` : m));
+    }
+    if (refs.size) {
+      out = out.replace(/\[((?:\\.|[^\]\\])+)\]\[((?:\\.|[^\]\\])*)\]/g, (m, text, label, offset, src) => {
+        if (isEscapedAt(src, offset)) return m;
+        const key = normRef(label || text);
+        const rawDef = refs.get(key);
+        if (!rawDef) return m;
+        return label ? `[${text}][${label.trim()}-${scopeId}]` : `[${text}][${rawDef}-${scopeId}]`;
+      });
+      out = out.replace(/(?<!\])\[((?!\^)(?:\\.|[^\]\\\n])+)\](?![[(])/g, (m, label, offset, src) => {
+        if (isEscapedAt(src, offset)) return m;
+        const rawDef = refs.get(normRef(label));
+        return rawDef ? `[${label}][${rawDef}-${scopeId}]` : m;
+      });
+    }
+    return out;
+  };
+
+  return shifted
+    .map((item) => {
+      if (item.code || item.refDest) return item.text;
+      const fn = item.text.match(DEF_FOOTNOTE_RE);
+      if (fn) return `${fn[1]}[^${fn[2]}-${scopeId}]:${replaceOutsideInlineCode(fn[3], rewriteInline)}`;
+      const rf = item.text.match(DEF_REF_RE);
+      if (rf) return `${rf[1]}[${rf[2].trim()}-${scopeId}]:${rf[3]}`;
+      const rfh = item.text.match(DEF_REF_HEAD_RE);
+      if (rfh && refs.has(normRef(rfh[2]))) return `${rfh[1]}[${rfh[2].trim()}-${scopeId}]:${rfh[3]}`;
+      return replaceOutsideInlineCode(item.text, rewriteInline);
+    })
+    .join('\n');
+}
+
+function noteMarkdownDocument(title, entries) {
+  const heading = (text) => text.replace(/[\r\n]+/g, ' ').replace(/[\\*_`[\]<>]/g, '\\$&');
+  const sections = entries.map(({ label, markdown }, index) => {
+    const body = isolateMarkdownBody(markdown, 2, `e${index + 1}`);
+    return `## ${heading(label)}\n\n${body}\n`;
+  });
+  return `# ${heading(title)}\n\n${sections.join('\n')}`;
+}
+
+// —— note-save.js ——
+/** One editor, with its save operations bound to the immutable target they started on. */
+function createNoteSave(onStatus, onSaved) {
+  let state;
+  let timer;
+  let paused = false;
+  const dirty = (note = state) =>
+    Boolean(
+      note &&
+      (note.blocked ||
+        note.targetChanged ||
+        note.markdown !== note.baseline ||
+        (note.saving !== undefined && note.saving !== note.markdown))
+    );
+
+  function select(key, target, { base, markdown }, commit, discard = false) {
+    clearTimeout(timer);
+    if (discard) dropNoteDraft(key);
+    const recovered = recoverNote(key);
+    const targetChanged = Boolean(recovered && !sameNoteTarget(recovered.target, target));
+    const draft = targetChanged || recovered?.blocked || recovered?.markdown !== markdown ? recovered : undefined;
+    if (recovered && !draft) dropNoteDraft(key);
+    const blocked = Boolean(draft?.blocked);
+    paused = blocked;
+    state = {
+      key,
+      target: draft?.target ?? target,
+      targetChanged,
+      base: draft ? draft.base : base,
+      baseline: markdown,
+      markdown: draft?.markdown ?? markdown,
+      blocked,
+      commit
+    };
+    onStatus(blocked ? 'paused' : dirty() ? (targetChanged || draft.base !== base ? 'conflict' : 'draft') : '');
+    return state.markdown;
+  }
+
+  function save({ force = false, commit } = {}) {
+    clearTimeout(timer);
+    if (state?.blocked) return false;
+    if (state?.pending) return state.pending;
+    if (!force && !dirty()) return true;
+    const note = state;
+    if (!note) return false;
+    const markdown = note.markdown;
+
+    function finish(outcome) {
+      const { status, base } = outcome;
+      note.pending = undefined;
+      note.saving = undefined;
+      if (status === 'saved') {
+        note.base = base;
+        note.baseline = markdown;
+        note.targetChanged = false;
+        if (dirty(note)) keepNoteDraft(note);
+        else dropNoteDraft(note.key);
+        onSaved?.(note.target, outcome, note);
+      } else if (dirty(note)) {
+        keepNoteDraft(note);
+      } else {
+        dropNoteDraft(note.key);
+      }
+      if (note === state) {
+        onStatus(note.blocked ? 'paused' : dirty(note) && status === 'saved' ? 'draft' : status);
+        if (status === 'saved' && dirty(note) && !paused && !note.blocked) schedule();
+      }
+      return status === 'saved';
+    }
+
+    const run = commit ?? note.commit;
+    let result;
+    try {
+      result = run(note.target, note.base, markdown);
+    } catch {
+      return finish({ status: 'unavailable' });
+    }
+    if (typeof result.then !== 'function') return finish(result);
+    note.saving = markdown;
+    note.pending = result.then(finish, () => finish({ status: 'unavailable' }));
+    return note.pending;
+  }
+
+  function schedule() {
+    clearTimeout(timer);
+    if (state?.blocked) return;
+    paused = false;
+    if (dirty() && state.target.type !== 'revision') timer = setTimeout(save, 160);
+  }
+
+  function edit(markdown, composing) {
+    if (state.blocked) {
+      hold(markdown);
+      return;
+    }
+    state.markdown = markdown;
+    clearTimeout(timer);
+    onStatus(dirty() ? 'draft' : '');
+    if (!dirty()) {
+      dropNoteDraft(state.key);
+    } else if (!composing) {
+      schedule();
+    }
+  }
+
+  /** 序列化来源失配时暂停自动保存：保留当前现稿供继续编辑/切源码/导出，不覆盖已存记录。 */
+  function hold(markdown) {
+    if (!state) return;
+    state.markdown = markdown;
+    state.blocked = true;
+    clearTimeout(timer);
+    paused = true;
+    keepNoteDraft(state);
+    onStatus('paused');
+  }
+
+  /** 用户在 Markdown 源码中核对并显式确认后解除暂停标记，不改写现稿内容。 */
+  function confirm() {
+    if (!state?.blocked) return;
+    state.blocked = false;
+    paused = false;
+    if (dirty()) keepNoteDraft(state);
+    else dropNoteDraft(state.key);
+    onStatus(dirty() ? (state.targetChanged ? 'conflict' : 'draft') : '');
+  }
+
+  function pause() {
+    clearTimeout(timer);
+    paused = true;
+  }
+
+  function remember() {
+    return !dirty() || keepNoteDraft(state);
+  }
+
+  function reset() {
+    pause();
+    state = undefined;
+    onStatus('');
+  }
+
+  return { select, save, edit, hold, confirm, schedule, pause, remember, reset, dirty, get: () => state };
+}
+
+// —— annotation-store.js ——
+/* Paragraph/section annotations and personal paragraph revisions have transactional stores and format 1/2 backup. */
+
+const readerDatabases = new Map();
+const annotationIndex = 'annotations';
+const revisionIndex = 'revisions';
+const SOURCE_HASH_RE = /^v\d+:[a-z0-9]+x[a-z0-9]+x[a-z0-9]+$/;
+
+function openReaderDatabase(bucket) {
+  if (readerDatabases.has(bucket)) return readerDatabases.get(bucket);
+  const work = new Promise((resolve, reject) => {
+    const request = indexedDB.open(`zhixu-reader-${bucket}`, 1);
+    let blocked = false;
+    request.onblocked = () => {
+      blocked = true;
+      reject(new Error('批注数据库正由其他页面使用'));
+    };
+    request.onerror = () => reject(request.error);
+    request.onupgradeneeded = () => {
+      const store = request.result.createObjectStore(bucket, { keyPath: ['course', 'id'] });
+      store.createIndex('course', 'course');
+      store.createIndex('lesson', ['course', 'file']);
+    };
+    request.onsuccess = () => {
+      const db = request.result;
+      if (blocked) {
+        db.close();
+        return;
+      }
+      db.onversionchange = () => {
+        db.close();
+        readerDatabases.delete(bucket);
+      };
+      resolve(db);
+    };
+  }).catch((error) => {
+    readerDatabases.delete(bucket);
+    throw error;
+  });
+  readerDatabases.set(bucket, work);
+  return work;
+}
+
+async function readerTransaction(bucket, mode, requestFor, apply = (rows) => rows) {
+  const db = await openReaderDatabase(bucket);
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(bucket, mode);
+    const store = tx.objectStore(bucket);
+    let result;
+    let failure;
+    tx.oncomplete = () => resolve(result);
+    tx.onabort = () => reject(failure ?? tx.error ?? new Error('批注事务已取消'));
+    const request = requestFor(store);
+    request.onsuccess = () => {
+      try {
+        result = apply(request.result, store);
+      } catch (error) {
+        failure = error;
+        tx.abort();
+      }
+    };
+  });
+}
+
+const annotationTransaction = (mode, request, apply) => readerTransaction(annotationIndex, mode, request, apply);
+const revisionTransaction = (mode, request, apply) => readerTransaction(revisionIndex, mode, request, apply);
+
+const byCourse = (store) => store.index('course').getAll(course.id);
+const byAnnotation = (id) => (store) => store.get([course.id, id]);
+
+const listAnnotations = () => annotationTransaction('readonly', byCourse);
+const readAnnotation = (id) => annotationTransaction('readonly', byAnnotation(id));
+const listReaderRevisions = () => revisionTransaction('readonly', byCourse);
+
+function lessonAnnotations(file) {
+  return annotationTransaction('readonly', (store) => store.index('lesson').getAll([course.id, file]));
+}
+
+function annotationId() {
+  return Array.from(crypto.getRandomValues(new Uint32Array(4)), (n) => n.toString(16).padStart(8, '0')).join('');
+}
+
+function withAnnotationRevision(row) {
+  return { ...row, course: course.id, rev: annotationId() };
+}
+
+function saveAnnotation(target, base, markdown) {
+  const { id, file, anchor } = target;
+  return annotationTransaction('readwrite', byAnnotation(id), (existing, store) => {
+    if ((existing?.rev ?? null) !== base) return { status: 'conflict' };
+    const row = withAnnotationRevision({ id, file, anchor, markdown });
+    store.put(row);
+    return { status: 'saved', base: row.rev };
+  });
+}
+
+function deleteAnnotation(id, base) {
+  return annotationTransaction('readwrite', byAnnotation(id), (existing, store) => {
+    if (!existing || existing.rev !== base) return false;
+    store.delete([course.id, id]);
+    return true;
+  });
+}
+
+function clearAnnotations(snapshot) {
+  const versions = new Map(snapshot.map((row) => [row.id, row.rev]));
+  return annotationTransaction('readwrite', byCourse, (rows, store) => {
+    if (rows.length !== versions.size || rows.some((row) => versions.get(row.id) !== row.rev)) return false;
+    for (const row of rows) store.delete([course.id, row.id]);
+    return true;
+  });
+}
+
+function clearReaderRevisions(snapshot) {
+  const versions = new Map(snapshot.map((row) => [row.id, row.rev]));
+  return revisionTransaction('readwrite', byCourse, (rows, store) => {
+    if (rows.length !== versions.size || rows.some((row) => versions.get(row.id) !== row.rev)) return false;
+    for (const row of rows) store.delete([course.id, row.id]);
+    return true;
+  });
+}
+
+function annotationContent({ id, file, anchor, markdown }) {
+  return { id, file, anchor, markdown };
+}
+
+function revisionContent({ id, file, anchor, markdown, baseSourceHash, hashVersion }) {
+  const item = { id, file, anchor, markdown };
+  if (typeof baseSourceHash === 'string' && baseSourceHash) {
+    item.baseSourceHash = baseSourceHash;
+    item.hashVersion = Number.isInteger(hashVersion) && hashVersion >= 1 ? hashVersion : 1;
+  }
+  return item;
+}
+
+/** 含个人改写时写出 format: 2，避免旧版导入器静默忽略改写；纯批注或显式降级写出兼容旧版的 format: 1。 */
+function annotationBackup(rows, revisions = [], { pureV1 = false } = {}) {
+  const annotations = rows.map(annotationContent);
+  if (pureV1 || !revisions.length) {
+    return { app: 'zhixu-annotations', format: 1, course: course.id, annotations };
+  }
+  return {
+    app: 'zhixu-annotations',
+    format: 2,
+    course: course.id,
+    annotations,
+    revisions: revisions.map(revisionContent)
+  };
+}
+
+function parseAnnotationAnchor(input, allowSection = true) {
+  const { section, kind, block, quote, before, after, duplicated, uniqueContext, index, revision } = input ?? {};
+  const kinds = allowSection ? ['section', 'p', 'li'] : ['p', 'li'];
+  if (
+    typeof section !== 'string' ||
+    !/^[a-z][a-z0-9-]*$/.test(section) ||
+    !kinds.includes(kind) ||
+    typeof block !== 'string' ||
+    !/^(?:[a-z][a-z0-9-]*)?$/.test(block) ||
+    typeof quote !== 'string' ||
+    !quote ||
+    typeof before !== 'string' ||
+    typeof after !== 'string' ||
+    typeof duplicated !== 'boolean' ||
+    typeof uniqueContext !== 'boolean' ||
+    !Number.isSafeInteger(index) ||
+    index < 0 ||
+    typeof revision !== 'string' ||
+    !/^[a-z0-9]+$/.test(revision)
+  ) {
+    throw new Error('批注或改写的位置不完整或格式无效');
+  }
+  return { section, kind, block, quote, before, after, duplicated, uniqueContext, index, revision };
+}
+
+function parseEntryList(list, label, { allowSection = true, allowHash = false } = {}) {
+  const seen = new Set();
+  return list.map((row) => {
+    const { id, file, anchor, markdown, baseSourceHash, hashVersion } = row ?? {};
+    if (
+      typeof id !== 'string' ||
+      !/^[a-f0-9]{32}$/.test(id) ||
+      seen.has(id) ||
+      typeof file !== 'string' ||
+      !/^[a-z0-9][a-z0-9-]*\.html$/.test(file) ||
+      typeof markdown !== 'string'
+    ) {
+      throw new Error(`备份含有重复或格式无效的${label}`);
+    }
+    seen.add(id);
+    const parsed = { id, file, anchor: parseAnnotationAnchor(anchor, allowSection), markdown };
+    if (allowHash && baseSourceHash !== undefined) {
+      if (typeof baseSourceHash !== 'string' || !SOURCE_HASH_RE.test(baseSourceHash)) {
+        throw new Error(`备份含有格式无效的${label}语义指纹`);
+      }
+      if (hashVersion !== undefined && (!Number.isSafeInteger(hashVersion) || hashVersion < 1)) {
+        throw new Error(`备份含有无效的${label}指纹版本`);
+      }
+      parsed.baseSourceHash = baseSourceHash;
+      parsed.hashVersion = hashVersion ?? 1;
+    }
+    return parsed;
+  });
+}
+
+function parseAnnotationBackup(text) {
+  let payload;
+  try {
+    payload = JSON.parse(text);
+  } catch {
+    throw new Error('这不是合法的 JSON 备份文件');
+  }
+  if (payload?.app !== 'zhixu-annotations' || !Array.isArray(payload.annotations)) {
+    throw new Error('这不是知序的段落批注备份');
+  }
+  if (payload.format !== 1 && payload.format !== 2) {
+    throw new Error(`不支持的批注备份版本（format: ${String(payload.format)}）`);
+  }
+  if (payload.format === 2 && !Array.isArray(payload.revisions)) {
+    throw new Error('format 2 备份缺少有效的 revisions 列表');
+  }
+  if (payload.course !== course.id) throw new Error('这份批注备份属于另一门课');
+  return {
+    format: payload.format,
+    annotations: parseEntryList(payload.annotations, '批注', { allowSection: true }),
+    revisions:
+      payload.format === 2
+        ? parseEntryList(payload.revisions, '个人改写', { allowSection: false, allowHash: true })
+        : []
+  };
+}
+
+function planBucketImport(incoming, rows, normalize) {
+  const previous = new Map(rows.map((row) => [row.id, row]));
+  return incoming.map((content) => {
+    const existing = previous.get(content.id);
+    const same = existing && JSON.stringify(content) === JSON.stringify(normalize(existing));
+    const status = same ? 'same' : existing ? 'conflict' : 'new';
+    return { content, status, expected: existing?.rev ?? null, prior: existing ? { ...existing } : null };
+  });
+}
+
+function planAnnotationImport(incoming, rows) {
+  return planBucketImport(incoming, rows, annotationContent);
+}
+
+function canonicalRevisionFile(file) {
+  const aliases = course.annotationAliases;
+  return (aliases && Object.hasOwn(aliases, file) && aliases[file]) || file;
+}
+
+function revisionTargetKey(row) {
+  const file = canonicalRevisionFile(row.file);
+  const a = row.anchor;
+  if (a.block) return JSON.stringify([file, a.kind, a.block]);
+  if (!a.duplicated) return JSON.stringify([file, a.section, a.kind, a.quote]);
+  return JSON.stringify([file, a.section, a.kind, a.quote, a.before, a.after, a.index]);
+}
+
+function sameRevisionBody(first, second) {
+  return (
+    first.markdown === second.markdown &&
+    (first.baseSourceHash ?? '') === (second.baseSourceHash ?? '') &&
+    (first.hashVersion ?? 1) === (second.hashVersion ?? 1)
+  );
+}
+
+function planRevisionImport(incoming, rows) {
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  const byKey = new Map();
+  for (const row of rows) {
+    const key = revisionTargetKey(row);
+    if (!byKey.has(key)) byKey.set(key, []);
+    byKey.get(key).push(row);
+  }
+  const claimed = new Map();
+  return incoming.map((content) => {
+    const key = revisionTargetKey(content);
+    const exact = byId.get(content.id);
+    const existingList = byKey.get(key) ?? [];
+    const existing = exact ?? existingList[0];
+    const priorClaimed = claimed.get(key) ?? [];
+    const collectReplaceIds = (ids) => [...new Set(ids.filter((id) => id && id !== content.id))];
+    const expectedRevs = existingList.map((row) => [row.id, row.rev]);
+    if (exact && !existingList.some((row) => row.id === exact.id)) expectedRevs.push([exact.id, exact.rev]);
+    if (existing) {
+      const ref = priorClaimed.at(-1) ?? existing;
+      const same =
+        !priorClaimed.length && exact
+          ? JSON.stringify(content) === JSON.stringify(revisionContent(existing))
+          : sameRevisionBody(content, ref);
+      const status = same ? 'same' : 'conflict';
+      const replaceIds = collectReplaceIds([
+        ...existingList.map((row) => row.id),
+        existing.id,
+        ...priorClaimed.map((row) => row.id)
+      ]);
+      if (!same) claimed.set(key, [...priorClaimed, content]);
+      return {
+        content,
+        status,
+        expectedId: existing.id,
+        expected: existing.rev,
+        expectedRevs,
+        prior: { ...existing },
+        replaceId: replaceIds[0] ?? null,
+        replaceIds
+      };
+    }
+    const duplicate = priorClaimed.at(-1);
+    if (duplicate) {
+      const same = sameRevisionBody(content, duplicate);
+      const replaceIds = collectReplaceIds(priorClaimed.map((row) => row.id));
+      if (!same) claimed.set(key, [...priorClaimed, content]);
+      return {
+        content,
+        status: same ? 'same' : 'conflict',
+        expectedId: content.id,
+        expected: null,
+        expectedRevs: [],
+        prior: null,
+        replaceId: replaceIds[0] ?? null,
+        replaceIds
+      };
+    }
+    claimed.set(key, [content]);
+    return {
+      content,
+      status: 'new',
+      expectedId: content.id,
+      expected: null,
+      expectedRevs: [],
+      prior: null,
+      replaceId: null,
+      replaceIds: []
+    };
+  });
+}
+
+async function importReaderBackup(annotationPlan, revisionPlan, replaceConflicts) {
+  const annWrites = annotationPlan.filter(
+    ({ status }) => status === 'new' || (replaceConflicts && status === 'conflict')
+  );
+  const revWrites = revisionPlan.filter(
+    ({ status }) => status === 'new' || (replaceConflicts && status === 'conflict')
+  );
+  const revVersionsMatch = (rows) => {
+    const versions = new Map(rows.map((row) => [row.id, row.rev]));
+    return revisionPlan.every(({ content, expectedId = content.id, expected, expectedRevs = [] }) => {
+      if ((versions.get(expectedId) ?? null) !== expected) return false;
+      if (expectedId !== content.id && versions.has(content.id)) return false;
+      return expectedRevs.every(([id, rev]) => (versions.get(id) ?? null) === rev);
+    });
+  };
+
+  if (revisionPlan.length && !revVersionsMatch(await listReaderRevisions())) return false;
+
+  let appliedAnnotations = [];
+  if (annotationPlan.length) {
+    const annResult = await annotationTransaction('readwrite', byCourse, (rows, store) => {
+      const versions = new Map(rows.map((row) => [row.id, row.rev]));
+      if (annotationPlan.some(({ content, expected }) => (versions.get(content.id) ?? null) !== expected)) {
+        return null;
+      }
+      const snapshot = [];
+      for (const item of annWrites) {
+        const nextRow = withAnnotationRevision(item.content);
+        snapshot.push({ id: item.content.id, prior: item.prior, writtenRev: nextRow.rev });
+        store.put(nextRow);
+      }
+      return snapshot;
+    });
+    if (annResult === null) return false;
+    appliedAnnotations = annResult;
+  }
+
+  const rollbackAnnotations = async () => {
+    if (!appliedAnnotations.length) return;
+    await annotationTransaction('readwrite', byCourse, (rows, store) => {
+      const current = new Map(rows.map((row) => [row.id, row.rev]));
+      for (const { id, prior, writtenRev } of appliedAnnotations) {
+        if (current.get(id) !== writtenRev) continue;
+        if (prior) store.put(prior);
+        else store.delete([course.id, id]);
+      }
+    });
+  };
+
+  if (revisionPlan.length) {
+    let revOk = false;
+    try {
+      revOk = await revisionTransaction('readwrite', byCourse, (rows, store) => {
+        if (!revVersionsMatch(rows)) return false;
+        for (const { content, replaceId, replaceIds } of revWrites) {
+          const toDelete = replaceIds?.length ? replaceIds : replaceId ? [replaceId] : [];
+          for (const oldId of toDelete) {
+            if (oldId && oldId !== content.id) store.delete([course.id, oldId]);
+          }
+          store.put(withAnnotationRevision(content));
+        }
+        return true;
+      });
+    } catch (error) {
+      await rollbackAnnotations();
+      throw error;
+    }
+    if (!revOk) {
+      await rollbackAnnotations();
+      return false;
+    }
+  }
+  return true;
+}
+
+// —— annotation-targets.js ——
+/* Snapshot the author's text before numbering, formula rendering and reader decorations. */
+
+const skippedAnnotationContent = 'figure, table, pre, nav, .note, .answer, .quiz, .code-notes, .stepper, figcaption';
+const skippedSemanticBlocks = 'figure, table, pre, nav, .answer, .quiz, .code-notes, .stepper, figcaption';
+const PACKED_COURSE_HREF = /^#([a-z0-9][a-z0-9-]*\.html)(?:\/([a-z][a-z0-9-]*))?$/;
+const normalizeQuote = (text) => text.replace(/\s+/g, ' ').trim();
+
+/** 把单文件已路由的 #lesson.html/id 还原为规范的相对课程链接，确保双形态语义指纹与改写路由幂等一致。 */
+function normalizeCourseHref(raw, currentFile = page.file) {
+  const trimmed = (raw || '').trim();
+  const packed = PACKED_COURSE_HREF.exec(trimmed);
+  if (!packed) return trimmed;
+  const [, targetFile, anchor] = packed;
+  if (targetFile === currentFile) return anchor ? `#${anchor}` : targetFile;
+  return anchor ? `${targetFile}#${anchor}` : targetFile;
+}
+
+/** 语义指纹：在自动编号与公式渲染前计算，对链接目标、行内旁注、公式源码与术语标记敏感，对图/节编号漂移不敏感。 */
+function semanticSourceHash(element) {
+  function encode(node) {
+    if (node.nodeType === Node.TEXT_NODE) return `t:${node.nodeValue.replace(/\s+/g, ' ')}`;
+    if (!(node instanceof Element) || node.matches(skippedSemanticBlocks)) return '';
+    if (node.classList.contains('note')) return `n(${normalizeQuote(node.textContent)})`;
+    if (node.classList.contains('math')) return `m(${node.textContent.trim()})`;
+    const tag = node.localName;
+    if (tag === 'br') return 'br';
+    const inner = [...node.childNodes].map(encode).join('');
+    if (tag === 'a') return `a(${normalizeCourseHref(node.getAttribute('href'))}):[${inner}]`;
+    if (tag === 'dfn') return `dfn(${node.dataset.def || ''}):[${inner}]`;
+    if (['mark', 'strong', 'b', 'em', 'i', 'del', 's', 'code', 'sub', 'sup', 'kbd', 'cite'].includes(tag)) {
+      return `${tag}:[${inner}]`;
+    }
+    return inner;
+  }
+  const serialized = [...element.childNodes].map(encode).join('').trim();
+  let h1 = 2166136261;
+  let h2 = 2166136261 ^ 0x9e3779b9;
+  for (let i = 0; i < serialized.length; i += 1) {
+    const cp = serialized.charCodeAt(i);
+    h1 = Math.imul(h1 ^ cp, 16777619);
+    h2 = Math.imul(h2 ^ (cp + i), 16777619);
+  }
+  return `v1:${serialized.length.toString(36)}x${(h1 >>> 0).toString(36)}x${(h2 >>> 0).toString(36)}`;
+}
+
+function revisionSource(element) {
+  const markers = { b: '**', strong: '**', i: '*', em: '*', del: '~~', s: '~~' };
+  const escapeText = (text) => text.replace(/[\\`*_{}[\]<>$~#|]/g, '\\$&');
+  function contents(node) {
+    if (node.nodeType === Node.TEXT_NODE) return escapeText(node.nodeValue.replace(/\s+/g, ' '));
+    if (!(node instanceof Element) || node.matches(skippedAnnotationContent)) return '';
+    if (node.classList.contains('math')) return `$${node.textContent.trim()}$`;
+    if (node.localName === 'br') return '  \n';
+    const text = [...node.childNodes].map(contents).join('');
+    if (node.localName === 'code') {
+      let length = 1;
+      for (const [run] of node.textContent.matchAll(/`+/g)) length = Math.max(length, run.length + 1);
+      const fence = '`'.repeat(length);
+      return `${fence}${length > 1 ? ' ' : ''}${node.textContent}${length > 1 ? ' ' : ''}${fence}`;
+    }
+    const rawHref = node.localName === 'a' && node.getAttribute('href');
+    const href = rawHref ? normalizeCourseHref(rawHref) : '';
+    const allowedHref =
+      href &&
+      (/^(?:https?:\/\/|mailto:)/i.test(href) ||
+        /^(?:[a-z0-9-]+\.html(?:#[a-z][a-z0-9-]*)?|#[a-z][a-z0-9-]*)$/.test(href));
+    if (allowedHref && !/[\s<>]/.test(href)) return `[${text || escapeText(href)}](<${href}>)`;
+    const mark = Object.hasOwn(markers, node.localName) && markers[node.localName];
+    if (mark && text.trim()) return text.replace(/\S(?:[\s\S]*\S)?/, (body) => mark + body + mark);
+    return node.localName === 'p' ? ` ${text} ` : text;
+  }
+  return [...element.childNodes]
+    .map(contents)
+    .join('')
+    .trim()
+    .replace(/^(\d+)([.)]\s)/, '$1\\$2')
+    .replace(/^([-+*]\s)/, '\\$1');
+}
+
+/** 自动编号填完空引用链接之后、旁注与公式增强之前调用，让个人改写初始稿直接带出“图 1-1 / 2.1 节”等可读标签。 */
+function refreshRevisionSources(groups) {
+  for (const group of groups) {
+    for (const item of group.items) item.source = revisionSource(item.element);
+  }
+}
+
+function quoteOf(element) {
+  const text = document.createTreeWalker(element, NodeFilter.SHOW_TEXT, {
+    acceptNode: (node) =>
+      node.parentElement.closest(skippedAnnotationContent) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT
+  });
+  let quote = '';
+  while (text.nextNode()) quote += text.currentNode.nodeValue;
+  return normalizeQuote(quote);
+}
+
+function annotationRevision(blocks) {
+  const content = JSON.stringify(blocks.map(({ kind, quote, block }) => [kind, quote, block]));
+  let hash = 2166136261;
+  for (const character of content) hash = Math.imul(hash ^ character.codePointAt(0), 16777619);
+  return `${content.length.toString(36)}x${(hash >>> 0).toString(36)}`;
+}
+
+function snapshotAnnotationTargets(main) {
+  const groups = [];
+  for (const section of $$(':scope > section', main)) {
+    const id = section.id || (section.classList.contains('recap') ? 'zx-recap' : '');
+    const heading = $(':scope > h2', section);
+    if (!id || !heading) continue;
+    const title = quoteOf(heading);
+    if (!title) continue;
+    const blocks = $$('p, li', section).flatMap((element) => {
+      if (element.closest(skippedAnnotationContent)) return [];
+      const kind = element.localName;
+      const list = element.closest('li');
+      if ((kind === 'li' && $('li', element)) || (kind === 'p' && list && !$('li', list))) return [];
+      const quote = quoteOf(element);
+      return quote
+        ? [
+            {
+              element,
+              kind,
+              quote,
+              block: element.id,
+              source: revisionSource(element),
+              sourceHash: semanticSourceHash(element)
+            }
+          ]
+        : [];
+    });
+    const revision = annotationRevision(blocks);
+    const counts = new Map();
+    const contexts = new Map();
+    const neighbors = (index) => [blocks[index - 1]?.quote ?? '', blocks[index + 1]?.quote ?? ''];
+    const contextKey = (kind, quote, index) => JSON.stringify([kind, quote, ...neighbors(index)]);
+    for (const [index, { kind, quote }] of blocks.entries()) {
+      const key = `${kind}:${quote}`;
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+      const keyWithContext = contextKey(kind, quote, index);
+      contexts.set(keyWithContext, (contexts.get(keyWithContext) ?? 0) + 1);
+    }
+    const items = blocks.map(({ element, kind, quote, block, source, sourceHash }, index) => ({
+      element,
+      source,
+      sourceHash,
+      anchor: {
+        section: id,
+        kind,
+        block,
+        quote,
+        before: blocks[index - 1]?.quote ?? '',
+        after: blocks[index + 1]?.quote ?? '',
+        duplicated: counts.get(`${kind}:${quote}`) > 1,
+        uniqueContext: contexts.get(contextKey(kind, quote, index)) === 1,
+        index,
+        revision
+      }
+    }));
+    const group = {
+      element: section,
+      title,
+      items,
+      anchor: {
+        section: id,
+        kind: 'section',
+        block: '',
+        quote: title,
+        before: '',
+        after: '',
+        duplicated: false,
+        uniqueContext: true,
+        index: 0,
+        revision
+      }
+    };
+    groups.push(group);
+  }
+  return groups;
+}
+
+function matchAnnotationTarget(groups, anchor) {
+  const group = groups.find(({ anchor: current }) => current.section === anchor.section);
+  if (anchor.kind === 'section') return group;
+  if (anchor.block) {
+    const byId = groups.flatMap(({ items }) => items).find(({ anchor: current }) => current.block === anchor.block);
+    return byId?.anchor.kind === anchor.kind && byId.anchor.quote === anchor.quote ? byId : undefined;
+  }
+  if (!group) return undefined;
+  const matches = group.items.filter(
+    ({ anchor: current }) => current.kind === anchor.kind && current.quote === anchor.quote
+  );
+  if (!anchor.duplicated && matches.length === 1) return matches[0];
+  const context = matches.filter(
+    ({ anchor: current }) => current.before === anchor.before && current.after === anchor.after
+  );
+  if (anchor.revision === group.anchor.revision) {
+    const original = context.find(({ anchor: current }) => current.index === anchor.index);
+    if (original) return original;
+  }
+  // Even a sole surviving quote can be the wrong one if the source contained duplicates.
+  if (anchor.uniqueContext && context.length === 1 && (!anchor.duplicated || anchor.before || anchor.after)) {
+    return context[0];
+  }
+  return undefined;
+}
+
+function annotationLesson(file) {
+  if (lessonByFile(file)) return file;
+  const aliases = course.annotationAliases;
+  const name = aliases && Object.hasOwn(aliases, file) && aliases[file];
+  return lessonByFile(name) ? name : file;
+}
+
+function revealAnnotationTarget(target) {
+  const element = target.element;
+  reveal(element);
+  const top = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--header-h')) + 20;
+  scrollBy(0, element.getBoundingClientRect().top - top);
+}
+
+// —— annotation-reader.js ——
+function startAnnotationReader(file, groups, signal, openMarker) {
+  let revision = 0;
+  let entries = [];
+  let reader;
+  let place;
+  let unavailable = false;
+  const marks = new Map();
+
+  function renderMarkers() {
+    const counts = new Map();
+    for (const { target, row } of entries) {
+      if (!target || target.anchor.kind === 'section') continue;
+      if (!counts.has(target)) counts.set(target, []);
+      counts.get(target).push(row);
+    }
+    for (const [target, mark] of marks) {
+      if (!counts.has(target)) {
+        mark.remove();
+        marks.delete(target);
+      }
+    }
+    for (const [target, rows] of counts) {
+      if (!marks.has(target)) {
+        const button = noteButton('', { class: 'zx-note-marker' });
+        button.append(icon('note'));
+        button.addEventListener('click', () => openMarker(target));
+        target.element.append(button);
+        marks.set(target, button);
+      }
+      const mark = marks.get(target);
+      mark.setAttribute('aria-label', `阅读此段的 ${rows.length} 条批注`);
+      mark.title = `${rows.length} 条批注`;
+    }
+  }
+
+  async function refresh() {
+    const serial = ++revision;
+    const aliases = Object.keys(course.annotationAliases ?? {}).filter(
+      (name) => name !== file && annotationLesson(name) === file
+    );
+    try {
+      const rows = (await Promise.all([file, ...aliases].map(lessonAnnotations))).flat();
+      if (signal.aborted || serial !== revision) return;
+      if (
+        !unavailable &&
+        rows.length === entries.length &&
+        rows.every((row, index) => row.rev === entries[index].row.rev)
+      )
+        return;
+      unavailable = false;
+      entries = rows.map((row) => ({ row, target: matchAnnotationTarget(groups, row.anchor) }));
+    } catch {
+      if (signal.aborted || serial !== revision) return;
+      unavailable = true;
+    }
+    renderMarkers();
+    reader?.refresh();
+  }
+
+  addEventListener('focus', refresh, { signal });
+  return {
+    file,
+    groups,
+    signal,
+    refresh,
+    attach(view) {
+      reader = view;
+    },
+    reading(section) {
+      place = section;
+      reader?.queue();
+    },
+    place: () => place,
+    entries: () => entries,
+    unavailable: () => unavailable
+  };
+}
+
+const shortQuote = (quote) => (quote.length > 64 ? `${quote.slice(0, 64)}…` : quote);
+
+const REVISION_STATE_LABEL = {
+  applied: '已应用',
+  stale: '原文已更新',
+  unverified: '待核对',
+  conflict: '同段冲突',
+  orphan: '待定位'
+};
+
+function createAnnotationReader(
+  ctx,
+  { newNote, edit, editRevision, rebindRevision, deleteRevision, jump, message }
+) {
+  const follow = noteButton('跟随正文', { 'aria-pressed': 'true' });
+  const sections = h(
+    'select',
+    { 'aria-label': '批注小节' },
+    h('option', { value: '' }, '选择小节'),
+    ctx.groups.map((group) => h('option', { value: group.anchor.section }, group.title))
+  );
+  const sectionNote = noteButton('写本节批注');
+  const blocks = h('select', { 'aria-label': '选择段落' });
+  const blockNote = noteButton('写段落批注');
+  const browseLocations = h(
+    'details.zx-note-locate',
+    null,
+    h('summary', null, '按位置浏览'),
+    h('div.zx-note-targets', null, sections, sectionNote, blocks, blockNote)
+  );
+  const targets = h('div.zx-note-targets', null, follow, browseLocations);
+  const list = h('div.zx-note-list', { tabindex: '0', 'aria-label': '批注列表' });
+  const el = h('div.zx-annotation-reader', { hidden: true }, targets, list);
+  const current = new Map();
+  let area;
+  let selected;
+  let following = true;
+  let watching;
+  let queued = 0;
+  let drawings = 0;
+  let archived = [];
+
+  function chooseGroup(id) {
+    if (area && area.anchor.section === id) return;
+    area = ctx.groups.find((group) => group.anchor.section === id);
+    sections.value = area?.anchor.section ?? '';
+    blocks.replaceChildren(
+      h('option', { value: '' }, '选择段落'),
+      ...(area?.items ?? []).map(({ anchor }, index) =>
+        h('option', { value: index }, `${index + 1}. ${shortQuote(anchor.quote)}`)
+      )
+    );
+    sectionNote.disabled = !area;
+    blocks.disabled = !area?.items.length;
+    blockNote.disabled = true;
+  }
+
+  function align(entry) {
+    if (selected === entry) return;
+    selected?.removeAttribute('aria-current');
+    selected = entry;
+    if (!entry) return;
+    entry.setAttribute('aria-current', 'true');
+    const top = entry.getBoundingClientRect().top - list.getBoundingClientRect().top;
+    list.scrollTop += top;
+  }
+
+  function followReading() {
+    queued = 0;
+    if (el.hidden || !following || !wideScreen.matches) return;
+    chooseGroup(ctx.place()?.id || ctx.groups[0]?.anchor.section || '');
+    const line = parseFloat(getComputedStyle(root).getPropertyValue('--header-h')) + 96;
+    let nearest;
+    let distance = Infinity;
+    for (const [target, entry] of current) {
+      if (target.anchor.section !== area?.anchor.section || target === area) continue;
+      const bounds = target.element.getBoundingClientRect();
+      if (!bounds.height || bounds.bottom < line || bounds.top > innerHeight) continue;
+      const offset = Math.max(0, bounds.top - line);
+      if (offset < distance) {
+        distance = offset;
+        nearest = entry;
+      }
+    }
+    align(nearest ?? current.get(area));
+  }
+
+  function queue() {
+    if (!queued && watching) queued = requestAnimationFrame(followReading);
+  }
+
+  function syncFollowing() {
+    follow.disabled = !wideScreen.matches;
+    follow.setAttribute('aria-pressed', String(following && wideScreen.matches));
+    if (!el.hidden && following && wideScreen.matches && !watching) {
+      watching = new AbortController();
+      for (const event of ['scroll', 'resize'])
+        addEventListener(event, queue, { passive: true, signal: watching.signal });
+      queue();
+    } else if ((el.hidden || !following || !wideScreen.matches) && watching) {
+      watching.abort();
+      watching = undefined;
+      cancelAnimationFrame(queued);
+      queued = 0;
+    }
+  }
+
+  function pauseFollowing() {
+    following = false;
+    syncFollowing();
+  }
+
+  follow.addEventListener('click', () => {
+    following = !following;
+    if (following) align(undefined);
+    syncFollowing();
+  });
+  for (const event of ['wheel', 'touchmove', 'pointerdown', 'keydown']) {
+    list.addEventListener(
+      event,
+      (input) => {
+        if ((input.type === 'pointerdown' || input.type === 'keydown') && input.target.closest('[data-note-jump]'))
+          return;
+        pauseFollowing();
+      },
+      { passive: true }
+    );
+  }
+  wideScreen.addEventListener('change', syncFollowing, { signal: ctx.signal });
+  sections.addEventListener('change', () => {
+    pauseFollowing();
+    chooseGroup(sections.value);
+    align(current.get(area) ?? area?.items.map((item) => current.get(item)).find(Boolean));
+  });
+  blocks.addEventListener('change', () => {
+    pauseFollowing();
+    blockNote.disabled = blocks.value === '';
+  });
+  sectionNote.addEventListener('click', () => newNote(area));
+  blockNote.addEventListener('click', () => newNote(area.items[Number(blocks.value)]));
+
+  function refresh() {
+    if (el.hidden) return;
+    const draw = ++drawings;
+    const rows = [...ctx.entries(), ...archived];
+    const position = (target) =>
+      target
+        ? ctx.groups.findIndex(({ anchor }) => anchor.section === target.anchor.section) * (listBlockCount + 1) +
+          (target.anchor.kind === 'section' ? 0 : target.anchor.index + 1)
+        : Infinity;
+    const listBlockCount = ctx.groups.reduce((max, group) => Math.max(max, group.items.length), 0);
+    const ordered = [...rows].sort((a, b) => position(a.target) - position(b.target));
+    current.clear();
+    const children = [];
+    const previews = [];
+    for (const { row, target } of ordered) {
+      const label =
+        target?.anchor.kind === 'section'
+          ? `本节 · ${target.title}`
+          : target
+            ? shortQuote(target.anchor.quote)
+            : `待重新定位 · ${row.file === ctx.file ? '' : `${row.file} · `}${shortQuote(row.anchor.quote)}`;
+      const entry = h('article.zx-note-entry', { 'data-annotation': row.id }, h('p.zx-note-context', null, label));
+      const text = h('div.zx-note-preview', null, row.markdown);
+      const open = noteButton('编辑批注');
+      open.addEventListener('click', () => edit(row, target));
+      const locate = noteButton('跳到原文', { hidden: !target, 'data-note-jump': '' });
+      locate.addEventListener('click', () => jump(target));
+      entry.append(text, open, locate);
+      children.push(entry);
+      previews.push({ text, markdown: row.markdown });
+      if (target && !current.has(target)) current.set(target, entry);
+    }
+    for (const draft of recoveredNotes()) {
+      const destination = annotationLesson(draft.target.file);
+      if (
+        draft.target.type !== 'annotation' ||
+        (destination !== ctx.file && lessonByFile(destination)) ||
+        rows.some(({ row }) => row.id === draft.target.id)
+      )
+        continue;
+      const row = { ...draft.target, markdown: '', rev: null };
+      const entry = h(
+        'article.zx-note-entry',
+        null,
+        h('p.zx-note-context', null, `批注草稿 · ${shortQuote(row.anchor.quote)}`)
+      );
+      const resume = noteButton('继续编辑');
+      resume.addEventListener('click', () =>
+        edit(row, destination === ctx.file ? matchAnnotationTarget(ctx.groups, row.anchor) : undefined)
+      );
+      entry.append(resume);
+      children.push(entry);
+    }
+    const revisionItems = ctx.revisions?.entries() ?? [];
+    if (revisionItems.length) {
+      const candidates = ctx.groups.flatMap((section) => section.items);
+      children.push(h('p.zx-note-group-title', null, `个人改写（${revisionItems.length}）`));
+      for (const { row, target, state } of revisionItems) {
+        const badge = REVISION_STATE_LABEL[state] ?? state;
+        const prefix = target
+          ? `第 ${target.anchor.index + 1} 段 · `
+          : `${row.file === ctx.file ? '' : `${row.file} · `}`;
+        const label = `${badge} · ${prefix}${shortQuote(target?.anchor.quote ?? row.anchor.quote)}`;
+        const entry = h(
+          'article.zx-note-entry',
+          { 'data-revision': row.id, 'data-revision-state': state },
+          h(
+            'p.zx-note-context',
+            null,
+            h('span.zx-note-badge', { 'data-state': state }, badge),
+            ` ${prefix}${shortQuote(target?.anchor.quote ?? row.anchor.quote)}`
+          )
+        );
+        const text = h('div.zx-note-preview', null, row.markdown);
+        const actions = h('div.zx-note-actions');
+        if (target) {
+          const openRev = noteButton(state === 'applied' ? '编辑改写' : '核对改写');
+          openRev.addEventListener('click', () => editRevision(target, row));
+          const locate = noteButton('跳到原文', { 'data-note-jump': '' });
+          locate.addEventListener('click', () => jump(target));
+          actions.append(openRev, locate);
+        } else if (candidates.length && rebindRevision) {
+          const choose = h(
+            'select',
+            { 'aria-label': `重新定位改写：${label}`, hidden: true },
+            h('option', { value: '' }, '选择目标段落'),
+            candidates.map((item, idx) =>
+              h('option', { value: idx }, `第 ${item.anchor.index + 1} 段 · ${shortQuote(item.anchor.quote)}`)
+            )
+          );
+          const bindBtn = noteButton('绑定改写', { hidden: true, disabled: true });
+          const toggleBind = noteButton('重新定位');
+          toggleBind.addEventListener('click', () => {
+            const next = !choose.hidden;
+            choose.hidden = bindBtn.hidden = next;
+            if (!next) choose.focus();
+          });
+          choose.addEventListener('change', () => {
+            bindBtn.disabled = choose.value === '';
+          });
+          bindBtn.addEventListener('click', () => {
+            const picked = candidates[Number(choose.value)];
+            if (picked) void rebindRevision(row, picked);
+          });
+          actions.append(toggleBind, choose, bindBtn);
+        }
+        if (deleteRevision) {
+          const del = noteButton('删除改写');
+          del.addEventListener('click', () => void deleteRevision(row));
+          actions.append(del);
+        }
+        entry.append(text, actions);
+        children.push(entry);
+        previews.push({ text, markdown: row.markdown });
+      }
+    }
+    if (ctx.unavailable()) {
+      children.unshift(h('p.zx-note-context', null, '浏览器当前无法访问批注存储，仍可写草稿并导出 Markdown。'));
+    } else if (!children.length) {
+      children.push(h('p.zx-note-context', null, '选择一个小节或段落，写下第一条批注。'));
+    }
+    const top = list.scrollTop;
+    const selectedId = selected?.dataset.annotation;
+    list.replaceChildren(...children);
+    list.scrollTop = top;
+    selected = children.find((entry) => selectedId && entry.dataset.annotation === selectedId);
+    selected?.setAttribute('aria-current', 'true');
+    if (previews.length) {
+      ZHIXU.need('noteEditor')
+        .then(() => {
+          if (draw !== drawings || ctx.signal.aborted || el.hidden) return;
+          for (const { text, markdown } of previews) ZHIXU.noteEditor.preview(text, markdown);
+          queue();
+        })
+        .catch(() => message('预览加载失败，可阅读 Markdown 原文。'));
+    }
+    if (watching) queue();
+  }
+
+  function showReader(target) {
+    el.hidden = false;
+    browseLocations.open = false;
+    const section = target?.anchor.section ?? ctx.place()?.id ?? ctx.groups[0]?.anchor.section ?? '';
+    if (target) pauseFollowing();
+    if (!area || target || following) chooseGroup(section);
+    refresh();
+    if (target) align(current.get(target));
+    syncFollowing();
+  }
+
+  function hideReader() {
+    el.hidden = true;
+    syncFollowing();
+  }
+
+  async function refreshArchived() {
+    let rows;
+    try {
+      rows = (await listAnnotations())
+        .filter(({ file }) => !lessonByFile(annotationLesson(file)))
+        .map((row) => ({ row }));
+    } catch {
+      rows = [];
+    }
+    if (
+      ctx.signal.aborted ||
+      (rows.length === archived.length && rows.every(({ row }, index) => row.rev === archived[index].row.rev))
+    )
+      return;
+    archived = rows;
+    refresh();
+  }
+
+  ctx.signal.addEventListener('abort', hideReader, { once: true });
+  return { el, activate: showReader, hide: hideReader, refresh, queue, pause: pauseFollowing, refreshArchived };
+}
+
+// —— annotation-transfer.js ——
+function createAnnotationTransfer({ message, ready, refresh, signal, exportCollection, countOrphans }) {
+  const picker = h('input', { type: 'file', accept: 'application/json,.json', hidden: true });
+  const preview = h('p.zx-note-loading', { role: 'status' });
+  const add = noteButton('仅导入新增');
+  const replace = noteButton('新增并覆盖冲突');
+  const cancel = noteButton('取消导入');
+  const review = h('div.zx-note-import', { hidden: true }, preview, h('div.zx-note-tools', null, add, replace, cancel));
+  let pending;
+  let busy = false;
+
+  const run = (action) => async () => {
+    if (busy) return;
+    busy = true;
+    try {
+      await action();
+    } catch (error) {
+      message(`未完成批注操作。${error.message || '浏览器无法访问批注存储。'}`);
+    } finally {
+      busy = false;
+    }
+  };
+  const action = (label, execute) => {
+    const button = noteButton(label);
+    button.addEventListener('click', run(execute));
+    return button;
+  };
+
+  async function previewImport(parsed, note = '') {
+    const [existingAnnotations, existingRevisions] = await Promise.all([listAnnotations(), listReaderRevisions()]);
+    if (signal.aborted) return;
+    const annotationPlan = planAnnotationImport(parsed.annotations, existingAnnotations);
+    const revisionPlan = planRevisionImport(parsed.revisions, existingRevisions);
+    pending = { parsed, annotationPlan, revisionPlan };
+    const count = (plan, state) => plan.filter(({ status }) => status === state).length;
+    const annSummary = `新增 ${count(annotationPlan, 'new')} 条，已相同 ${count(annotationPlan, 'same')} 条，冲突 ${count(annotationPlan, 'conflict')} 条。`;
+    const revSummary = parsed.revisions.length
+      ? `个人改写：新增 ${count(revisionPlan, 'new')} 条，已相同 ${count(revisionPlan, 'same')} 条，冲突 ${count(revisionPlan, 'conflict')} 条。`
+      : '';
+    const orphans = countOrphans?.(parsed) ?? { annotations: 0, revisions: 0 };
+    const orphanParts = [];
+    if (orphans.annotations) orphanParts.push(`批注 ${orphans.annotations} 条`);
+    if (orphans.revisions) orphanParts.push(`改写 ${orphans.revisions} 条`);
+    const orphanSummary = orphanParts.length ? `待定位：${orphanParts.join('、')}（仅统计本讲及已删讲次）。` : '';
+    preview.textContent = `${note}${annSummary}${revSummary}${orphanSummary}`;
+    replace.hidden = !(count(annotationPlan, 'conflict') || count(revisionPlan, 'conflict'));
+    review.hidden = false;
+  }
+
+  const cancelPreview = () => {
+    const hadFocus = review.contains(document.activeElement);
+    pending = undefined;
+    review.hidden = true;
+    if (hadFocus) restoreBtn.focus({ preventScroll: true });
+  };
+
+  picker.addEventListener(
+    'change',
+    run(async () => {
+      const file = picker.files[0];
+      picker.value = '';
+      if (!file) return;
+      cancelPreview();
+      await previewImport(parseAnnotationBackup(await file.text()));
+    })
+  );
+
+  function confirmImport(conflicts) {
+    return run(async () => {
+      const selected = pending;
+      if (!selected || !(await ready()) || signal.aborted) return;
+      if (!(await importReaderBackup(selected.annotationPlan, selected.revisionPlan, conflicts))) {
+        await previewImport(selected.parsed, '批注刚刚有更新，已重新统计。');
+        return;
+      }
+      const hadRevisions = selected.parsed.revisions.length > 0;
+      cancelPreview();
+      message(hadRevisions ? '已导入批注与个人改写' : '已导入批注');
+      await refresh();
+    });
+  }
+
+  add.addEventListener('click', confirmImport(false));
+  replace.addEventListener('click', confirmImport(true));
+  cancel.addEventListener('click', cancelPreview);
+
+  const backup = action('备份批注', async () => {
+    const [rows, revisions] = await Promise.all([listAnnotations(), listReaderRevisions()]);
+    const payload = annotationBackup(rows, revisions);
+    const name = revisions.length ? `${course.id}-批注与改写.json` : `${course.id}-段落批注.json`;
+    download(name, JSON.stringify(payload, null, 2), 'application/json');
+    message(revisions.length ? `已导出 format 2 备份（含 ${revisions.length} 条改写）` : '已导出批注备份');
+  });
+  const backupV1 = action('纯批注兼容备份', async () => {
+    const rows = await listAnnotations();
+    download(
+      `${course.id}-段落批注-v1.json`,
+      JSON.stringify(annotationBackup(rows, [], { pureV1: true }), null, 2),
+      'application/json'
+    );
+    message('已导出纯批注兼容备份（format 1，不含改写）');
+  });
+  const markdown = action('导出批注 Markdown', async () => {
+    await ZHIXU.need('noteEditor').catch(() => {});
+    const label = (file, anchor) => `${file} · ${anchor.quote.replace(/\s+/g, ' ').slice(0, 80)}`;
+    let rows;
+    try {
+      rows = await listAnnotations();
+    } catch {
+      rows = [];
+      message('只导出了本标签页的批注草稿');
+    }
+    const entries = rows.map((row) => ({ label: label(row.file, row.anchor), markdown: row.markdown }));
+    for (const { target, markdown } of recoveredNotes()) {
+      if (
+        target.type !== 'annotation' ||
+        rows.some((row) => row.id === target.id && row.markdown === markdown && sameNoteTarget(row, target))
+      )
+        continue;
+      entries.push({ label: `${label(target.file, target.anchor)}（草稿）`, markdown });
+    }
+    download(`${course.id}-段落批注.md`, noteMarkdownDocument(`${course.title} 段落批注`, entries), 'text/markdown');
+  });
+  const clear = action('清除批注', async () => {
+    const rows = await listAnnotations();
+    if (!rows.length) {
+      message('当前没有已保存的批注');
+      return;
+    }
+    if (
+      !confirm(`清除本浏览器在此打开方式下可读取的 ${rows.length} 条已保存批注？`) ||
+      !(await ready()) ||
+      signal.aborted
+    )
+      return;
+    if (!(await clearAnnotations(rows))) {
+      message('批注刚刚有更新。请重新确认清除范围。');
+      await refresh();
+      return;
+    }
+    cancelPreview();
+    message('已清除当前可读取的批注');
+    await refresh();
+  });
+  const clearRevs = action('清除改写', async () => {
+    const revisions = await listReaderRevisions();
+    if (!revisions.length) {
+      message('当前没有已保存的个人改写');
+      return;
+    }
+    if (
+      !confirm(`清除本浏览器在此打开方式下可读取的 ${revisions.length} 条个人改写？清除后恢复显示作者原文。`) ||
+      !(await ready()) ||
+      signal.aborted
+    )
+      return;
+    if (!(await clearReaderRevisions(revisions))) {
+      message('个人改写刚刚有更新。请重新确认清除范围。');
+      await refresh();
+      return;
+    }
+    cancelPreview();
+    message('已清除当前可读取的个人改写');
+    await refresh();
+  });
+
+  const restoreBtn = action('恢复批注', () => picker.click());
+  const el = h(
+    'details.zx-note-transfer',
+    null,
+    h('summary', null, '批注备份与导出'),
+    h('p.zx-note-context', null, '含个人改写时自动导出为 format 2 JSON；支持恢复旧版 format 1 与 format 2 备份。'),
+    h(
+      'div.zx-note-tools',
+      null,
+      backup,
+      backupV1,
+      restoreBtn,
+      markdown,
+      action('导出本讲笔记', () => exportCollection(ZHIXU.file)),
+      action('导出全部笔记', () => exportCollection()),
+      clear,
+      clearRevs,
+      picker
+    ),
+    review
+  );
+  return { el, cancelPreview };
+}
+
+// —— annotation-controls.js ——
+function createAnnotationControls(ctx, { current, open, jump, replace, back, info }) {
+  const locationLabel = h('p.zx-note-context');
+  const locate = noteButton('跳到原文');
+  const rebind = noteButton('重新定位');
+  const remove = noteButton('删除这条');
+  const list = noteButton('返回批注列表');
+  const candidates = ctx.groups.flatMap((section) => [section, ...section.items]);
+  const choose = h(
+    'select',
+    { 'aria-label': '重新定位到' },
+    h('option', { value: '' }, '选择新的位置'),
+    candidates.map(({ anchor }, index) =>
+      h('option', { value: index }, `${anchor.kind === 'section' ? '小节' : '段落'} · ${anchor.quote.slice(0, 64)}`)
+    )
+  );
+  const bind = noteButton('绑定到此处', { disabled: true });
+  const form = h('div.zx-note-targets', { hidden: true }, choose, bind);
+  const el = h(
+    'div.zx-note-editor-actions',
+    { hidden: true },
+    locationLabel,
+    h('div.zx-note-tools', null, list, locate, rebind, remove),
+    form
+  );
+
+  let position;
+  list.addEventListener('click', () => back(position));
+  locate.addEventListener('click', () => jump(position));
+  rebind.addEventListener('click', () => {
+    choose.value = '';
+    bind.disabled = true;
+    form.hidden = !form.hidden;
+    if (!form.hidden) choose.focus();
+  });
+  choose.addEventListener('change', () => {
+    bind.disabled = choose.value === '';
+  });
+  bind.addEventListener('click', () => {
+    const match = candidates[Number(choose.value)];
+    if (!match || choose.value === '') return;
+    void replace(async () => {
+      const note = current();
+      const next = { ...note.target, file: ctx.file, anchor: match.anchor };
+      try {
+        const result = note.base
+          ? await saveAnnotation(next, note.base, note.markdown)
+          : { status: 'saved', base: null };
+        if (ctx.signal.aborted || current() !== note) return;
+        if (result.status !== 'saved') {
+          info('批注已在别处变动，请重新打开后再定位');
+          return;
+        }
+        open({ ...next, markdown: note.markdown, rev: result.base }, match, { discard: true, fresh: false });
+        info(result.base ? '已重新定位' : '已选择新的批注位置');
+        void ctx.refresh();
+      } catch {
+        info('浏览器无法保存新的批注位置');
+      }
+    });
+  });
+  remove.addEventListener('click', () => {
+    if (!confirm('删除这条批注？')) return;
+    void replace(async () => {
+      const note = current();
+      try {
+        if (note.base && !(await deleteAnnotation(note.target.id, note.base))) {
+          info('批注已在别处变动，请重新打开后再删除');
+          return;
+        }
+        dropNoteDraft(note.key);
+        if (!ctx.signal.aborted) {
+          // The operation already settled the edit. Returning directly avoids a second guard.
+          back(position, true);
+          info('已删除批注');
+        }
+      } catch {
+        info('浏览器无法删除批注');
+      }
+    });
+  });
+
+  return {
+    el,
+    target(row, match) {
+      position = match;
+      form.hidden = true;
+      locationLabel.textContent = match ? match.anchor.quote : `待重新定位 · ${row.file} · ${row.anchor.quote}`;
+      locate.hidden = !match;
+      rebind.disabled = !candidates.length;
+    }
+  };
+}
+
+// —— paragraph-actions.js ——
+function installParagraphActions(main, groups, begin) {
+  const targets = new WeakMap();
+  const signal = pageSignal();
+  let menu;
+  let opener;
+
+  function close(restore = false) {
+    if (!menu) return;
+    menu.remove();
+    menu = undefined;
+    opener?.setAttribute('aria-expanded', 'false');
+    if (restore) opener?.focus({ preventScroll: true });
+    opener = undefined;
+  }
+
+  function open(target, control, position) {
+    close();
+    opener = control;
+    opener.setAttribute('aria-expanded', 'true');
+    const section = target.anchor.kind === 'section';
+    const entries = [
+      [section ? '小节批注' : '段落批注', 'annotation'],
+      ...(!section ? [['编辑段落', 'revision']] : [])
+    ];
+    const choices = entries.map(([label, mode], index) => {
+      const button = h('button', { type: 'button', role: 'menuitem', tabindex: index ? '-1' : '0' }, label);
+      button.addEventListener('click', () => {
+        close();
+        begin(target, mode, control);
+      });
+      return button;
+    });
+    menu = h('div.zx-paragraph-menu', { role: 'menu', 'aria-label': section ? '小节操作' : '段落操作' }, choices);
+    document.body.append(menu);
+    const bounds = menu.getBoundingClientRect();
+    const { left, top, bottom } = control.getBoundingClientRect();
+    const x = position?.x ?? left;
+    const requested = position?.y ?? bottom + 4;
+    const y = requested + bounds.height + 8 <= innerHeight ? requested : (position?.y ?? top) - bounds.height - 4;
+    menu.style.left = `${Math.max(8, Math.min(x, document.documentElement.clientWidth - bounds.width - 8))}px`;
+    menu.style.top = `${Math.max(8, Math.min(y, innerHeight - bounds.height - 8))}px`;
+    choices[0].focus({ preventScroll: true });
+    menu.addEventListener('keydown', (event) => {
+      const index = choices.indexOf(document.activeElement);
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        close(true);
+      } else if (event.key === 'Tab') {
+        close(true);
+      } else if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
+        const next =
+          event.key === 'Home'
+            ? 0
+            : event.key === 'End'
+              ? choices.length - 1
+              : (index + (event.key === 'ArrowDown' ? 1 : -1) + choices.length) % choices.length;
+        event.preventDefault();
+        choices[index]?.setAttribute('tabindex', '-1');
+        choices[next].setAttribute('tabindex', '0');
+        choices[next].focus({ preventScroll: true });
+      }
+    });
+  }
+
+  function add(element, target) {
+    const label = target.anchor.kind === 'section' ? '小节操作' : '段落操作';
+    const button = h(
+      'button.zx-paragraph-action',
+      { type: 'button', 'aria-label': label, 'aria-haspopup': 'menu', 'aria-expanded': 'false', title: label },
+      icon('more')
+    );
+    element.classList.add('zx-paragraph-target');
+    // Chromium can treat a trailing out-of-flow object as part of the last justified line.
+    element.prepend(button);
+    targets.set(element, { target, button });
+    button.addEventListener('click', () => open(target, button));
+    button.addEventListener('keydown', (event) => {
+      if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return;
+      event.preventDefault();
+      open(target, button);
+    });
+  }
+
+  for (const group of groups) {
+    const heading = $(':scope > h2', group.element);
+    if (heading) add(heading, group);
+    for (const target of group.items) add(target.element, target);
+  }
+  main.addEventListener(
+    'contextmenu',
+    (event) => {
+      if (event.target.closest('a, button, input, textarea, [contenteditable]') || !getSelection()?.isCollapsed) return;
+      const hit = event.target.closest('.zx-paragraph-target, .zx-revision-blocks');
+      let targetEl = hit;
+      if (hit?.classList.contains('zx-revision-blocks')) {
+        targetEl = hit.closest('.zx-paragraph-target');
+        if (!targetEl) {
+          let prev = hit.previousElementSibling;
+          while (prev?.classList.contains('zx-find-banner')) prev = prev.previousElementSibling;
+          targetEl = prev;
+        }
+      }
+      const candidate = targets.get(targetEl);
+      if (!candidate) return;
+      event.preventDefault();
+      open(
+        candidate.target,
+        candidate.button,
+        event.clientX || event.clientY ? { x: event.clientX, y: event.clientY } : undefined
+      );
+    },
+    { signal }
+  );
+  document.addEventListener(
+    'pointerdown',
+    (event) => {
+      if (menu && !menu.contains(event.target) && !opener?.contains(event.target)) close();
+    },
+    { signal, capture: true }
+  );
+  addEventListener('scroll', () => close(), { signal, passive: true });
+  addEventListener('resize', () => close(), { signal });
+  signal.addEventListener('abort', () => close(), { once: true });
+}
+
+// —— margin.js ——
+/* 旁注与术语。
+ * 旁注：正文里的 <span class="note"> 变成“序号 + 注文”。注文是一个浮层，点序号弹出来；
+ * 宽屏上，小节里普通段落的旁注不用弹，它一直排在右侧的页边里（样式在 layout.css）。
+ * 术语：<dfn> 可以点开看定义；定义来自本页的 data-def，或全课术语表。
+ * 两种浮层都是原生的 popover（点外面、按 Esc 会关上），开关和定位是同一套。 */
+
+
+/* 旁注进不进页边，看它写在哪：小节里的普通段落，或者普通列表（没有类名的 ul、ol，可以嵌套）。
+ * 别的地方（提示卡、表格、小测、卡片、折叠块……）会裁剪或限宽，里面的旁注只用浮层。 */
+const PLAIN = 'p, li, ul:not([class]), ol:not([class])';
+
+function inPlainText(note) {
+  let el = note.closest('p, li');
+  while (el?.matches(PLAIN)) el = el.parentElement;
+  return Boolean(el?.matches('main > section:not(.recap)'));
+}
+
+function enhanceNotes(main) {
+  $$('span.note', main).forEach((note, index) => {
+    const number = index + 1;
+    note.id ||= `zx-note-${number}`; // 作者写了 id 就用作者的
+    const button = h(
+      'button',
+      { type: 'button', 'aria-label': `旁注 ${number}`, 'aria-controls': note.id, 'aria-expanded': 'false' },
+      String(number)
+    );
+    note.className = inPlainText(note) ? 'zx-note zx-note--margin' : 'zx-note';
+    note.dataset.n = number;
+    note.popover = 'auto';
+    note.setAttribute('role', 'note');
+    note.before(h('sup.zx-ref', null, button));
+
+    note.addEventListener('beforetoggle', (event) => {
+      button.setAttribute('aria-expanded', String(event.newState === 'open'));
+    });
+    button.addEventListener('click', (event) => {
+      // 注文已经排在页边里的时候，它一直看得见，点序号不用再弹
+      const inMargin = !note.matches(':popover-open') && note.checkVisibility();
+      if (!inMargin) togglePop(button, note, event);
+    });
+    revealable(note, () => {
+      if (!note.checkVisibility()) showPop(button, note);
+    });
+    // 注文可能写在选项、任务或者折叠块的标题里：在浮层里点一下（点链接除外），不算点了它们
+    note.addEventListener('click', (event) => {
+      if (!event.target.closest('a')) event.preventDefault();
+    });
+  });
+}
+
+let termPop;
+let termGlossary;
+
+function bindTerm(dfn) {
+  if (!termPop || !termGlossary || dfn.dataset.zxTermBound) return;
+  const term = dfn.textContent.trim();
+  const entry = dfn.dataset.def ? { def: dfn.dataset.def, file: page.file } : termGlossary.get(term);
+  if (!entry) return;
+  const toggle = (event) => {
+    const origin = entry.file === page.file ? null : lessonByFile(entry.file);
+    const source =
+      origin && h('a', { href: ZHIXU.url(origin.file, entry.id) }, `出自${lessonName(origin)}《${origin.title}》`);
+    source?.addEventListener('click', () => carryFind([term.toLowerCase()], origin.file, entry.id));
+    termPop.replaceChildren(...[h('b', null, term), entry.def, source].filter(Boolean));
+    togglePop(dfn, termPop, event);
+  };
+  dfn.dataset.zxTermBound = '1';
+  dfn.tabIndex = 0;
+  dfn.setAttribute('role', 'button');
+  dfn.addEventListener('click', toggle);
+  dfn.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    event.preventDefault();
+    toggle(event);
+  });
+}
+
+function enhanceTerms(main) {
+  termGlossary = new Map(terms.map((entry) => [entry.term, entry]));
+  termPop = h('div.zx-pop', { popover: 'auto' });
+  document.body.append(termPop);
+  // 术语的浮层挂在正文栏外面，单文件里换页时自己收；记着的“最近打开的浮层”也是这一页的
+  onClear(() => {
+    termPop?.remove();
+    termPop = undefined;
+    termGlossary = undefined;
+    shown = null;
+  });
+
+  for (const dfn of $$('dfn', main)) bindTerm(dfn);
+}
+
+/* —— 浮层的开关 ——
+ * 浮层开着的时候在它外面点一下，浏览器会在手指松开的那一刻把它关上。点的要是它自己的锚点，
+ * 紧跟着的 click 又会把它打开，怎么点都关不掉。所以按下的那一刻先记下：按的是不是正开着的那个浮层的锚点。 */
+let shown = null; // 最近打开的浮层：{ anchor, pop, width }，width 是打开时窗口的宽度
+let pressed = null; // 最近一次按下时，正开着浮层、又正好被按到的那个锚点
+
+addEventListener(
+  'pointerdown',
+  (event) => {
+    pressed = shown?.pop.matches(':popover-open') && shown.anchor.contains(event.target) ? shown.anchor : null;
+  },
+  true
+);
+
+// 窗口变宽变窄，文字重新折行，锚点不在原处了。只变高矮不算：手机上滚动时地址栏收起来，窗口也会变高
+addEventListener('resize', () => {
+  if (shown && innerWidth !== shown.width) shown.pop.togglePopover(false);
+});
+
+/** 点了锚点（event 是那一下 click 或按键）：浮层没开就打开，开着就关上。 */
+function togglePop(anchor, pop, event) {
+  // 鼠标和手指的点击，要看按下那一刻它是不是开着；键盘按出来的（detail 是 0），看现在
+  const wasOpen = event.detail ? pressed === anchor : shown?.anchor === anchor && pop.matches(':popover-open');
+  pop.togglePopover(false);
+  if (!wasOpen) showPop(anchor, pop);
+}
+
+function showPop(anchor, pop) {
+  // 先量锚点和它所在的正文栏：锚点要是在另一个浮层里，下一步那个浮层就关了
+  const at = anchor.getBoundingClientRect();
+  const column = anchor.closest('main > *').getBoundingClientRect();
+  pop.togglePopover(true);
+  place(pop, at, column);
+  shown = { anchor, pop, width: innerWidth };
+}
+
+/** 把浮层放在锚点下方，左边对齐；下方放不下、上方放得下，就放到上方。
+ * 左右不伸出正文栏（锚点自己在页边里的话，右边以锚点为界）。
+ * at、column 是锚点和正文栏在窗口里的位置；浮层的位置按整个页面来算，它跟着页面一起滚动。 */
+function place(pop, at, column) {
+  const gap = 8;
+  const size = pop.getBoundingClientRect();
+  const above = at.bottom + gap + size.height > innerHeight && at.top - gap - size.height >= 0;
+  const right = Math.max(column.right, at.right);
+  const left = Math.max(column.left, Math.min(at.left, right - size.width));
+  pop.style.top = `${scrollY + (above ? at.top - gap - size.height : at.bottom + gap)}px`;
+  pop.style.left = `${scrollX + left}px`;
+}
+
+// —— reader-revisions.js ——
+const revisionBucket = 'revisions';
+const revisionCourse = (store) => store.index('course').getAll(course.id);
+const BLOCK_MEDIA_SELECTOR = 'figure, table, .zx-table, pre, .zx-code, .callout, .code-notes, .stepper, div.zx-math';
+const SKIP_INLINE_WRAP = 'code, pre, .katex, a, dfn, mark, .zx-ref, .zx-note, .zx-note-unplaced, button';
+const SKIP_NOTE_ANCHOR = '.zx-ref, .zx-note, .zx-note-unplaced, button, .katex-mathml';
+const UNSAFE_NOTE_HOST = 'a, code, pre, button, .katex, dfn, mark';
+
+/** 判定改写相对当前作者正文的状态：applied / stale / unverified / orphan。 */
+function classifyRevision(row, match) {
+  if (!match) return 'orphan';
+  if (typeof row.baseSourceHash !== 'string' || !row.baseSourceHash) return 'unverified';
+  if (row.baseSourceHash !== match.sourceHash) return 'stale';
+  return 'applied';
+}
+
+function routeRevisionLinks(container) {
+  for (const link of container.querySelectorAll('a[href]')) {
+    const raw = link.getAttribute('href') || '';
+    if (/^https?:\/\//i.test(raw)) {
+      link.target = '_blank';
+      link.rel = 'noopener';
+      continue;
+    }
+    if (/^mailto:/i.test(raw)) continue;
+    const href = normalizeCourseHref(raw);
+    const [filePart, id] = href.split('#');
+    if (!filePart || filePart === 'index.html' || lessonByFile(filePart)) {
+      link.href = ZHIXU.url(filePart || page.file, id);
+    }
+  }
+}
+
+function wrapFirstPhrase(container, phrase, createNode) {
+  if (!phrase) return;
+  const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT, {
+    acceptNode: (node) =>
+      node.parentElement?.closest(SKIP_INLINE_WRAP) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT
+  });
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const index = node.data.indexOf(phrase);
+    if (index < 0) continue;
+    const before = node.data.slice(0, index);
+    const after = node.data.slice(index + phrase.length);
+    const wrapped = createNode(phrase);
+    const parent = node.parentNode;
+    if (before) parent.insertBefore(document.createTextNode(before), node);
+    parent.insertBefore(wrapped, node);
+    if (after) parent.insertBefore(document.createTextNode(after), node);
+    parent.removeChild(node);
+    return;
+  }
+}
+
+/** 保留作者原段落里的 <dfn> 术语弹窗与 <mark> 荧光标记（仅对改写后仍出现的精确短语恢复）。 */
+function restoreInlineSemantics(original, changed) {
+  const seenTerms = new Set();
+  for (const dfn of original.querySelectorAll('dfn')) {
+    const term = dfn.textContent.trim();
+    if (!term || seenTerms.has(term)) continue;
+    seenTerms.add(term);
+    const def = dfn.dataset.def;
+    wrapFirstPhrase(changed, term, (text) => {
+      const el = h('dfn', def ? { 'data-def': def } : null, text);
+      bindTerm(el);
+      return el;
+    });
+  }
+  const seenMarks = new Set();
+  for (const mark of original.querySelectorAll('mark')) {
+    const phrase = mark.textContent.trim();
+    if (!phrase || seenMarks.has(phrase)) continue;
+    seenMarks.add(phrase);
+    wrapFirstPhrase(changed, phrase, (text) => h('mark', null, text));
+  }
+}
+
+function buildNoteTextIndex(rootEl, refTargets = null) {
+  let text = '';
+  const positions = [];
+  const refOffsets = new Map();
+  let lastSpace = true;
+  let lastNode = null;
+  function walk(node) {
+    if (node.nodeType === Node.TEXT_NODE) {
+      const value = node.data;
+      for (let i = 0; i < value.length; i += 1) {
+        const ch = value[i];
+        if (/\s/.test(ch)) {
+          if (!lastSpace) {
+            text += ' ';
+            positions.push({ node, offset: i });
+            lastSpace = true;
+          }
+        } else {
+          text += ch;
+          positions.push({ node, offset: i });
+          lastSpace = false;
+        }
+      }
+      if (value.length) lastNode = node;
+      return;
+    }
+    if (!(node instanceof Element)) return;
+    if (refTargets?.has(node)) {
+      refOffsets.set(node, text.length);
+      return;
+    }
+    if (node.matches(SKIP_NOTE_ANCHOR)) return;
+    for (const child of node.childNodes) walk(child);
+  }
+  walk(rootEl);
+  while (text.endsWith(' ')) {
+    text = text.slice(0, -1);
+    positions.pop();
+  }
+  return { text, positions, refOffsets, lastNode };
+}
+
+function uniqueIndexOf(haystack, needle, startAt = 0) {
+  if (!needle) return -1;
+  const first = haystack.indexOf(needle, startAt);
+  if (first < 0) return -1;
+  if (haystack.indexOf(needle, first + 1) >= 0) return -1;
+  return first;
+}
+
+function findNoteOffset(text, before, after, minOffset) {
+  const combined = `${before}${after}`;
+  if (combined) {
+    const exact = uniqueIndexOf(text, combined, minOffset);
+    if (exact >= 0) return exact + before.length;
+    if (before.length >= 2 && after.length >= 2) {
+      for (let bLen = Math.min(before.length, 16); bLen >= 2; bLen -= 1) {
+        for (let aLen = Math.min(after.length, 16); aLen >= 2; aLen -= 1) {
+          const hit = uniqueIndexOf(text, before.slice(-bLen) + after.slice(0, aLen), minOffset);
+          if (hit >= 0) return hit + bLen;
+        }
+      }
+    }
+  }
+  for (let bLen = Math.min(before.length, 28); bLen >= 4; bLen -= 1) {
+    const hit = uniqueIndexOf(text, before.slice(-bLen), minOffset);
+    if (hit >= 0) return hit + bLen;
+  }
+  for (let aLen = Math.min(after.length, 28); aLen >= 4; aLen -= 1) {
+    const hit = uniqueIndexOf(text, after.slice(0, aLen), minOffset);
+    if (hit >= 0) return hit;
+  }
+  return -1;
+}
+
+function outermostUnsafeHost(node, boundary) {
+  let host = null;
+  for (let cur = node.parentElement; cur && cur !== boundary; cur = cur.parentElement) {
+    if (cur.matches(UNSAFE_NOTE_HOST)) host = cur;
+  }
+  return host;
+}
+
+function insertNodesAtOffset(target, index, normOffset, nodes) {
+  if (!index.positions.length) {
+    target.append(...nodes);
+    return;
+  }
+  if (normOffset >= index.positions.length) {
+    const host = index.lastNode ? outermostUnsafeHost(index.lastNode, target) : null;
+    if (host) host.after(...nodes);
+    else if (index.lastNode) index.lastNode.after(...nodes);
+    else target.append(...nodes);
+    return;
+  }
+  const { node, offset } = index.positions[normOffset];
+  const host = outermostUnsafeHost(node, target);
+  if (host) {
+    if (offset === 0) host.before(...nodes);
+    else host.after(...nodes);
+    return;
+  }
+  if (offset === 0) {
+    node.before(...nodes);
+  } else if (offset >= node.data.length) {
+    node.after(...nodes);
+  } else {
+    const tail = node.splitText(offset);
+    tail.before(...nodes);
+  }
+}
+
+/** 收集作者原段落里的行内旁注（.zx-ref 与对应 .zx-note），记住原注释槽位与前后文锚点以便无损往返迁移。 */
+function collectMarginNotes(original) {
+  const refs = [...original.querySelectorAll('sup.zx-ref')];
+  const refSet = new Set(refs);
+  const { text, refOffsets } = buildNoteTextIndex(original, refSet);
+  const pairs = [];
+  for (const ref of refs) {
+    const pos = Math.min(refOffsets.get(ref) ?? text.length, text.length);
+    const before = text.slice(Math.max(0, pos - 32), pos);
+    const after = text.slice(pos, pos + 32);
+    const btn = ref.querySelector('button[aria-controls]');
+    const noteId = btn?.getAttribute('aria-controls');
+    const note = noteId ? original.querySelector(`#${CSS.escape(noteId)}`) : ref.nextElementSibling;
+    const refMarker = document.createComment('zx-ref-slot');
+    ref.before(refMarker);
+    let noteMarker = null;
+    if (note && note.classList.contains('zx-note')) {
+      noteMarker = document.createComment('zx-note-slot');
+      note.before(noteMarker);
+    }
+    pairs.push({
+      ref,
+      note: noteMarker ? note : null,
+      refMarker,
+      noteMarker,
+      before,
+      after,
+      badge: null
+    });
+  }
+  return pairs;
+}
+
+function clearUnplacedBadge(pair) {
+  delete pair.ref.dataset.zxUnplaced;
+  if (pair.badge) {
+    pair.badge.remove();
+    pair.badge = null;
+  }
+}
+
+function attachMarginNotes(pairs, target, isBlock = false) {
+  let minOffset = 0;
+  for (const pair of pairs) {
+    clearUnplacedBadge(pair);
+    const index = buildNoteTextIndex(target);
+    const hit = findNoteOffset(index.text, pair.before, pair.after, minOffset);
+    const payload = pair.note ? [pair.ref, pair.note] : [pair.ref];
+    if (hit >= 0) {
+      insertNodesAtOffset(target, index, hit, payload);
+      minOffset = hit;
+    } else {
+      pair.ref.dataset.zxUnplaced = '1';
+      pair.badge = h(
+        'span.zx-note-unplaced',
+        { title: '改写后原旁注锚点已变化，可切回作者原文核对原位置' },
+        '（原位置待定位）'
+      );
+      let host = target;
+      if (isBlock) {
+        host = target.lastElementChild?.localName === 'p' ? target.lastElementChild : target.appendChild(h('p'));
+      }
+      host.append(pair.ref, pair.badge);
+      if (pair.note) host.append(pair.note);
+    }
+  }
+}
+
+function returnMarginNotes(pairs) {
+  for (const pair of pairs) {
+    clearUnplacedBadge(pair);
+    if (pair.refMarker.parentNode) pair.refMarker.after(pair.ref);
+    if (pair.note && pair.noteMarker?.parentNode) pair.noteMarker.after(pair.note);
+  }
+}
+
+function removeNoteMarkers(pairs) {
+  for (const pair of pairs) {
+    pair.refMarker.remove();
+    pair.noteMarker?.remove();
+  }
+}
+
+function createRevisionLayer(file, groups, signal, onChange) {
+  const displayed = new Map();
+  const find = (row) => (annotationLesson(row.file) === file ? matchAnnotationTarget(groups, row.anchor) : undefined);
+  let rows = [];
+  let requested = 0;
+  let markFirstDone;
+  const firstRefresh = new Promise((resolve) => {
+    markFirstDone = resolve;
+  });
+  signal.addEventListener('abort', () => markFirstDone(), { once: true });
+  let lastRefresh = firstRefresh;
+
+  function renderRevisionContent(markdown) {
+    if (ZHIXU.noteEditor.revision) return ZHIXU.noteEditor.revision(markdown);
+    const inline = ZHIXU.noteEditor.paragraph(markdown);
+    return inline ? { mode: 'inline', content: inline } : null;
+  }
+
+  function showOriginalNode(target) {
+    const item = displayed.get(target);
+    if (!item) return;
+    returnMarginNotes(item.notes);
+    item.original.hidden = false;
+    item.changed.hidden = true;
+    if (item.blockChanged) item.blockChanged.hidden = true;
+    target.element.removeAttribute('data-zx-revised-blocks');
+  }
+
+  function showChangedNode(target) {
+    const item = displayed.get(target);
+    if (!item || !item.hasContent) return;
+    item.original.hidden = true;
+    if (item.mode === 'blocks' && item.blockChanged) {
+      item.changed.hidden = true;
+      item.blockChanged.hidden = false;
+      if (item.siblingBlock) target.element.dataset.zxRevisedBlocks = '';
+      attachMarginNotes(item.notes, item.blockChanged, true);
+      const currentTheme = root.dataset.theme ?? '';
+      if (item.themed !== currentTheme && item.blockChanged.querySelector('.zx-note-diagram')) {
+        item.themed = currentTheme;
+        ZHIXU.noteEditor?.retheme(item.blockChanged);
+      }
+    } else {
+      if (item.blockChanged) item.blockChanged.hidden = true;
+      target.element.removeAttribute('data-zx-revised-blocks');
+      item.changed.hidden = false;
+      attachMarginNotes(item.notes, item.changed, false);
+    }
+  }
+
+  function ensureBlockHost(target, item) {
+    if (item.blockChanged) return item.blockChanged;
+    const block = h('div.zx-revision-content.zx-revision-blocks', { hidden: true });
+    // HTML5 forbids block descendants inside <p> or <span> and <div> directly inside <ul>/<ol>.
+    if (item.siblingBlock) target.element.after(block);
+    else if (item.host.localName === 'li') item.changed.after(block);
+    else item.host.closest('.zx-task')?.after(block);
+    item.blockChanged = block;
+    return block;
+  }
+
+  function ensureShell(target) {
+    let item = displayed.get(target);
+    if (item) return item;
+    const host = target.element.querySelector(':scope > .zx-task > .zx-task-text') ?? target.element;
+    const tag = host.localName === 'li' ? 'div' : 'span';
+    const siblingBlock = target.element.localName !== 'li';
+    const original = h(`${tag}.zx-revision-original`);
+    const changed = h('span.zx-revision-content', { hidden: true });
+    const preserved = new Set();
+    const childList = [...host.childNodes];
+    for (const node of childList) {
+      if (!(node instanceof Element)) continue;
+      if (node.matches('.zx-paragraph-action, .zx-note-marker')) preserved.add(node);
+      if (host.localName === 'li' && node.matches(BLOCK_MEDIA_SELECTOR)) preserved.add(node);
+    }
+    const inlineNodes = [];
+    for (const node of childList) {
+      if (preserved.has(node)) {
+        if (node instanceof Element && node.matches(BLOCK_MEDIA_SELECTOR)) break;
+        continue;
+      }
+      inlineNodes.push(node);
+    }
+    const firstBlock = childList.find(
+      (node) => node instanceof Element && host.localName === 'li' && node.matches(BLOCK_MEDIA_SELECTOR)
+    );
+    original.append(...inlineNodes);
+    const handle = [...host.children].find((node) => node.classList.contains('zx-paragraph-action'));
+    if (handle) handle.after(original, changed);
+    else if (firstBlock) firstBlock.before(original, changed);
+    else host.prepend(original, changed);
+    item = {
+      host,
+      original,
+      changed,
+      blockChanged: null,
+      siblingBlock,
+      mode: 'inline',
+      notes: collectMarginNotes(original),
+      hasContent: false,
+      rev: null,
+      state: null
+    };
+    displayed.set(target, item);
+    return item;
+  }
+
+  function paint(target, row, state) {
+    const existing = displayed.get(target);
+    if (!existing && !row) return;
+    if (!row) {
+      returnMarginNotes(existing.notes);
+      removeNoteMarkers(existing.notes);
+      existing.original.replaceWith(...existing.original.childNodes);
+      existing.changed.remove();
+      existing.blockChanged?.remove();
+      target.element.removeAttribute('data-zx-revised');
+      target.element.removeAttribute('data-zx-revised-blocks');
+      target.element.removeAttribute('data-zx-revision-state');
+      displayed.delete(target);
+      return;
+    }
+    const item = ensureShell(target);
+    if (item.rev !== row.rev) {
+      returnMarginNotes(item.notes);
+      const rendered = renderRevisionContent(row.markdown);
+      if (rendered?.mode === 'blocks') {
+        const blockHost = ensureBlockHost(target, item);
+        item.changed.replaceChildren();
+        blockHost.replaceChildren(rendered.content);
+        routeRevisionLinks(blockHost);
+        restoreInlineSemantics(item.original, blockHost);
+        item.mode = 'blocks';
+        item.themed = root.dataset.theme ?? '';
+        item.hasContent = true;
+      } else if (rendered?.content) {
+        item.blockChanged?.replaceChildren();
+        item.changed.replaceChildren(rendered.content);
+        routeRevisionLinks(item.changed);
+        restoreInlineSemantics(item.original, item.changed);
+        item.mode = 'inline';
+        item.hasContent = true;
+      } else {
+        item.changed.replaceChildren();
+        item.blockChanged?.replaceChildren();
+        item.hasContent = false;
+      }
+      item.rev = row.rev;
+    }
+    item.state = state;
+    if (state === 'applied' && item.hasContent) {
+      showChangedNode(target);
+      target.element.dataset.zxRevised = '';
+      target.element.removeAttribute('data-zx-revision-state');
+    } else {
+      showOriginalNode(target);
+      target.element.removeAttribute('data-zx-revised');
+      if (state === 'stale' || state === 'unverified') target.element.dataset.zxRevisionState = state;
+      else target.element.removeAttribute('data-zx-revision-state');
+    }
+  }
+
+  async function doRefresh() {
+    const turn = ++requested;
+    try {
+      const all = await listReaderRevisions();
+      if (signal.aborted || requested !== turn) return;
+      rows = all;
+      const matched = new Map();
+      for (const row of all) {
+        const target = find(row);
+        if (target && !matched.has(target)) matched.set(target, { row, state: classifyRevision(row, target) });
+      }
+      if (matched.size) await ZHIXU.need('noteEditor');
+      if (signal.aborted || requested !== turn) return;
+      for (const [target] of displayed) {
+        if (!matched.has(target)) paint(target);
+      }
+      for (const [target, info] of matched) paint(target, info.row, info.state);
+      onChange?.();
+    } catch {
+      // The author version stays readable when IndexedDB or the editor renderer is unavailable.
+    } finally {
+      if (requested === turn || signal.aborted) markFirstDone();
+    }
+  }
+
+  function refresh() {
+    lastRefresh = doRefresh();
+    return lastRefresh;
+  }
+
+  function at(target, id) {
+    if (id) return rows.find((row) => row.id === id && find(row) === target);
+    return rows.find((row) => find(row) === target);
+  }
+
+  function stateAt(target, id) {
+    const primary = at(target);
+    const row = id ? at(target, id) : primary;
+    if (!row) return null;
+    if (primary && row.id !== primary.id) return 'conflict';
+    return classifyRevision(row, target);
+  }
+
+  function entries() {
+    const seenTargets = new Set();
+    return rows
+      .filter((row) => annotationLesson(row.file) === file || !lessonByFile(annotationLesson(row.file)))
+      .map((row) => {
+        const target = find(row);
+        let state = classifyRevision(row, target);
+        if (target) {
+          if (seenTargets.has(target)) state = 'conflict';
+          else seenTargets.add(target);
+        }
+        return { row, target, state };
+      });
+  }
+
+  async function commit(target, match, base, markdown, { replaceSameTarget = false } = {}) {
+    if (find({ ...target, file }) !== match) return { status: 'conflict' };
+    await ZHIXU.need('noteEditor');
+    if (!renderRevisionContent(markdown)) return { status: 'invalid' };
+    return readerTransaction(revisionBucket, 'readwrite', revisionCourse, (current, store) => {
+      const existing = current.find((row) => row.id === target.id);
+      const others = current.filter((row) => row.id !== target.id && find(row) === match);
+      if ((existing?.rev ?? null) !== base || (!replaceSameTarget && others.length)) {
+        return { status: 'conflict' };
+      }
+      const removedIds = [];
+      if (replaceSameTarget) {
+        for (const other of others) {
+          store.delete([course.id, other.id]);
+          removedIds.push(other.id);
+        }
+      }
+      const row = {
+        course: course.id,
+        id: target.id,
+        file,
+        anchor: match.anchor,
+        markdown,
+        baseSourceHash: match.sourceHash,
+        hashVersion: 1,
+        rev: annotationId()
+      };
+      store.put(row);
+      return { status: 'saved', base: row.rev, removedIds };
+    });
+  }
+
+  async function rebind(row, base, match) {
+    await ZHIXU.need('noteEditor');
+    return readerTransaction(revisionBucket, 'readwrite', revisionCourse, (current, store) => {
+      const existing = current.find((item) => item.id === row.id);
+      if (!existing || existing.rev !== base || current.some((item) => item.id !== row.id && find(item) === match)) {
+        return { status: 'conflict' };
+      }
+      const updated = {
+        course: course.id,
+        id: row.id,
+        file,
+        anchor: match.anchor,
+        markdown: existing.markdown,
+        baseSourceHash: match.sourceHash,
+        hashVersion: 1,
+        rev: annotationId()
+      };
+      store.put(updated);
+      return { status: 'saved', base: updated.rev };
+    });
+  }
+
+  function reset(target, base) {
+    return readerTransaction(
+      revisionBucket,
+      'readwrite',
+      (store) => store.get([course.id, target.id]),
+      (row, store) => {
+        if (!row || row.rev !== base) return false;
+        store.delete([course.id, target.id]);
+        return true;
+      }
+    );
+  }
+
+  function toggleOriginal(target) {
+    const item = displayed.get(target);
+    if (!item || !item.hasContent) return;
+    if (item.original.hidden) showOriginalNode(target);
+    else showChangedNode(target);
+  }
+
+  function showOriginalForElement(element) {
+    for (const [target, item] of displayed) {
+      if (
+        target.element === element ||
+        target.element.contains(element) ||
+        (item.blockChanged && (item.blockChanged === element || item.blockChanged.contains(element)))
+      ) {
+        if (item.original.hidden) showOriginalNode(target);
+        return target;
+      }
+    }
+    return undefined;
+  }
+
+  const themeObserver = new MutationObserver(() => {
+    const currentTheme = root.dataset.theme ?? '';
+    for (const item of displayed.values()) {
+      if (item.blockChanged && !item.blockChanged.hidden && item.blockChanged.querySelector('.zx-note-diagram')) {
+        item.themed = currentTheme;
+        ZHIXU.noteEditor?.retheme(item.blockChanged);
+      }
+    }
+  });
+  themeObserver.observe(root, { attributeFilter: ['data-theme'] });
+  signal.addEventListener('abort', () => themeObserver.disconnect(), { once: true });
+
+  addEventListener('focus', refresh, { signal });
+  return {
+    refresh,
+    settled: () => lastRefresh,
+    at,
+    stateAt,
+    entries,
+    commit,
+    rebind,
+    reset,
+    toggleOriginal,
+    showOriginalForElement,
+    originalVisible: (target) => !displayed.get(target)?.original.hidden
+  };
+}
+
+// —— note-collection.js ——
+const headingText = (text) => text.replace(/\s+/g, ' ').replace(/[\\*_`[\]<>#]/g, '\\$&');
+const quoteExcerpt = (text) =>
+  text
+    .split(/\r\n?|\n/)
+    .map((line) => `>${line ? ' ' + line : ''}`)
+    .join('\n');
+
+const STATE_TAGS = {
+  stale: '（原文已更新）',
+  unverified: '（待核对）',
+  conflict: '（同段冲突）',
+  orphan: '（待定位）'
+};
+
+async function exportNoteCollection(currentFile, currentGroups, message) {
+  await ZHIXU.need('noteEditor').catch(() => {});
+  const [comments, revisions] = await Promise.allSettled([listAnnotations(), listReaderRevisions()]);
+  if (comments.status === 'rejected' || revisions.status === 'rejected') message('已导出此打开方式下可读取的笔记');
+  const lectures = record().notes;
+  const rows = [
+    ...(comments.value ?? []).map((row) => ({ ...row, type: 'annotation' })),
+    ...(revisions.value ?? []).map((row) => ({ ...row, type: 'revision' }))
+  ];
+  const wholeDrafts = new Map();
+  for (const { target, markdown } of recoveredNotes()) {
+    if (target.type === 'lecture') {
+      if (markdown !== lectures[target.file]) wholeDrafts.set(target.file, markdown);
+    } else if (
+      !rows.some(
+        (row) =>
+          row.id === target.id && row.type === target.type && row.markdown === markdown && sameNoteTarget(row, target)
+      )
+    ) {
+      rows.push({ ...target, markdown, draft: true });
+    }
+  }
+  const files = currentFile
+    ? [currentFile]
+    : new Set([
+        ...lessons.map(({ file }) => file),
+        ...Object.keys(lectures),
+        ...wholeDrafts.keys(),
+        ...rows.map(({ file }) => annotationLesson(file))
+      ]);
+  const name = (file) => {
+    const lesson = lessonByFile(file);
+    return lesson ? `${lessonName(lesson)} ${lesson.title}` : file;
+  };
+  let entrySerial = 0;
+  const nextScope = () => `n${++entrySerial}`;
+  const blocks = [`# ${headingText(currentFile ? name(currentFile) : course.title)}`];
+  for (const file of files) {
+    const items = rows.filter((row) => annotationLesson(row.file) === file);
+    if (!items.length && !lectures[file] && !wholeDrafts.has(file)) continue;
+    const sectionLevel = currentFile ? 2 : 3;
+    const sectionDepth = '#'.repeat(sectionLevel);
+    const leafLevel = Math.min(6, sectionLevel + 1);
+    const leafDepth = '#'.repeat(leafLevel);
+    if (!currentFile) blocks.push(`## ${headingText(name(file))}`);
+    if (lectures[file]) {
+      blocks.push(`${sectionDepth} 整讲笔记`, isolateMarkdownBody(lectures[file], sectionLevel, nextScope()));
+    }
+    if (wholeDrafts.has(file)) {
+      blocks.push(
+        `${sectionDepth} 整讲笔记（草稿）`,
+        isolateMarkdownBody(wholeDrafts.get(file), sectionLevel, nextScope())
+      );
+    }
+    const isCurrentPage = currentGroups.file === file;
+    const sections = isCurrentPage
+      ? currentGroups.groups.map((group) => ({ id: group.anchor.section, title: group.title }))
+      : (lessonByFile(file)?.sections ?? []);
+    const groups = new Map(sections.map(({ id, title }) => [id, { title, items: [] }]));
+    const seenRevisionTargets = new Map();
+    for (const row of items) {
+      const liveTarget = isCurrentPage ? matchAnnotationTarget(currentGroups.groups, row.anchor) : undefined;
+      const liveAnchor = liveTarget?.anchor;
+      const id = liveAnchor?.section ?? row.anchor.section;
+      if (!groups.has(id)) {
+        const title = row.anchor.kind === 'section' ? row.anchor.quote : id;
+        groups.set(id, { title: `待定位 · ${title}`, items: [] });
+      }
+      let stateTag = '';
+      if (row.type === 'revision') {
+        if (isCurrentPage) {
+          let state = classifyRevision(row, liveTarget);
+          if (liveTarget) {
+            const firstId = seenRevisionTargets.get(liveTarget);
+            if (firstId !== undefined && firstId !== row.id) state = 'conflict';
+            else if (firstId === undefined) seenRevisionTargets.set(liveTarget, row.id);
+          }
+          stateTag = STATE_TAGS[state] ?? '';
+        } else if (!row.baseSourceHash) {
+          stateTag = STATE_TAGS.unverified;
+        }
+      } else if (isCurrentPage && !liveTarget) {
+        stateTag = STATE_TAGS.orphan;
+      }
+      groups.get(id).items.push({ ...row, ordinal: liveAnchor?.index ?? row.anchor.index, stateTag });
+    }
+    for (const { title, items: notes } of groups.values()) {
+      if (!notes.length) continue;
+      blocks.push(`${sectionDepth} ${headingText(title)}`);
+      notes.sort(
+        (a, b) => Number(a.anchor.kind !== 'section') - Number(b.anchor.kind !== 'section') || a.ordinal - b.ordinal
+      );
+      for (const row of notes) {
+        const label =
+          row.type === 'revision'
+            ? `第 ${row.ordinal + 1} 段 · 个人改写`
+            : row.anchor.kind === 'section'
+              ? '小节批注'
+              : `第 ${row.ordinal + 1} 段批注`;
+        const suffix = `${row.stateTag || ''}${row.draft ? '（草稿）' : ''}`;
+        blocks.push(`${leafDepth} ${label}${suffix}`);
+        if (row.anchor.kind !== 'section') blocks.push(quoteExcerpt(`原文摘录　${row.anchor.quote}`));
+        blocks.push(isolateMarkdownBody(row.markdown, leafLevel, nextScope()));
+      }
+    }
+  }
+  const suffix = currentFile ? `-${currentFile.replace(/\.html$/, '')}` : '';
+  download(`${course.id}${suffix}-笔记.md`, `${blocks.join('\n\n')}\n`, 'text/markdown');
+}
+
+// —— notebook.js ——
+/* Reader notes. The active composer is reused for every target in the notebook. */
+
+let notebook;
+let noteLesson;
+
+function prepareNoteLesson(file, groups) {
+  noteLesson = startAnnotationReader(file, groups, pageSignal(), (target) => {
+    openFromParagraph(target, 'annotation', $('.zx-note-marker', target.element));
+  });
+  noteLesson.revisions = createRevisionLayer(file, groups, pageSignal(), () => {
+    noteLesson?.onRevisionsChanged?.();
+  });
+  onClear(() => {
+    noteLesson = undefined;
+  });
+}
+
+function notesReady() {
+  if (!noteLesson) return;
+  installParagraphActions($('main'), noteLesson.groups, openFromParagraph);
+  void noteLesson.refresh();
+  void noteLesson.revisions.refresh();
+}
+
+function waitRevisionsSettled() {
+  return noteLesson?.revisions ? noteLesson.revisions.settled() : Promise.resolve();
+}
+
+function revealRevisionOriginal(element) {
+  return noteLesson?.revisions?.showOriginalForElement(element);
+}
+
+function notebookEditing() {
+  return Boolean(notebook?.editing());
+}
+
+function openFromParagraph(target, mode, opener) {
+  notebook ??= buildNotebook();
+  notebook.openDirect(target, mode, opener);
+}
+
+function noteReadingSection(section) {
+  noteLesson?.reading(section);
+}
+
+function toggleNotes() {
+  if (page.home) return;
+  notebook ??= buildNotebook();
+  notebook.toggle();
+}
+
+/** System history has already changed the URL. Retain the last editor draft under its old target. */
+function rememberNotebook() {
+  notebook?.remember();
+}
+
+function beforeNoteRecordChange() {
+  return notebook?.settle('replace') ?? true;
+}
+
+function setupNoteNavigation() {
+  ZHIXU.beforeNavigate = (next) => {
+    if (notebook?.open()) void continueFromNotes(next);
+    else next();
+  };
+
+  document.addEventListener(
+    'click',
+    (event) => {
+      if (
+        !notebook?.open() ||
+        event.defaultPrevented ||
+        event.button !== 0 ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.shiftKey ||
+        event.altKey
+      )
+        return;
+      const link = event.target.closest('a[href]');
+      if (!link || link.target || link.hasAttribute('download')) return;
+      const url = new URL(link.href);
+      if (url.origin !== location.origin || url.protocol !== location.protocol) return;
+      const folder = location.pathname.slice(0, location.pathname.lastIndexOf('/') + 1);
+      const file = ZHIXU.packed
+        ? url.pathname === location.pathname && url.hash.slice(1).split('/')[0]
+        : url.pathname.startsWith(folder) && url.pathname.slice(folder.length);
+      if (!file || file === page.file || (file !== 'index.html' && !lessonByFile(file))) return;
+      event.preventDefault();
+      void continueFromNotes(() => {
+        location.href = link.href;
+      });
+    },
+    true
+  );
+}
+
+async function continueFromNotes(next) {
+  const from = notebook;
+  if ((await from.settle('navigate')) && from === notebook) next();
+}
+
+function singleExportSlug(note, mode) {
+  const base = note.target.file.replace(/\.html$/, '');
+  if (mode === 'lecture') return `${course.id}-${base}-整讲笔记.md`;
+  const anchor = note.target.anchor;
+  const loc = anchor
+    ? anchor.kind === 'section'
+      ? `${anchor.section}-节`
+      : `${anchor.section}-p${anchor.index + 1}`
+    : '';
+  const suffix = mode === 'revision' ? '个人改写' : '段落批注';
+  return `${course.id}-${base}${loc ? `-${loc}` : ''}-${suffix}.md`;
+}
+
+function buildNotebook() {
+  const file = page.file;
+  const lectureTarget = { type: 'lecture', file };
+  const ctx = noteLesson;
+  const signal = pageSignal();
+  const status = h('span.zx-note-status', { role: 'status' });
+  const adopt = noteButton('载入最新内容', { hidden: true });
+  const fork = noteButton('另存新批注', { hidden: true });
+  const confirmDraft = noteButton('确认保存草稿', { hidden: true });
+  const discard = noteButton('放弃草稿', { hidden: true });
+  const copy = noteButton('复制 Markdown');
+  const currentExport = noteButton('导出本条');
+  const lessonExport = noteButton('导出本讲笔记');
+  const allExport = noteButton('导出全部笔记');
+  const applyRevision = noteButton('应用改写', { hidden: true, class: 'zx-btn zx-btn--primary' });
+  const resetRevision = noteButton('撤销改写', { hidden: true });
+  const readOriginal = noteButton('查看原文', { hidden: true });
+  const contextLine = h('p.zx-direct-context', { hidden: true });
+  const listShortcut = noteButton('查看批注列表', { hidden: true });
+
+  // Direct multi-annotation switcher + delete bar (R-04)
+  const prevNote = noteButton('上一条', { 'aria-label': '上一条批注' });
+  const pagerCount = h('span', null, '');
+  const nextNote = noteButton('下一条', { 'aria-label': '下一条批注' });
+  const addNoteBtn = noteButton('+ 新建');
+  const deleteDirectBtn = noteButton('删除这条');
+  const directPager = h(
+    'div.zx-direct-pager',
+    { hidden: true },
+    prevNote,
+    pagerCount,
+    nextNote,
+    addNoteBtn,
+    deleteDirectBtn
+  );
+
+  // Stale / unverified revision migration banner (R-02b / C4)
+  const revBannerText = h('span', null, '');
+  const loadAuthorBtn = noteButton('载入作者原文');
+  const revBanner = h('div.zx-revision-banner', { hidden: true, role: 'status' }, revBannerText, loadAuthorBtn);
+
+  const footer = h(
+    'div.zx-dialog-foot',
+    null,
+    status,
+    h(
+      'div',
+      null,
+      adopt,
+      fork,
+      confirmDraft,
+      discard,
+      listShortcut,
+      readOriginal,
+      resetRevision,
+      copy,
+      currentExport,
+      lessonExport,
+      allExport,
+      applyRevision
+    )
+  );
+  const lectureTab = noteButton('整讲', { 'aria-pressed': 'true' });
+  const nodesTab = noteButton('段落批注', { 'aria-pressed': 'false' });
+  const pref = ZHIXU.prefs().noteTheme;
+  const syncEditorTheme = () => {
+    ZHIXU.noteEditor?.retheme(el);
+    composer.retheme();
+  };
+  const selectTheme = noteTheme(pref, (value) => {
+    el.dataset.noteTheme = value;
+    setPref('noteTheme', value);
+    syncEditorTheme();
+  });
+
+  // Auto-retheme Mermaid & CM6 when page theme flips and notebook follows book theme (M-02).
+  const pageThemeObserver = new MutationObserver(() => {
+    if (el.dataset.noteTheme === 'book') syncEditorTheme();
+  });
+  pageThemeObserver.observe(root, { attributeFilter: ['data-theme'] });
+  signal.addEventListener('abort', () => pageThemeObserver.disconnect(), { once: true });
+
+  const readBoolPref = (key) => ZHIXU.prefs()[key] !== false;
+  const syncEditorPrefs = () => {
+    el.dataset.codeWrap = String(readBoolPref('noteCodeWrap'));
+    el.dataset.codeNumbers = String(readBoolPref('noteCodeNumbers'));
+    composer.syncPrefs();
+  };
+  const editorPrefs = {
+    get: readBoolPref,
+    set(key, value) {
+      setPref(key, Boolean(value));
+      syncEditorPrefs();
+    }
+  };
+
+  const composer = createNoteComposer({
+    change: (text) => saves.edit(text, composer.isComposing()),
+    mismatch: (text) => saves.hold(text),
+    flush: () => (view === 'revision' ? saves.remember() : saves.save()),
+    save: () => {
+      if (changing) return false;
+      if (saves.get()?.blocked) {
+        if (composer.mode() !== 'source') {
+          composer.openSource();
+          info('请先在 Markdown 源码中核对现稿，再按 Ctrl+S 或点击确认按钮。');
+          return false;
+        }
+        composer.clearMismatch();
+        saves.confirm();
+        syncRevisionBanner();
+        if (!saves.dirty() && (view !== 'revision' || !revisionNeedsConfirm())) {
+          info('已确认，与已保存内容一致');
+          return true;
+        }
+      }
+      return view === 'revision' ? applyRevision.click() : saves.save();
+    },
+    message: info,
+    editorPrefs,
+    composition(active) {
+      if (active) saves.pause();
+      else {
+        saves.schedule();
+        fitNotebook();
+      }
+      syncUnloadGuard();
+    }
+  });
+  function info(text) {
+    status.textContent = text;
+  }
+
+  let clearedAnnotation = false;
+  let revisionApplying = 0;
+
+  async function commitAnnotation(target, base, markdown) {
+    if (markdown.trim() === '') {
+      if (base === null) return { status: 'saved', base: null };
+      const removed = await deleteAnnotation(target.id, base);
+      if (!removed) return { status: 'conflict' };
+      clearedAnnotation = true;
+      return { status: 'saved', base: null };
+    }
+    clearedAnnotation = false;
+    return saveAnnotation(target, base, markdown);
+  }
+
+  function revisionNeedsConfirm() {
+    if (view !== 'revision' || !targetAt) return false;
+    const state = ctx.revisions.stateAt(targetAt, revisionId);
+    return state === 'stale' || state === 'unverified' || state === 'conflict';
+  }
+
+  const saves = createNoteSave(
+    (state) => {
+      if (state === 'saved' && clearedAnnotation && view === 'annotation') {
+        clearedAnnotation = false;
+        status.textContent = '内容已清空，已移除该批注';
+      } else if (!(state === 'saved' && view === 'revision' && revisionApplying)) {
+        status.textContent =
+          {
+            saved: view === 'revision' ? '已应用改写' : '已保存',
+            draft: view === 'revision' ? '改写待应用' : '尚未保存',
+            paused:
+              '检测到特殊转义位置失配，已暂停自动保存以保护已存内容；可继续编辑，请在 Markdown 源码中核对并确认后保存。',
+            invalid: '请输入至少一段受支持的 Markdown 内容（不支持原始 HTML 或远程图片）。',
+            conflict: '笔记在别处改过，这里的内容还没保存。可复制草稿或载入最新内容。',
+            unavailable: '没有保存。可复制或导出草稿。'
+          }[state] ?? '';
+      }
+      adopt.hidden = state !== 'conflict';
+      fork.hidden = state !== 'conflict' || saves.get()?.target.type !== 'annotation';
+      confirmDraft.hidden = state !== 'paused';
+      confirmDraft.textContent = view === 'revision' ? '确认现稿' : '确认保存草稿';
+      discard.hidden = state !== 'unavailable' && state !== 'invalid' && state !== 'paused';
+      const revState = view === 'revision' && targetAt ? ctx.revisions.stateAt(targetAt, revisionId) : null;
+      const needsConfirm = revisionNeedsConfirm();
+      applyRevision.textContent = revState === 'conflict' ? '以此稿替换' : needsConfirm ? '确认并应用' : '应用改写';
+      applyRevision.disabled =
+        (!saves.dirty() && !needsConfirm) ||
+        state === 'conflict' ||
+        state === 'paused' ||
+        revisionApplying > 0 ||
+        Boolean(saves.get()?.targetChanged);
+      syncDirectPager();
+      syncUnloadGuard();
+    },
+    (saved, outcome, note) => {
+      if (saved.type === 'annotation') void ctx.refresh().then(syncDirectPager);
+      if (saved.type === 'revision') {
+        for (const id of outcome?.removedIds ?? []) {
+          dropNoteDraft(`revision:${file}:${id}`);
+        }
+        const idKey = `revision:${file}:${saved.id}`;
+        if (note?.base && note.key !== idKey) {
+          const oldKey = note.key;
+          note.key = idKey;
+          const hadDraft = Boolean(recoverNote(oldKey));
+          dropNoteDraft(oldKey);
+          if (hadDraft || saves.dirty(note)) keepNoteDraft(note);
+        }
+        if (saves.get() === note && note?.base) revisionId = saved.id;
+        if (!revisionApplying) void ctx.revisions.refresh().then(syncRevisionBanner);
+      }
+    }
+  );
+  const reader = createAnnotationReader(ctx, {
+    newNote(target) {
+      showAnnotation({ id: annotationId(), file, anchor: target.anchor, markdown: '', rev: null }, target);
+    },
+    edit: showAnnotation,
+    editRevision(target, row) {
+      compact(target, $('.zx-paragraph-action', target.element));
+      showRevision(target, false, row);
+    },
+    async rebindRevision(row, match) {
+      if (!(await settle('replace')) || signal.aborted) return;
+      try {
+        const res = await ctx.revisions.rebind(row, row.rev, match);
+        if (res.status !== 'saved') {
+          info('目标段落已有改写或原改写已变动，未能重新定位');
+          return;
+        }
+        await ctx.revisions.refresh();
+        info('已重新定位个人改写');
+      } catch {
+        info('浏览器无法重新定位改写');
+      }
+    },
+    async deleteRevision(row) {
+      if (!confirm('删除这条个人改写？')) return;
+      if (!(await settle('replace')) || signal.aborted) return;
+      try {
+        if (!(await ctx.revisions.reset(row, row.rev))) {
+          info('改写在别处变动，请刷新后再删除');
+          return;
+        }
+        dropNoteDraft(`revision:${annotationLesson(row.file)}:${row.id}`);
+        await ctx.revisions.refresh();
+        info('已删除个人改写');
+      } catch {
+        info('浏览器无法删除改写');
+      }
+    },
+    jump,
+    message: info
+  });
+  ctx.attach(reader);
+  ctx.onRevisionsChanged = () => {
+    reader.refresh();
+    if (active && view === 'revision') syncRevisionBanner();
+  };
+  const isOrphanEntry = (row) => {
+    const destination = annotationLesson(row.file);
+    if (!lessonByFile(destination)) return true;
+    return destination === file && !matchAnnotationTarget(ctx.groups, row.anchor);
+  };
+  const transfer = createAnnotationTransfer({
+    message: info,
+    ready: () => settle('replace'),
+    exportCollection,
+    countOrphans: (parsed) => ({
+      annotations: parsed.annotations.filter(isOrphanEntry).length,
+      revisions: parsed.revisions.filter(isOrphanEntry).length
+    }),
+    async refresh() {
+      await Promise.all([ctx.refresh(), ctx.revisions.refresh(), reader.refreshArchived()]);
+    },
+    signal
+  });
+  const controls = createAnnotationControls(ctx, {
+    current: saves.get,
+    open: showAnnotation,
+    jump,
+    replace: (action) => switchView(action, 'replace'),
+    back(target, settled = false) {
+      if (settled) browse(target);
+      else void switchView(() => browse(target));
+    },
+    info
+  });
+  const tabBar = h('div.zx-note-tabs', null, lectureTab, nodesTab, selectTheme);
+  const el = panel(
+    'zx-dialog.zx-dialog--sheet.zx-notebook',
+    '本讲笔记',
+    tabBar,
+    contextLine,
+    directPager,
+    revBanner,
+    controls.el,
+    composer.el,
+    reader.el,
+    transfer.el,
+    footer
+  );
+  const headerBar = $('.zx-dialog-head', el);
+  const title = $('h2', headerBar);
+  title.id = 'zx-notebook-title';
+  el.setAttribute('aria-labelledby', title.id);
+  el.dataset.noteTheme = selectTheme.value;
+  el.dataset.codeWrap = String(readBoolPref('noteCodeWrap'));
+  el.dataset.codeNumbers = String(readBoolPref('noteCodeNumbers'));
+  addEventListener(
+    'storage',
+    (event) => {
+      if (event.key === 'zhixu:prefs') syncEditorPrefs();
+    },
+    { signal }
+  );
+  $('main').append(h('div.zx-dock', null, el));
+
+  let view = 'lecture';
+  let targetAt;
+  let revisionId = null;
+  let active = false;
+  let closing = false;
+  let changing = false;
+  let resizing = false;
+  let direct;
+  let directRequest = 0;
+  let closedDirectly = false;
+
+  function rowsForCurrentTarget() {
+    if (!targetAt) return [];
+    return ctx
+      .entries()
+      .filter((entry) => entry.target === targetAt)
+      .map((entry) => entry.row);
+  }
+
+  function syncDirectPager() {
+    const showBar = Boolean(direct && view === 'annotation' && targetAt);
+    directPager.hidden = !showBar;
+    if (!showBar) return;
+    const rows = rowsForCurrentTarget();
+    const note = saves.get();
+    const idx = note ? rows.findIndex((row) => row.id === note.target.id) : -1;
+    const total = rows.length;
+    const multi = total > 1;
+    prevNote.hidden = nextNote.hidden = !multi;
+    if (idx >= 0) {
+      pagerCount.textContent = `第 ${idx + 1} / ${total} 条`;
+      pagerCount.hidden = false;
+    } else if (total > 0) {
+      pagerCount.textContent = `新批注（已有 ${total} 条）`;
+      pagerCount.hidden = false;
+    } else {
+      pagerCount.hidden = true;
+    }
+    deleteDirectBtn.hidden = !note?.base;
+  }
+
+  function syncRevisionBanner() {
+    if (view !== 'revision' || !targetAt) {
+      revBanner.hidden = true;
+      return;
+    }
+    const row = ctx.revisions.at(targetAt, revisionId);
+    const state = row ? ctx.revisions.stateAt(targetAt, row.id) : null;
+    if (state === 'stale') {
+      revBannerText.textContent = '作者已更新此段（链接、公式或旁注等变化），当前默认显示作者原文。核对后可重新应用。';
+      revBanner.dataset.state = 'stale';
+      revBanner.hidden = false;
+    } else if (state === 'unverified') {
+      revBannerText.textContent = '旧版个人改写缺少语义指纹（待核对），当前默认显示作者原文。核对无误后可确认应用。';
+      revBanner.dataset.state = 'unverified';
+      revBanner.hidden = false;
+    } else if (state === 'conflict') {
+      revBannerText.textContent =
+        '此段存在多条个人改写（同段冲突），当前打开的是备用稿。可核对、导出或删除，确认应用将替换当前生效稿。';
+      revBanner.dataset.state = 'conflict';
+      revBanner.hidden = false;
+    } else {
+      revBanner.hidden = true;
+    }
+    const needsConfirm = state === 'stale' || state === 'unverified' || state === 'conflict';
+    applyRevision.textContent = state === 'conflict' ? '以此稿替换' : needsConfirm ? '确认并应用' : '应用改写';
+    applyRevision.disabled =
+      (!saves.dirty() && !needsConfirm) ||
+      !adopt.hidden ||
+      revisionApplying > 0 ||
+      Boolean(saves.get()?.targetChanged) ||
+      Boolean(saves.get()?.blocked);
+    resetRevision.hidden = !row;
+    readOriginal.hidden = !row || state === 'conflict';
+    if (row && state !== 'conflict') {
+      readOriginal.textContent = ctx.revisions.originalVisible(targetAt)
+        ? needsConfirm
+          ? '预览旧改写'
+          : '查看改写'
+        : '查看原文';
+    }
+  }
+
+  function compact(target, opener) {
+    direct?.target?.element?.classList.remove('zx-paragraph-active');
+    if (target) {
+      if (!direct) {
+        direct = { returnFocus: opener, previousScroll: scrollY, target };
+      } else {
+        direct.target = target;
+        if (opener) direct.returnFocus = opener;
+      }
+      target.element.classList.add('zx-paragraph-active');
+      el.classList.add('zx-note-direct');
+      if (selectTheme.parentElement !== headerBar) title.after(selectTheme);
+      const header = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--header-h'));
+      const box = target.element.getBoundingClientRect();
+      el.style.setProperty('--note-direct-top', `${box.top}px`);
+      if (!el.open && !wideScreen.matches && box.top > innerHeight * 0.35) {
+        scrollBy(0, box.top - header - 16);
+      }
+      contextLine.textContent = target.anchor.quote;
+    } else {
+      directRequest += 1;
+      el.classList.remove('zx-note-direct');
+      el.style.removeProperty('--note-direct-top');
+      if (selectTheme.parentElement !== tabBar) tabBar.append(selectTheme);
+      direct = undefined;
+    }
+    contextLine.hidden = !target;
+    listShortcut.hidden = !target;
+  }
+
+  function showView(next) {
+    view = next;
+    const editing = next === 'annotation' || next === 'revision';
+    if (!editing) compact();
+    title.textContent = direct
+      ? next === 'revision'
+        ? '编辑段落'
+        : targetAt?.anchor.kind === 'section'
+          ? '小节批注'
+          : '段落批注'
+      : '本讲笔记';
+    lectureTab.setAttribute('aria-pressed', String(next === 'lecture'));
+    nodesTab.setAttribute('aria-pressed', String(next !== 'lecture'));
+    controls.el.hidden = next !== 'annotation';
+    directPager.hidden = true;
+    revBanner.hidden = true;
+    transfer.el.hidden = next !== 'reader';
+    copy.hidden = currentExport.hidden = next === 'reader';
+    allExport.hidden = lessonExport.hidden = Boolean(direct) || next !== 'lecture';
+    applyRevision.hidden = next !== 'revision';
+    resetRevision.hidden = readOriginal.hidden = true;
+    if (next !== 'reader') {
+      reader.hide();
+      transfer.cancelPreview();
+    }
+  }
+
+  function showLecture({ discard = false, focus = true, fresh = false } = {}) {
+    showView('lecture');
+    const markdown = record().notes[file] ?? '';
+    const text = saves.select(
+      `lecture:${file}`,
+      lectureTarget,
+      { base: markdown, markdown },
+      (target, base, draft) => ({
+        status: saveLectureNote(target.file, base, draft),
+        base: draft
+      }),
+      discard
+    );
+    composer.start(text, fresh ? 'rich' : composer.mode(), focus, false, { blocked: Boolean(saves.get()?.blocked) });
+  }
+
+  function showAnnotation(row, match, { discard = false, fresh = true, draft } = {}) {
+    reader.pause();
+    targetAt = match;
+    showView('annotation');
+    const target = { type: 'annotation', id: row.id, file: row.file, anchor: row.anchor };
+    const text = saves.select(
+      `annotation:${row.id}`,
+      target,
+      { base: row.rev, markdown: row.markdown },
+      commitAnnotation,
+      discard
+    );
+    const editingTarget = saves.get().target;
+    targetAt = editingTarget === target ? match : localTarget(editingTarget);
+    controls.target(editingTarget, targetAt);
+    if (draft !== undefined) saves.edit(draft, false);
+    syncDirectPager();
+    composer.start(draft ?? text, fresh ? 'rich' : composer.mode(), Boolean(direct) || wideScreen.matches, false, {
+      blocked: Boolean(saves.get()?.blocked)
+    });
+  }
+
+  function showRevision(match, discard = false, specificRow = null) {
+    reader.pause();
+    targetAt = match;
+    const row = specificRow ?? ctx.revisions.at(match);
+    revisionId = row?.id ?? null;
+    showView('revision');
+    const target = { type: 'revision', id: row?.id ?? annotationId(), file, anchor: match.anchor };
+    const identity =
+      row?.id ?? (match.anchor.block || `${match.anchor.section}:${match.anchor.index}:${match.anchor.quote}`);
+    const draft = saves.select(
+      `revision:${file}:${identity}`,
+      target,
+      { base: row?.rev ?? null, markdown: row?.markdown ?? match.source },
+      (where, base, markdown) => ctx.revisions.commit(where, match, base, markdown),
+      discard
+    );
+    if (saves.get().targetChanged) contextLine.textContent = saves.get().target.anchor.quote;
+    syncRevisionBanner();
+    composer.start(draft, 'rich', true, false, { blocked: Boolean(saves.get()?.blocked) });
+  }
+
+  function browse(target) {
+    composer.stop();
+    saves.reset();
+    showView('reader');
+    reader.activate(target);
+    void Promise.all([ctx.refresh(), ctx.revisions.refresh(), reader.refreshArchived()]);
+  }
+
+  async function switchView(next, reason = 'close') {
+    if (changing) return;
+    changing = true;
+    try {
+      if (!(await settle(reason)) || !active || signal.aborted) return;
+      composer.el.inert = true;
+      await next();
+    } finally {
+      composer.el.inert = false;
+      changing = false;
+    }
+  }
+
+  async function settle(reason) {
+    if (composer.isComposing()) {
+      status.textContent = '请先完成当前输入';
+      return false;
+    }
+    const save = view === 'revision' ? (saves.get()?.pending ?? true) : saves.save();
+    const saved = typeof save === 'boolean' ? save : await save;
+    if (composer.isComposing()) {
+      info('请先完成当前输入');
+      return false;
+    }
+    if (view === 'revision') {
+      if (saves.remember() || reason === 'layout') return true;
+      info('浏览器无法暂存改写。可先导出本条。');
+      return false;
+    }
+    if (saved) {
+      // A transaction can finish while a later edit is still waiting to be saved.
+      if (saves.dirty()) return settle(reason);
+      return true;
+    }
+    const held = saves.remember();
+    if (reason === 'layout') return true;
+    if (reason === 'close') return held;
+    if (reason === 'navigate' && held) return confirm('笔记尚未保存，已在本标签页暂存。继续离开吗？');
+    return false;
+  }
+
+  function remember() {
+    if (!composer.isComposing() && view !== 'revision') saves.save();
+    saves.remember();
+  }
+
+  const onBeforeUnload = (event) => {
+    if (!composer.isComposing() && view !== 'revision' && saves.save() === true) return;
+    const held = !composer.isComposing() && saves.remember();
+    if (held && !saves.get()?.pending) return;
+    event.preventDefault();
+    event.returnValue = true;
+  };
+  function syncUnloadGuard() {
+    if (active && (composer.isComposing() || saves.dirty() || Boolean(saves.get()?.pending))) {
+      addEventListener('beforeunload', onBeforeUnload);
+    } else {
+      removeEventListener('beforeunload', onBeforeUnload);
+    }
+  }
+
+  function close(afterClose) {
+    if (closing || changing) return;
+    closing = true;
+    void settle('close').then((ok) => {
+      closing = false;
+      if (ok && el.isConnected) afterClose();
+    });
+  }
+
+  function showNotebook() {
+    if (wideScreen.matches) el.show();
+    else show(el);
+  }
+
+  function toggle() {
+    if (el.open) {
+      close(() => el.close());
+      return;
+    }
+    showNotebook();
+    if (!el.open) return;
+    active = true;
+    if (closedDirectly) {
+      closedDirectly = false;
+      showLecture({ fresh: true });
+    } else if (view === 'reader') browse();
+    else if (view === 'annotation') void resumeAnnotation();
+    else if (view === 'revision' && targetAt) {
+      compact(targetAt);
+      showRevision(targetAt, false, revisionId ? ctx.revisions.at(targetAt, revisionId) : null);
+    } else showLecture();
+  }
+
+  const localTarget = (row) =>
+    annotationLesson(row.file) === file ? matchAnnotationTarget(ctx.groups, row.anchor) : undefined;
+
+  async function resumeAnnotation() {
+    const note = saves.get();
+    if (!note) {
+      browse();
+      return;
+    }
+    try {
+      const row = await readAnnotation(note.target.id);
+      if (!active || signal.aborted || view !== 'annotation' || saves.get() !== note) return;
+      if (row) showAnnotation(row, localTarget(row), { fresh: false });
+      else if (note.markdown) showAnnotation({ ...note.target, markdown: '', rev: null }, targetAt, { fresh: false });
+      else browse();
+    } catch {
+      if (active && !signal.aborted && view === 'annotation' && saves.get() === note) {
+        showAnnotation({ ...note.target, markdown: note.baseline, rev: note.base }, targetAt, { fresh: false });
+      }
+    }
+  }
+
+  function stop() {
+    if (!active) return;
+    active = false;
+    closedDirectly = Boolean(direct);
+    saves.pause();
+    reader.hide();
+    composer.stop();
+    if (direct && !signal.aborted) {
+      if (direct.scrolled) scrollTo(0, direct.previousScroll);
+      direct.returnFocus?.focus({ preventScroll: true });
+    }
+    compact();
+    removeEventListener('beforeunload', onBeforeUnload);
+  }
+
+  guardPanel(el, close);
+  el.addEventListener('close', () => {
+    if (!el.open) stop();
+  });
+  // Layered Escape: dismiss only the innermost open popup/popover before closing the notebook (R-05).
+  el.addEventListener(
+    'keydown',
+    (event) => {
+      if (event.key !== 'Escape' || !el.open || event.isComposing || event.keyCode === 229 || composer.isComposing())
+        return;
+      if (event.defaultPrevented) {
+        event.stopPropagation();
+        if (!el.contains(document.activeElement)) composer.focus();
+        queueMicrotask(() => {
+          if (el.open && !el.contains(document.activeElement)) composer.focus();
+        });
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      if (composer.dismissLayer()) return;
+      const openLocate = el.querySelector('.zx-note-locate[open]');
+      if (openLocate) {
+        openLocate.open = false;
+        openLocate.querySelector('summary')?.focus({ preventScroll: true });
+        return;
+      }
+      close(() => el.close());
+    },
+    true
+  );
+  function fitNotebook() {
+    if (!el.open || el.matches(':modal') !== wideScreen.matches || resizing || closing || composer.isComposing())
+      return;
+    if (!wideScreen.matches && $('dialog:modal')) return;
+    resizing = true;
+    void settle('layout').then((ok) => {
+      resizing = false;
+      if (!ok || !el.open || !el.isConnected || closing || el.matches(':modal') !== wideScreen.matches) return;
+      if (!wideScreen.matches && $('dialog:modal')) return;
+      const focused = document.activeElement;
+      el.close();
+      showNotebook();
+      if (el.contains(focused)) focused.focus({ preventScroll: true });
+    });
+  }
+  wideScreen.addEventListener('change', fitNotebook, { signal });
+  document.addEventListener('close', fitNotebook, { signal, capture: true });
+  const viewport = window.visualViewport;
+  if (viewport) {
+    const fit = () => {
+      if (!el.open && viewport.height === innerHeight) return;
+      el.style.setProperty('--note-viewport', `${viewport.height}px`);
+      el.style.setProperty('--note-keyboard', `${Math.max(0, innerHeight - viewport.height - viewport.offsetTop)}px`);
+    };
+    viewport.addEventListener('resize', fit, { signal });
+    viewport.addEventListener('scroll', fit, { signal });
+  }
+  onClear(() => {
+    stop();
+    notebook = undefined;
+  });
+
+  // Direct switcher buttons (R-04)
+  function stepDirectAnnotation(delta) {
+    const rows = rowsForCurrentTarget();
+    if (rows.length < 2 || !targetAt) return;
+    const note = saves.get();
+    const cur = rows.findIndex((row) => row.id === note?.target.id);
+    const next = rows[(cur < 0 ? 0 : cur + delta + rows.length) % rows.length];
+    void switchView(() => showAnnotation(next, targetAt));
+  }
+  prevNote.addEventListener('click', () => stepDirectAnnotation(-1));
+  nextNote.addEventListener('click', () => stepDirectAnnotation(1));
+  addNoteBtn.addEventListener('click', () => {
+    if (!targetAt) return;
+    void switchView(() =>
+      showAnnotation({ id: annotationId(), file, anchor: targetAt.anchor, markdown: '', rev: null }, targetAt)
+    );
+  });
+  deleteDirectBtn.addEventListener('click', () => {
+    const note = saves.get();
+    if (changing || closing || !note?.base || !confirm('删除这条批注？')) return;
+    void switchView(async () => {
+      try {
+        if (note.base && !(await deleteAnnotation(note.target.id, note.base))) {
+          info('批注已在别处变动，请重新打开后再删除');
+          return;
+        }
+        dropNoteDraft(note.key);
+        await ctx.refresh();
+        if (!active || signal.aborted) return;
+        const remaining = rowsForCurrentTarget();
+        if (remaining.length) {
+          showAnnotation(remaining[0], targetAt);
+          info(
+            saves.get()?.blocked
+              ? '已删除批注；当前批注仍处于已暂停自动保存状态，请在 Markdown 源码中核对并确认后保存。'
+              : '已删除批注'
+          );
+        } else {
+          el.close();
+        }
+      } catch {
+        info('浏览器无法删除批注');
+      }
+    }, 'replace');
+  });
+
+  loadAuthorBtn.addEventListener('click', () => {
+    if (!targetAt || view !== 'revision' || changing || revisionApplying > 0 || saves.get()?.pending) return;
+    if (saves.dirty() && !confirm('用作者最新原文覆盖编辑器里的当前文字？')) return;
+    saves.confirm();
+    saves.edit(targetAt.source, false);
+    composer.start(targetAt.source, composer.mode(), true, false);
+    syncRevisionBanner();
+    info('已载入作者最新原文，修改后点击确认并应用');
+  });
+
+  adopt.addEventListener('click', async () => {
+    if (composer.isComposing() || changing || closing || revisionApplying > 0 || saves.get()?.pending) {
+      if (composer.isComposing()) info('请先完成当前输入');
+      return;
+    }
+    if (view === 'lecture') {
+      showLecture({ discard: true });
+      return;
+    }
+    const note = saves.get();
+    const initialMarkdown = note?.markdown;
+    if (view === 'revision') {
+      const match = targetAt;
+      const curId = revisionId;
+      await ctx.revisions.refresh();
+      if (
+        active &&
+        match === targetAt &&
+        view === 'revision' &&
+        saves.get() === note &&
+        note?.markdown === initialMarkdown &&
+        !composer.isComposing()
+      ) {
+        dropNoteDraft(note.key);
+        const row = curId ? ctx.revisions.at(match, curId) : null;
+        showRevision(match, false, row);
+      }
+      return;
+    }
+    try {
+      const row = await readAnnotation(note.target.id);
+      if (
+        !active ||
+        signal.aborted ||
+        saves.get() !== note ||
+        note.markdown !== initialMarkdown ||
+        composer.isComposing()
+      ) {
+        return;
+      }
+      dropNoteDraft(note.key);
+      if (row) showAnnotation(row, localTarget(row), { discard: true });
+      else browse();
+    } catch {
+      info('浏览器无法载入已保存的批注');
+    }
+  });
+  fork.addEventListener('click', () => {
+    const note = saves.get();
+    if (composer.isComposing() || changing || !note) return;
+    if (note.blocked) return info('请先在 Markdown 源码中核对并确认当前草稿');
+    const row = { ...note.target, id: annotationId(), markdown: '', rev: null };
+    showAnnotation(row, targetAt, { draft: note.markdown });
+    saves.remember();
+    dropNoteDraft(note.key);
+  });
+  confirmDraft.addEventListener('click', () => {
+    if (composer.isComposing() || changing || !saves.get()?.blocked) return;
+    if (composer.mode() !== 'source') {
+      composer.openSource();
+      info('请在 Markdown 源码中核对转义无误后，再次点击确认或按 Ctrl+S。');
+      return;
+    }
+    composer.clearMismatch();
+    saves.confirm();
+    if (view === 'revision') {
+      syncRevisionBanner();
+      info(saves.dirty() || revisionNeedsConfirm() ? '已确认现稿，可点击应用改写生效。' : '已确认，与已保存内容一致');
+    } else if (saves.dirty()) {
+      void saves.save();
+    } else {
+      info('已确认，与已保存内容一致');
+    }
+  });
+  discard.addEventListener('click', () => {
+    if (
+      composer.isComposing() ||
+      changing ||
+      closing ||
+      revisionApplying > 0 ||
+      saves.get()?.pending ||
+      !confirm('放弃这条未保存的草稿？')
+    ) {
+      return;
+    }
+    if (view === 'lecture') showLecture({ discard: true });
+    else if (view === 'revision') {
+      const curKey = saves.get()?.key;
+      const curRow = revisionId ? ctx.revisions.at(targetAt, revisionId) : null;
+      if (curKey) dropNoteDraft(curKey);
+      showRevision(targetAt, false, curRow);
+    } else {
+      dropNoteDraft(saves.get().key);
+      browse(targetAt);
+    }
+  });
+  lectureTab.addEventListener('click', () => {
+    if (view !== 'lecture') void switchView(() => showLecture({ fresh: true }));
+  });
+  nodesTab.addEventListener('click', () => {
+    if (view !== 'reader') void switchView(() => browse());
+  });
+  listShortcut.addEventListener('click', () => void switchView(() => browse(targetAt)));
+  applyRevision.addEventListener('click', async () => {
+    if (composer.isComposing()) return info('请先完成当前输入');
+    const match = targetAt;
+    const note = saves.get();
+    if (!note || !match || changing || closing || revisionApplying > 0 || note.pending) return;
+    if (note.blocked) {
+      if (composer.mode() !== 'source') composer.openSource();
+      return info('转义位置核对未通过，请先在 Markdown 源码中核对并确认现稿后再应用。');
+    }
+    const revState = ctx.revisions.stateAt(match, revisionId);
+    const replacing = revState === 'conflict';
+    const needsConfirm = replacing || revState === 'stale' || revState === 'unverified';
+    if (!needsConfirm && !saves.dirty()) return;
+    if (replacing) {
+      if (!confirm('此段已有另一条个人改写，应用本稿会替换它（建议先导出备份）。继续？')) return;
+      if (
+        !active ||
+        view !== 'revision' ||
+        targetAt !== match ||
+        changing ||
+        closing ||
+        revisionApplying > 0 ||
+        saves.get() !== note ||
+        note.pending ||
+        note.blocked
+      ) {
+        return;
+      }
+    }
+    revisionApplying += 1;
+    let applied = false;
+    applyRevision.disabled = true;
+    try {
+      const pending = saves.save(
+        replacing
+          ? {
+              force: true,
+              commit: (where, base, markdown) =>
+                ctx.revisions.commit(where, match, base, markdown, { replaceSameTarget: true })
+            }
+          : needsConfirm
+            ? { force: true }
+            : undefined
+      );
+      syncUnloadGuard();
+      applied = await pending;
+      if (applied) await ctx.revisions.refresh();
+    } finally {
+      revisionApplying -= 1;
+      if (active && view === 'revision' && targetAt === match) {
+        syncRevisionBanner();
+        if (applied && saves.get() === note) {
+          const doneLabel = replacing ? '已替换当前个人改写' : '已应用改写';
+          if (note.blocked) {
+            info(
+              `${doneLabel}；检测到特殊转义位置失配，已暂停自动保存以保护已存内容；可继续编辑，请在 Markdown 源码中核对并确认后保存。`
+            );
+          } else if (saves.dirty()) {
+            info(`${doneLabel}；后续编辑尚未应用`);
+          } else {
+            info(doneLabel);
+          }
+          if (
+            applyRevision.disabled &&
+            (!el.contains(document.activeElement) || document.activeElement === applyRevision)
+          ) {
+            readOriginal.focus({ preventScroll: true });
+          }
+        }
+      }
+      syncUnloadGuard();
+    }
+  });
+  readOriginal.addEventListener('click', () => {
+    ctx.revisions.toggleOriginal(targetAt);
+    syncRevisionBanner();
+  });
+  resetRevision.addEventListener('click', () => {
+    if (composer.isComposing() || changing || closing || revisionApplying > 0 || !confirm('撤销这段个人改写？')) return;
+    void switchView(async () => {
+      const note = saves.get();
+      try {
+        if (!(await ctx.revisions.reset(note.target, note.base))) return info('改写在别处变动，请重新打开后再撤销。');
+        dropNoteDraft(note.key);
+        await ctx.revisions.refresh();
+        if (!signal.aborted) showRevision(targetAt, false);
+      } catch {
+        info('浏览器无法撤销改写');
+      }
+    });
+  });
+
+  function jump(target) {
+    if (!target) return;
+    if (wideScreen.matches) revealAnnotationTarget(target);
+    else
+      close(() => {
+        if (direct) direct.scrolled = false;
+        el.close();
+        revealAnnotationTarget(target);
+      });
+  }
+
+  onRemoteChange(() => {
+    const next = record().notes[file] ?? '';
+    const note = saves.get();
+    if (el.open && view === 'lecture' && note && !composer.isComposing() && !saves.dirty() && note.baseline !== next) {
+      showLecture({ focus: false });
+    }
+  }, signal);
+
+  function withMarkdown(action) {
+    if (composer.isComposing()) {
+      status.textContent = '请先完成当前输入';
+      return;
+    }
+    action(saves.get()?.markdown ?? '');
+  }
+
+  copy.addEventListener('click', () =>
+    withMarkdown(async (markdown) => {
+      try {
+        await navigator.clipboard.writeText(markdown);
+        status.textContent = '已复制 Markdown';
+      } catch {
+        status.textContent = '浏览器无法复制。可导出本条 Markdown。';
+      }
+    })
+  );
+  currentExport.addEventListener('click', () =>
+    withMarkdown((markdown) => {
+      const note = saves.get();
+      download(singleExportSlug(note, view), markdown, 'text/markdown');
+    })
+  );
+  function exportCollection(scope) {
+    withMarkdown(() => {
+      saves.remember();
+      void exportNoteCollection(scope, ctx, info);
+    });
+  }
+  lessonExport.addEventListener('click', () => exportCollection(file));
+  allExport.addEventListener('click', () => exportCollection());
+
+  return {
+    toggle,
+    settle,
+    remember,
+    editing: () => el.open && composer.editing(),
+    open: () => el.open,
+    openDirect(target, mode, opener) {
+      if (changing || closing) return;
+      const request = ++directRequest;
+      const select = async () => {
+        if (mode === 'revision') await ctx.revisions.refresh();
+        else await ctx.refresh();
+        if (!active || signal.aborted || !el.open || request !== directRequest) return;
+        if (mode === 'revision') {
+          showRevision(target);
+          return;
+        }
+        const rows = ctx.entries().filter((entry) => entry.target === target);
+        const held = recoveredNotes().find(
+          ({ target: draft }) => draft.type === 'annotation' && sameNoteTarget(draft, { file, anchor: target.anchor })
+        );
+        const row = rows.find((entry) => entry.row.id === held?.target.id)?.row ?? rows[0]?.row;
+        showAnnotation(
+          row ?? { id: held?.target.id ?? annotationId(), file, anchor: target.anchor, markdown: '', rev: null },
+          target
+        );
+      };
+      if (el.open) {
+        void switchView(() => {
+          compact(target, opener);
+          return select();
+        });
+      } else {
+        compact(target, opener);
+        direct.scrolled = scrollY !== direct.previousScroll;
+        showNotebook();
+        if (!el.open) return;
+        active = true;
+        void select();
+      }
+    }
+  };
+}
+
 // —— find.js ——
 /* 落到命中处：搜索结果和术语表把要找的词带到目标页，目标页把它们标出来、滚到第一处。
  * 词记在 sessionStorage 里，同一个标签页里从这一页带到下一页；标记用 CSS 自定义高亮，不改动页面结构。 */
 
 
 const FIND_KEY = 'zhixu:find';
-/* 这些地方的文字不在搜索索引里：答案、排好版的公式，以及引擎自己加的按钮和标签 */
+/* 这些地方的文字不在作者搜索索引里：答案、排好版的公式、隐藏原文及个人改写副本，以及引擎自己加的按钮和标签 */
 const UNSEARCHED =
-  '.katex, svg, .hint, .explain, details.answer, .zx-answers, .zx-ref, .zx-quiz-bar, .zx-stepper-bar, .zx-tablist, .zx-code-bar, button';
+  '.katex, svg, .hint, .explain, details.answer, .zx-answers, .zx-ref, .zx-quiz-bar, .zx-stepper-bar, .zx-tablist, .zx-code-bar, .zx-revision-original[hidden], .zx-revision-content, button';
+const HIDDEN_ORIGINAL_SKIP = '.katex, svg, .zx-ref, button';
 
 /** 记下要找的词（小写），等 file 这一页来取；id 是命中的那一小节，空串表示整讲。 */
 function carryFind(words, file, id) {
@@ -650,32 +5336,102 @@ function arrive() {
   const carried = ZHIXU.read(FIND_KEY, 'sessionStorage');
   // 搜索词只跟着这次跳转。中途后退时也要取走，避免下次正常进讲时意外跳到旧结果。
   if (carried) ZHIXU.write(FIND_KEY, null, 'sessionStorage');
-  if (top === undefined && carried?.file === page.file && (carried.id || '') === anchor && landOnFind(carried)) return;
+  if (top === undefined && carried?.file === page.file && (carried.id || '') === anchor) {
+    const signal = pageSignal();
+    const landedNow = landOnFind(carried);
+    void waitRevisionsSettled().then(() => {
+      if (signal.aborted) return;
+      if (landOnFind(carried)) return;
+      if (!landedNow) {
+        const target = document.getElementById(anchor);
+        if (target) {
+          reveal(target);
+          target.scrollIntoView();
+        }
+      }
+    });
+    if (landedNow) return;
+    const fallbackTarget = document.getElementById(anchor);
+    if (fallbackTarget) {
+      reveal(fallbackTarget);
+      fallbackTarget.scrollIntoView();
+    }
+    return;
+  }
   const target = document.getElementById(anchor);
   if (target) reveal(target);
   if (top !== undefined) scrollTo(0, top);
   else target?.scrollIntoView();
 }
 
-/** 如果有带给这一页的词：标出每一处，滚到第一处，返回 true。藏在折叠块、选项卡、演示里的会先亮出来。 */
-function landOnFind({ id, words }) {
-  const ranges = rangesOf((id && document.getElementById(id)) || $('main'), words);
-  if (!ranges.length) return false;
-
-  const first = ranges[0].startContainer.parentElement;
+function paintHighlights(ranges) {
   CSS.highlights.set('zx-find', new Highlight(...ranges));
   const unmark = () => CSS.highlights.delete('zx-find');
-  addEventListener('pointerdown', unmark, { once: true, signal: pageSignal() }); // 点一下页面，标记就撤掉
-  onClear(unmark); // 单文件里换页也撤掉：标的是这一页的字
-  reveal(first);
-  first.scrollIntoView({ block: 'center' });
-  return true;
+  addEventListener('pointerdown', unmark, { once: true, signal: pageSignal() });
+  onClear(unmark);
+}
+
+function showHiddenHitBanner(paragraph, words) {
+  document.querySelector('.zx-find-banner')?.remove();
+  const viewBtn = h('button.zx-btn', { type: 'button' }, '查看原文');
+  const closeBtn = h('button.zx-btn', { type: 'button', 'aria-label': '关闭提示' }, '知道了');
+  const banner = h(
+    'p.zx-find-banner',
+    { role: 'status' },
+    h('span', null, '搜索命中了此段的作者原文（当前显示个人改写）。'),
+    viewBtn,
+    closeBtn
+  );
+  viewBtn.addEventListener('click', () => {
+    revealRevisionOriginal(paragraph);
+    banner.remove();
+    const ranges = rangesOf(paragraph, words, UNSEARCHED);
+    if (ranges.length) paintHighlights(ranges);
+  });
+  closeBtn.addEventListener('click', () => banner.remove());
+  if (paragraph.localName === 'li') {
+    paragraph.append(banner);
+  } else if (
+    paragraph.hasAttribute('data-zx-revised-blocks') &&
+    paragraph.nextElementSibling?.classList.contains('zx-revision-blocks')
+  ) {
+    paragraph.nextElementSibling.after(banner);
+  } else {
+    paragraph.after(banner);
+  }
+  onClear(() => banner.remove());
+}
+
+/** 如果有带给这一页的词：标出每一处，滚到第一处，返回 true。若仅命中被个人改写隐藏的原文，定位并提示“查看原文”。 */
+function landOnFind({ id, words }) {
+  const scope = (id && document.getElementById(id)) || $('main');
+  if (!scope) return false;
+  const ranges = rangesOf(scope, words, UNSEARCHED);
+  if (ranges.length) {
+    document.querySelector('.zx-find-banner')?.remove();
+    const first = ranges[0].startContainer.parentElement;
+    paintHighlights(ranges);
+    reveal(first);
+    first.scrollIntoView({ block: 'center' });
+    return true;
+  }
+  for (const hidden of scope.querySelectorAll('.zx-revision-original[hidden]')) {
+    if (!rangesOf(hidden, words, HIDDEN_ORIGINAL_SKIP).length) continue;
+    CSS.highlights.delete('zx-find');
+    const paragraph = hidden.closest('[data-zx-revised]') ?? hidden.parentElement;
+    reveal(paragraph);
+    paragraph.scrollIntoView({ block: 'center' });
+    showHiddenHitBanner(paragraph, words);
+    return true;
+  }
+  return false;
 }
 
 /** scope 里每个词每一处出现的位置，按先后排列。一个词可以跨好几个文字节点（比如一半在加粗里）。 */
-function rangesOf(scope, words) {
+function rangesOf(scope, words, skipSelector) {
   const walker = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT, {
-    acceptNode: (node) => (node.parentElement.closest(UNSEARCHED) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT)
+    acceptNode: (node) =>
+      node.parentElement?.closest(skipSelector) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT
   });
   const pieces = [];
   let text = '';
@@ -683,6 +5439,7 @@ function rangesOf(scope, words) {
     pieces.push({ node, start: text.length });
     text += node.data.toLowerCase();
   }
+  if (!pieces.length) return [];
   /* 第 index 个字符在哪个文字节点的第几位 */
   const locate = (index) => {
     const piece = pieces.findLast((item) => item.start <= index);
@@ -691,6 +5448,7 @@ function rangesOf(scope, words) {
 
   const ranges = [];
   for (const word of words) {
+    if (!word) continue;
     for (let at = text.indexOf(word); at >= 0; at = text.indexOf(word, at + word.length)) {
       const [endNode, endOffset] = locate(at + word.length - 1);
       const range = new Range();
@@ -1274,140 +6032,6 @@ function letFormulaBreak(formula) {
   tail.append(pieces.at(-1));
 }
 
-// —— margin.js ——
-/* 旁注与术语。
- * 旁注：正文里的 <span class="note"> 变成“序号 + 注文”。注文是一个浮层，点序号弹出来；
- * 宽屏上，小节里普通段落的旁注不用弹，它一直排在右侧的页边里（样式在 layout.css）。
- * 术语：<dfn> 可以点开看定义；定义来自本页的 data-def，或全课术语表。
- * 两种浮层都是原生的 popover（点外面、按 Esc 会关上），开关和定位是同一套。 */
-
-
-/* 旁注进不进页边，看它写在哪：小节里的普通段落，或者普通列表（没有类名的 ul、ol，可以嵌套）。
- * 别的地方（提示卡、表格、小测、卡片、折叠块……）会裁剪或限宽，里面的旁注只用浮层。 */
-const PLAIN = 'p, li, ul:not([class]), ol:not([class])';
-
-function inPlainText(note) {
-  let el = note.closest('p, li');
-  while (el?.matches(PLAIN)) el = el.parentElement;
-  return Boolean(el?.matches('main > section:not(.recap)'));
-}
-
-function enhanceNotes(main) {
-  $$('span.note', main).forEach((note, index) => {
-    const number = index + 1;
-    note.id ||= `zx-note-${number}`; // 作者写了 id 就用作者的
-    const button = h(
-      'button',
-      { type: 'button', 'aria-label': `旁注 ${number}`, 'aria-controls': note.id, 'aria-expanded': 'false' },
-      String(number)
-    );
-    note.className = inPlainText(note) ? 'zx-note zx-note--margin' : 'zx-note';
-    note.dataset.n = number;
-    note.popover = 'auto';
-    note.setAttribute('role', 'note');
-    note.before(h('sup.zx-ref', null, button));
-
-    note.addEventListener('beforetoggle', (event) => {
-      button.setAttribute('aria-expanded', String(event.newState === 'open'));
-    });
-    button.addEventListener('click', (event) => {
-      // 注文已经排在页边里的时候，它一直看得见，点序号不用再弹
-      const inMargin = !note.matches(':popover-open') && note.checkVisibility();
-      if (!inMargin) togglePop(button, note, event);
-    });
-    revealable(note, () => {
-      if (!note.checkVisibility()) showPop(button, note);
-    });
-    // 注文可能写在选项、任务或者折叠块的标题里：在浮层里点一下（点链接除外），不算点了它们
-    note.addEventListener('click', (event) => {
-      if (!event.target.closest('a')) event.preventDefault();
-    });
-  });
-}
-
-function enhanceTerms(main) {
-  const glossary = new Map(terms.map((entry) => [entry.term, entry]));
-  const pop = h('div.zx-pop', { popover: 'auto' });
-  document.body.append(pop);
-  // 术语的浮层挂在正文栏外面，单文件里换页时自己收；记着的“最近打开的浮层”也是这一页的
-  onClear(() => {
-    pop.remove();
-    shown = null;
-  });
-
-  for (const dfn of $$('dfn', main)) {
-    const term = dfn.textContent.trim();
-    const entry = dfn.dataset.def ? { def: dfn.dataset.def, file: page.file } : glossary.get(term);
-    if (!entry) continue;
-
-    const toggle = (event) => {
-      const origin = entry.file === page.file ? null : lessonByFile(entry.file);
-      const source =
-        origin && h('a', { href: ZHIXU.url(origin.file, entry.id) }, `出自${lessonName(origin)}《${origin.title}》`);
-      source?.addEventListener('click', () => carryFind([term.toLowerCase()], origin.file, entry.id));
-      pop.replaceChildren(...[h('b', null, term), entry.def, source].filter(Boolean));
-      togglePop(dfn, pop, event);
-    };
-    dfn.tabIndex = 0;
-    dfn.setAttribute('role', 'button');
-    dfn.addEventListener('click', toggle);
-    dfn.addEventListener('keydown', (event) => {
-      if (event.key !== 'Enter' && event.key !== ' ') return;
-      event.preventDefault();
-      toggle(event);
-    });
-  }
-}
-
-/* —— 浮层的开关 ——
- * 浮层开着的时候在它外面点一下，浏览器会在手指松开的那一刻把它关上。点的要是它自己的锚点，
- * 紧跟着的 click 又会把它打开，怎么点都关不掉。所以按下的那一刻先记下：按的是不是正开着的那个浮层的锚点。 */
-let shown = null; // 最近打开的浮层：{ anchor, pop, width }，width 是打开时窗口的宽度
-let pressed = null; // 最近一次按下时，正开着浮层、又正好被按到的那个锚点
-
-addEventListener(
-  'pointerdown',
-  (event) => {
-    pressed = shown?.pop.matches(':popover-open') && shown.anchor.contains(event.target) ? shown.anchor : null;
-  },
-  true
-);
-
-// 窗口变宽变窄，文字重新折行，锚点不在原处了。只变高矮不算：手机上滚动时地址栏收起来，窗口也会变高
-addEventListener('resize', () => {
-  if (shown && innerWidth !== shown.width) shown.pop.togglePopover(false);
-});
-
-/** 点了锚点（event 是那一下 click 或按键）：浮层没开就打开，开着就关上。 */
-function togglePop(anchor, pop, event) {
-  // 鼠标和手指的点击，要看按下那一刻它是不是开着；键盘按出来的（detail 是 0），看现在
-  const wasOpen = event.detail ? pressed === anchor : shown?.anchor === anchor && pop.matches(':popover-open');
-  pop.togglePopover(false);
-  if (!wasOpen) showPop(anchor, pop);
-}
-
-function showPop(anchor, pop) {
-  // 先量锚点和它所在的正文栏：锚点要是在另一个浮层里，下一步那个浮层就关了
-  const at = anchor.getBoundingClientRect();
-  const column = anchor.closest('main > *').getBoundingClientRect();
-  pop.togglePopover(true);
-  place(pop, at, column);
-  shown = { anchor, pop, width: innerWidth };
-}
-
-/** 把浮层放在锚点下方，左边对齐；下方放不下、上方放得下，就放到上方。
- * 左右不伸出正文栏（锚点自己在页边里的话，右边以锚点为界）。
- * at、column 是锚点和正文栏在窗口里的位置；浮层的位置按整个页面来算，它跟着页面一起滚动。 */
-function place(pop, at, column) {
-  const gap = 8;
-  const size = pop.getBoundingClientRect();
-  const above = at.bottom + gap + size.height > innerHeight && at.top - gap - size.height >= 0;
-  const right = Math.max(column.right, at.right);
-  const left = Math.max(column.left, Math.min(at.left, right - size.width));
-  pop.style.top = `${scrollY + (above ? at.top - gap - size.height : at.bottom + gap)}px`;
-  pop.style.left = `${scrollX + left}px`;
-}
-
 // —— grading.js ——
 /* 小测的判分：纯函数，不碰页面，可以直接在 Node 里测试。
  * 题目有四种：choice 单选、multi 多选、fill 填空、self 自评。 */
@@ -1787,6 +6411,7 @@ function enhanceFigures(main) {
   });
 
   for (const figure of $$('figure', main)) {
+    if (figure.hasAttribute('data-zx-visual')) continue;
     const media = $(':scope > svg, :scope > img', figure);
     if (!media) continue;
     // 内联 SVG 默认会撑满栏宽；按 viewBox 的宽度显示，图里的字号才和正文协调
@@ -1820,6 +6445,7 @@ function fitWide() {
 
 /** 这一块在正文栏里放不下：图的原始宽度比栏宽，或者表格、代码要横向滚动才看得全。 */
 function isCramped(block) {
+  if (block.hasAttribute('data-zx-visual')) return false;
   const media = $(':scope > svg, :scope > img', block);
   if (media) return naturalWidth(media) > block.clientWidth;
   const scroller = $(':scope > pre', block) ?? block;
@@ -1841,6 +6467,523 @@ function refitOnResize(column) {
   onClear(() => observer.disconnect());
 }
 
+// —— visual-artifacts.js ——
+const VISUAL_MAX_BYTES = 2 * 1024 * 1024;
+const VISUAL_ALLOWED_LIBS = new Set(['d3', 'dagre', 'katex', 'ui']);
+const VISUAL_RUNTIME_CSP =
+  "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'";
+const visualLibCache = new Map();
+
+async function visualGunzipBase64(b64) {
+  const bytes = Uint8Array.from(atob(b64.replace(/\s+/g, '')), (character) => character.charCodeAt(0));
+  const reader = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip')).getReader();
+  const chunks = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > VISUAL_MAX_BYTES) {
+      await reader.cancel();
+      throw new Error('图件超过 2 MiB 上限');
+    }
+    chunks.push(value);
+  }
+  return new TextDecoder().decode(await new Blob(chunks).arrayBuffer());
+}
+
+async function visualLoadLib(id) {
+  if (!VISUAL_ALLOWED_LIBS.has(id)) throw new Error(`未知共享图件库：${id}`);
+  if (visualLibCache.has(id)) return visualLibCache.get(id);
+  const promise = (async () => {
+    if (id === 'katex' && ZHIXU.packed && ZHIXU.readFile) {
+      const css = ZHIXU.readFile('vendor/katex/katex.min.css');
+      const js = ZHIXU.readFile('vendor/katex/katex.min.js');
+      if (css && js) return { css, js };
+    }
+    await ZHIXU.load(`vendor/visual/${id}.js`);
+    const entry = ZHIXU.visualLibs?.[id];
+    if (!entry) throw new Error(`共享图件库未就绪：${id}`);
+    if (id === 'katex') {
+      const [css, js] = await Promise.all([visualGunzipBase64(entry.css), visualGunzipBase64(entry.js)]);
+      return { css, js };
+    }
+    const text = await visualGunzipBase64(entry);
+    return id === 'ui' ? { css: text } : { js: text };
+  })().catch((error) => {
+    visualLibCache.delete(id);
+    throw error;
+  });
+  visualLibCache.set(id, promise);
+  return promise;
+}
+
+function visualSafeScript(text) {
+  return text.replace(/<\/script/gi, '<\\/script');
+}
+
+function visualSafeStyle(text) {
+  return text.replace(/<\/style/gi, '<\\/style');
+}
+
+const XHTML_NS = 'http://www.w3.org/1999/xhtml';
+const RUNTIME_SHARED_LIBS = new Set(['d3', 'dagre', 'katex', 'ui']);
+const RUNTIME_FORBIDDEN_ATTRS = new Set(['srcset', 'imagesrcset', 'imagesizes', 'ping', 'formaction', 'background']);
+const RUNTIME_RESOURCE_ATTRS = new Set(['action', 'poster', 'data']);
+const SAFE_RUNTIME_CSS_URL =
+  /^data:(?:image\/(?:png|jpeg|jpg|webp|gif|svg\+xml|avif)|font\/(?:woff2?|ttf|otf)|application\/font-woff2?);/i;
+const SAFE_RUNTIME_IMAGE = /^data:image\/(?:png|jpeg|jpg|webp|gif|svg\+xml|avif);/i;
+const RUNTIME_FORBIDDEN_TAGS = new Set([
+  'base',
+  'template',
+  'noscript',
+  'noframes',
+  'noembed',
+  'xmp',
+  'plaintext',
+  'listing',
+  'form',
+  'iframe',
+  'frame',
+  'frameset',
+  'object',
+  'embed',
+  'applet',
+  'audio',
+  'video',
+  'source',
+  'track',
+  'portal'
+]);
+const RUNTIME_HEAD_ALLOWED = new Set(['meta', 'title', 'style', 'script']);
+
+function decodeRuntimeCssEscapes(text, allowCont) {
+  return text.replace(/\\(?:([0-9a-fA-F]{1,6})[ \t\n]?|(\n)|(.))/g, (_, hex, nl, ch) => {
+    if (nl !== undefined) return allowCont ? '' : '\n';
+    if (ch !== undefined) return ch;
+    const code = parseInt(hex, 16);
+    if (!code || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) return '\uFFFD';
+    return String.fromCodePoint(code);
+  });
+}
+
+function readRuntimeCssQuoted(text, start) {
+  const quote = text[start];
+  let raw = '';
+  let i = start + 1;
+  while (i < text.length) {
+    const ch = text[i];
+    if (ch === '\n') return null;
+    if (ch === '\\') {
+      if (i + 1 >= text.length) return null;
+      const esc = text.slice(i).match(/^\\(?:[0-9a-fA-F]{1,6}[ \t\n]?|[\s\S])/);
+      raw += esc[0];
+      i += esc[0].length;
+      continue;
+    }
+    if (ch === quote) return { value: decodeRuntimeCssEscapes(raw, true), end: i + 1 };
+    raw += ch;
+    i += 1;
+  }
+  return null;
+}
+
+function skipRuntimeCssBadString(text, start) {
+  let i = start + 1;
+  while (i < text.length) {
+    if (text[i] === '\n') return i;
+    if (text[i] === '\\' && i + 1 < text.length) {
+      const esc = text.slice(i).match(/^\\(?:[0-9a-fA-F]{1,6}[ \t\n]?|[\s\S])/);
+      i += esc[0].length;
+      continue;
+    }
+    i += 1;
+  }
+  return text.length;
+}
+
+function readRuntimeBalancedParen(text, open) {
+  let depth = 1;
+  let i = open + 1;
+  while (i < text.length) {
+    if (text[i] === "'" || text[i] === '"') {
+      const q = readRuntimeCssQuoted(text, i);
+      if (!q) return -1;
+      i = q.end;
+      continue;
+    }
+    if (text[i] === '(') depth += 1;
+    else if (text[i] === ')' && --depth === 0) return i;
+    i += 1;
+  }
+  return -1;
+}
+
+function validateRuntimeCss(css) {
+  if (/<\/style/i.test(css)) throw new Error('图件样式含结束标记 </style');
+  const pre = String(css ?? '')
+    .replace(/\r\n?/g, '\n')
+    .replace(/\f/g, '\n')
+    .replace(/\0/g, '\uFFFD');
+  let stripped = '';
+  for (let i = 0; i < pre.length;) {
+    const ch = pre[i];
+    if (ch === "'" || ch === '"') {
+      const q = readRuntimeCssQuoted(pre, i);
+      if (q) {
+        stripped += pre.slice(i, q.end);
+        i = q.end;
+      } else {
+        stripped += ' ';
+        i = skipRuntimeCssBadString(pre, i);
+      }
+      continue;
+    }
+    if (ch === '/' && pre[i + 1] === '*') {
+      const end = pre.indexOf('*/', i + 2);
+      stripped += ' ';
+      i = end === -1 ? pre.length : end + 2;
+      continue;
+    }
+    if (ch === '\\' && i + 1 < pre.length && pre[i + 1] !== '\n') {
+      const esc = pre.slice(i).match(/^\\(?:[0-9a-fA-F]{1,6}[ \t\n]?|.)/);
+      if (esc) {
+        const decoded = decodeRuntimeCssEscapes(esc[0], false);
+        stripped += /['"\\()/*#]/.test(decoded) ? '\uFFFD' : decoded;
+        i += esc[0].length;
+        continue;
+      }
+    }
+    stripped += ch;
+    i += 1;
+  }
+  if (/<\/style/i.test(stripped)) throw new Error('图件样式含结束标记 </style');
+  let unquoted = '';
+  for (let i = 0; i < stripped.length;) {
+    if (stripped[i] === "'" || stripped[i] === '"') {
+      const q = readRuntimeCssQuoted(stripped, i);
+      if (q) {
+        unquoted += ' '.repeat(q.end - i);
+        i = q.end;
+        continue;
+      }
+    }
+    unquoted += stripped[i];
+    i += 1;
+  }
+  if (/@import(?![a-z0-9_-])/i.test(unquoted)) throw new Error('图件样式不支持 @import');
+  for (const match of unquoted.matchAll(/(?<![a-z0-9_-])(?:url|src)\s*\(/gi)) {
+    let i = match.index + match[0].length;
+    while (i < stripped.length && /\s/.test(stripped[i])) i += 1;
+    let target;
+    if (stripped[i] === "'" || stripped[i] === '"') {
+      const q = readRuntimeCssQuoted(stripped, i);
+      if (!q) throw new Error('图件样式含未闭合的 url() 引号');
+      target = q.value.trim();
+      let rest = q.end;
+      while (rest < stripped.length && /\s/.test(stripped[rest])) rest += 1;
+      if (stripped[rest] !== ')') throw new Error('图件样式 url() 不允许修饰符或缺少右括号');
+    } else {
+      const close = stripped.indexOf(')', i);
+      if (close === -1) throw new Error('图件样式含未闭合的 url()');
+      target = stripped.slice(i, close).trim();
+      if (/['"(\s]/.test(target)) throw new Error('图件样式 url() 语法非法');
+    }
+    if (!target || target.startsWith('#') || SAFE_RUNTIME_CSS_URL.test(target)) continue;
+    throw new Error('图件样式不允许外部地址');
+  }
+  for (const match of unquoted.matchAll(/(?<![a-z0-9_-])(?:-webkit-)?image-set\s*\(/gi)) {
+    const open = match.index + match[0].length - 1;
+    const close = readRuntimeBalancedParen(stripped, open);
+    if (close === -1) throw new Error('图件样式含未闭合的 image-set()');
+    const body = stripped.slice(open + 1, close);
+    for (let i = 0; i < body.length;) {
+      if (/^type\s*\(/i.test(body.slice(i)) && (i === 0 || !/[a-z0-9_-]/i.test(body[i - 1]))) {
+        const tOpen = body.indexOf('(', i);
+        const tClose = readRuntimeBalancedParen(body, tOpen);
+        if (tClose === -1) throw new Error('图件样式 image-set() 含未闭合 type()');
+        i = tClose + 1;
+        continue;
+      }
+      if (body[i] === "'" || body[i] === '"') {
+        const q = readRuntimeCssQuoted(body, i);
+        if (!q || !SAFE_RUNTIME_IMAGE.test(q.value.trim())) {
+          throw new Error('图件样式 image-set() 只允许 data:image/ 地址');
+        }
+        i = q.end;
+        continue;
+      }
+      i += 1;
+    }
+  }
+}
+
+function inspectVisualDoc(doc, stripComments, declaredLibs) {
+  const htmlEl = doc.documentElement;
+  const head = doc.head;
+  const body = doc.body;
+  if (!htmlEl || !head || !body || head.parentElement !== htmlEl || body.parentElement !== htmlEl) {
+    throw new Error('图件缺少完整的 html > head 或 html > body');
+  }
+  if (stripComments) {
+    const comments = [];
+    const walker = doc.createTreeWalker(doc, NodeFilter.SHOW_COMMENT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) comments.push(node);
+    for (const node of comments) node.remove();
+  }
+  for (const el of doc.querySelectorAll('*')) {
+    const tag = el.localName.toLowerCase();
+    const isHtml = el.namespaceURI === XHTML_NS;
+    if (RUNTIME_FORBIDDEN_TAGS.has(tag)) throw new Error(`图件不允许包含 <${tag}>`);
+    if (!isHtml && tag === 'textarea') throw new Error('图件不允许在 SVG/MathML 中使用 <textarea>');
+    if (!isHtml && (tag === 'title' || tag === 'style') && el.children.length > 0) {
+      throw new Error(`图件不允许在外来命名空间 <${tag}> 中嵌套标签`);
+    }
+    if (tag === 'head' && el !== head) throw new Error('图件不允许重复 <head>');
+    if (tag === 'body' && el !== body) throw new Error('图件不允许重复 <body>');
+    if (el.parentElement === head && (!isHtml || !RUNTIME_HEAD_ALLOWED.has(tag))) {
+      throw new Error(`图件 <head> 不允许包含 <${tag}>`);
+    }
+    if (tag === 'style') {
+      const lib = el.getAttribute('data-zx-lib');
+      if (lib) {
+        const base = lib === 'katex-css' ? 'katex' : lib;
+        if (!RUNTIME_SHARED_LIBS.has(base) || (declaredLibs && !declaredLibs.has(base))) {
+          throw new Error(`图件含未声明的共享样式库 ${lib}`);
+        }
+      }
+      validateRuntimeCss(el.textContent || '');
+    }
+    if (tag === 'script') {
+      if (!isHtml) throw new Error('图件不允许在 SVG/MathML 中使用 <script>');
+      const lib = el.getAttribute('data-zx-lib');
+      if (lib && (!RUNTIME_SHARED_LIBS.has(lib) || (declaredLibs && !declaredLibs.has(lib)))) {
+        throw new Error(`图件含未声明的共享脚本库 ${lib}`);
+      }
+      if (/<!--[\s\S]*?<\s*script\b/i.test(el.textContent || '')) {
+        throw new Error('图件脚本含不安全的注释与 <script 嵌套序列');
+      }
+    }
+    for (const item of el.attributes) {
+      const key = item.name.toLowerCase();
+      const local = (item.localName || key).toLowerCase();
+      const val = item.value.trim();
+      if (RUNTIME_FORBIDDEN_ATTRS.has(key)) throw new Error(`图件不允许属性 ${item.name}`);
+      if (key === 'style') validateRuntimeCss(item.value);
+      if (key === 'http-equiv') {
+        if (!isHtml || tag !== 'meta' || el.parentElement !== head || val.toLowerCase() !== 'content-security-policy') {
+          throw new Error('图件不允许非 CSP 或位置非法的 http-equiv');
+        }
+      }
+      if (tag === 'script') {
+        if (
+          (key === 'type' && val.toLowerCase() === 'module') ||
+          key === 'async' ||
+          key === 'defer' ||
+          key === 'nomodule' ||
+          key === 'src' ||
+          local === 'href' ||
+          key.endsWith(':href')
+        ) {
+          throw new Error(`图件脚本不允许属性 ${item.name}`);
+        }
+        continue;
+      }
+      if (key === 'src') {
+        if (tag === 'img') {
+          if (!SAFE_RUNTIME_IMAGE.test(val)) throw new Error('图件 <img> 必须使用 data:image/ 地址');
+        } else {
+          throw new Error(`图件 <${tag}> 不允许带外部 src`);
+        }
+      } else if (local === 'href' || key.endsWith(':href') || RUNTIME_RESOURCE_ATTRS.has(key)) {
+        if (val && !val.startsWith('#')) throw new Error(`图件不允许外部资源属性 ${item.name}`);
+      }
+    }
+  }
+  return { htmlEl, head };
+}
+
+/** 运行时纵深防御：与静态 validateVisualHtml 对齐全部资源/CSS 校验，经 DOMParser 双次解析不动点校验并在 html > head 首位注入严格离线 CSP。 */
+function visualEnforcePolicy(html, rawLibs) {
+  if (typeof html !== 'string' || !/<head[\s>]/i.test(html) || !/<body[\s>]/i.test(html)) {
+    throw new Error('图件缺少完整的 head 或 body');
+  }
+  if (/<!-->|<!--->|--!>/.test(html)) {
+    throw new Error('图件含有不规范的 HTML 注释结束符');
+  }
+  const declaredLibs = new Set(
+    (rawLibs || '')
+      .split(',')
+      .map((item) => item.trim())
+      .filter(Boolean)
+  );
+  for (const name of declaredLibs) {
+    if (!RUNTIME_SHARED_LIBS.has(name)) throw new Error(`未知共享库：${name}`);
+  }
+  const parser = new DOMParser();
+  const doc1 = parser.parseFromString(html, 'text/html');
+  const { htmlEl, head } = inspectVisualDoc(doc1, true, declaredLibs);
+  const meta = doc1.createElement('meta');
+  meta.setAttribute('http-equiv', 'Content-Security-Policy');
+  meta.setAttribute('content', VISUAL_RUNTIME_CSP);
+  head.prepend(meta);
+  const serialized = htmlEl.outerHTML;
+  const out = `<!doctype html>\n${serialized}`;
+
+  // Second-pass fixed-point verification: reject any document whose DOM mutates upon HTML5 re-parsing (mXSS).
+  const doc2 = parser.parseFromString(out, 'text/html');
+  const second = inspectVisualDoc(doc2, false, declaredLibs);
+  const firstMeta = second.head.firstElementChild;
+  if (
+    !firstMeta ||
+    firstMeta.localName.toLowerCase() !== 'meta' ||
+    firstMeta.getAttribute('http-equiv') !== 'Content-Security-Policy' ||
+    firstMeta.getAttribute('content') !== VISUAL_RUNTIME_CSP ||
+    second.htmlEl.outerHTML !== serialized
+  ) {
+    throw new Error('图件 HTML 重解析不稳定，已拒绝加载');
+  }
+  return out;
+}
+
+async function visualHydrateLibs(html, rawLibs) {
+  const names = (rawLibs || '')
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean);
+  if (!names.length) return html;
+  const loaded = new Map();
+  await Promise.all(
+    names.map(async (name) => {
+      loaded.set(name, await visualLoadLib(name));
+    })
+  );
+  let out = html;
+  out = out.replace(/<style\b([^>]*?)\sdata-zx-lib="([a-z0-9-]+)"([^>]*)><\/style>/gi, (match, pre, id, rest) => {
+    const key = id === 'katex-css' ? 'katex' : id;
+    const lib = loaded.get(key);
+    return lib?.css ? `<style${pre}${rest}>${visualSafeStyle(lib.css)}</style>` : match;
+  });
+  out = out.replace(/<script\b([^>]*?)\sdata-zx-lib="([a-z0-9-]+)"([^>]*)><\/script>/gi, (match, pre, id, rest) => {
+    const lib = loaded.get(id);
+    return lib?.js ? `<script${pre}${rest}>${visualSafeScript(lib.js)}</script>` : match;
+  });
+  return out;
+}
+
+function enhanceVisualArtifacts(main) {
+  const items = $$('figure[data-zx-visual]', main);
+  if (!items.length) return;
+  const signal = pageSignal();
+  const frames = new Map();
+  const sendTone = (frame) => {
+    const raw = root.dataset.theme;
+    const tone = raw === 'dark' || raw === 'sepia' ? raw : 'light';
+    frame.contentWindow?.postMessage({ kind: 'zx-visual-tone', tone }, '*');
+  };
+  const allThemes = new MutationObserver(() => frames.forEach(sendTone));
+  allThemes.observe(root, { attributeFilter: ['data-theme'] });
+
+  function clearNotice(figure) {
+    figure.querySelector(':scope > .zx-visual-notice')?.remove();
+  }
+
+  function showRuntimeNotice(figure) {
+    if (figure.querySelector(':scope > .zx-visual-notice')) return;
+    const reload = h('button.zx-visual-reload', { type: 'button' }, '重新加载图件');
+    reload.addEventListener('click', () => {
+      const current = frames.get(figure);
+      if (current) {
+        frames.delete(figure);
+        current.remove();
+      }
+      figure.classList.remove('zx-visual-ready');
+      clearNotice(figure);
+      void display(figure);
+    });
+    const bar = h(
+      'p.zx-visual-notice',
+      { role: 'status' },
+      h('span', null, '交互图运行出现异常，可继续查看或刷新。'),
+      reload
+    );
+    const frame = frames.get(figure);
+    if (frame) frame.after(bar);
+    else figure.append(bar);
+  }
+
+  async function display(figure) {
+    const text = figure.querySelector('[data-visual-fallback]');
+    if (!text) return;
+    try {
+      const rawHtml = await visualGunzipBase64(figure.dataset.zxVisual || '');
+      const enforced = visualEnforcePolicy(rawHtml, figure.dataset.visualLibs);
+      const html = await visualHydrateLibs(enforced, figure.dataset.visualLibs);
+      if (signal.aborted || !figure.isConnected) return;
+      clearNotice(figure);
+      const frame = h('iframe.zx-visual-frame', {
+        sandbox: 'allow-scripts',
+        referrerpolicy: 'no-referrer',
+        title: figure.querySelector('figcaption')?.textContent.trim() || '课程交互图',
+        srcdoc: html
+      });
+      frame.style.height = `${Math.min(960, Math.max(260, Number(figure.dataset.visualHeight) || 480))}px`;
+      frames.set(figure, frame);
+      frame.addEventListener('load', () => sendTone(frame));
+      text.after(frame);
+    } catch {
+      // Malformed/unsafe payloads or missing decompression keep the static snapshot & fallback visible.
+    }
+  }
+
+  const intersection = new IntersectionObserver(
+    (entries) => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        intersection.unobserve(entry.target);
+        void display(entry.target);
+      }
+    },
+    { rootMargin: '300px' }
+  );
+  items.forEach((item) => intersection.observe(item));
+
+  addEventListener(
+    'message',
+    (event) => {
+      const kind = event.data?.kind;
+      if (!['zx-visual-size', 'zx-visual-error'].includes(kind)) return;
+      for (const [figure, frame] of frames) {
+        if (event.source !== frame.contentWindow) continue;
+        if (kind === 'zx-visual-error') {
+          if (/^ResizeObserver loop\b/i.test(String(event.data?.message ?? ''))) return;
+          if (figure.classList.contains('zx-visual-ready')) {
+            showRuntimeNotice(figure);
+          } else {
+            frames.delete(figure);
+            frame.remove();
+          }
+          return;
+        }
+        if (!Number.isFinite(event.data.height)) return;
+        frame.style.height = `${Math.min(960, Math.max(260, Math.ceil(event.data.height) + 2))}px`;
+        figure.classList.add('zx-visual-ready');
+        break;
+      }
+    },
+    { signal }
+  );
+  signal.addEventListener(
+    'abort',
+    () => {
+      intersection.disconnect();
+      allThemes.disconnect();
+      frames.clear();
+    },
+    { once: true }
+  );
+}
+
 // —— lesson.js ——
 /* 一讲的页面：讲头、编号、正文组件、讲末盖章与上下讲、阅读位置。
  * renderLesson 分五段把页面改完，先后有讲究，各段开头写明了它依赖什么；最后交回一个“就位”的函数。 */
@@ -1856,9 +6999,12 @@ async function renderLesson() {
   // 一、读取。小测和任务的键按作者写下的文字来算，要趁页面还没被改写时读出来。这一段不改动页面
   const quizzes = readQuizzes(main);
   const tasks = readTasks(main);
+  const targetGroups = snapshotAnnotationTargets(main);
+  prepareNoteLesson(file, targetGroups);
 
   // 二、编号。小节、图、表、例、式各自编号，留空的链接填上目标的编号；后面的组件会把这些文字搬来搬去
   const { sections } = numberLesson(main, lesson);
+  refreshRevisionSources(targetGroups);
   const recap = $(':scope > section.recap', main);
   if (recap) recap.id ||= 'zx-recap';
   const outline = recap
@@ -1872,6 +7018,7 @@ async function renderLesson() {
   const placeTabs = enhanceTabs(main);
   enhanceTasks(main, tasks);
   enhanceFigures(main);
+  enhanceVisualArtifacts(main);
   $$('.cells', main).forEach(keyboardScrollable);
   routeLinks(main);
   linkHeadings(outline); // 引擎自己加的链接排在 routeLinks 之后：它只管作者写的
@@ -1894,6 +7041,7 @@ async function renderLesson() {
   return () => {
     buildSidebar(main, outline);
     trackReading(outline, (section) => {
+      noteReadingSection(section);
       setRunningHead(section ? `${name}　${`${section.number} ${section.title}`.trim()}` : name);
       if (section) update((data) => (data.place[file] = section.id));
     });
@@ -2143,10 +7291,7 @@ function setupSearch() {
     if (link.href === location.href) arrive();
   });
 
-  return () => {
-    show(el);
-    input.select();
-  };
+  return () => show(el, () => input.select());
 }
 
 function resultLink(entry, words, id) {
@@ -2202,7 +7347,22 @@ const SHORTCUTS = [
   ['[', '上一讲'],
   [']', '下一讲'],
   ['n', '本讲笔记'],
-  ['Esc', '关闭浮层']
+  ['Esc', '分层关闭浮层（先关内层菜单再关面板）']
+];
+
+const EDITOR_SHORTCUTS = [
+  [`${COMMAND_KEY} B / I`, '加粗 / 斜体'],
+  ['Alt+Shift+5', '删除线'],
+  [`${COMMAND_KEY} K`, '插入链接（支持网页、邮箱与 #锚点 内链）'],
+  [`${COMMAND_KEY} 0–6`, '正文 / 1–6 级标题'],
+  [`${COMMAND_KEY} = / -`, '提升 / 降低标题级别（同 Typora）'],
+  ['Alt+Shift+M', '行内公式'],
+  ['Alt+Shift+T', `插入表格（避免浏览器占用 ${COMMAND_KEY} T）`],
+  [`${COMMAND_KEY}+Shift+K / M`, '代码块 / 公式块（Firefox 若占用可用插入菜单或 /）'],
+  [`${COMMAND_KEY}+Shift+H`, '分隔线'],
+  [`${COMMAND_KEY} \\`, '清除行内格式'],
+  [`${COMMAND_KEY} /`, '切换即时排版与 Markdown 源码'],
+  [`${COMMAND_KEY} S`, '保存笔记 / 应用改写']
 ];
 
 /* 换主题时渐变的颜色令牌。自定义属性要先登记成“颜色”，浏览器才知道怎么在两个值之间过渡。
@@ -2288,7 +7448,7 @@ function setupSettings() {
   const status = h('p.zx-status', { role: 'status' });
   const picker = h('input', { type: 'file', accept: 'application/json', hidden: true });
   picker.addEventListener('change', async () => {
-    status.textContent = restore(await picker.files[0].text());
+    if (picker.files[0]) status.textContent = await restore(await picker.files[0].text());
     picker.value = '';
   });
   const action = (label, onClick) => {
@@ -2314,7 +7474,9 @@ function setupSettings() {
           null,
           action('导出备份', backup),
           action('从备份恢复', () => picker.click()),
-          action('清除记录', clear),
+          action('清除记录', async () => {
+            status.textContent = await clear();
+          }),
           picker,
           status
         )
@@ -2322,11 +7484,21 @@ function setupSettings() {
       h(
         'fieldset.zx-field',
         null,
-        h('legend', null, '快捷键'),
+        h('legend', null, '阅读快捷键'),
         h(
           'dl.zx-keys',
           null,
           SHORTCUTS.map(([key, text]) => [h('dt', null, h('kbd', null, key)), h('dd', null, text)])
+        )
+      ),
+      h(
+        'fieldset.zx-field',
+        null,
+        h('legend', null, '笔记编辑器快捷键（即时排版支持输入 / 唤出快速插入）'),
+        h(
+          'dl.zx-keys',
+          null,
+          EDITOR_SHORTCUTS.map(([key, text]) => [h('dt', null, h('kbd', null, key)), h('dd', null, text)])
         )
       )
     )
@@ -2348,7 +7520,7 @@ function summarize(data) {
 }
 
 /** 读入备份文件。文件来自读者，内容不可信：先校验，再请读者确认，最后一次写入。返回给读者看的结果。 */
-function restore(text) {
+async function restore(text) {
   let payload;
   try {
     payload = JSON.parse(text);
@@ -2364,123 +7536,18 @@ function restore(text) {
     `恢复会替换这门课现在的学习记录（${summarize(record())}）。继续吗？`
   ].join('\n');
   if (!confirm(question)) return '没有恢复。';
+  if (!(await beforeNoteRecordChange())) return '请先完成笔记输入并处理未保存的草稿。';
   if (!saveRecord(payload.record)) return '写入失败：浏览器不允许保存数据。';
   rebuild();
   return '已恢复，正在刷新页面。';
 }
 
-function clear() {
-  if (!confirm('清除这门课的全部学习记录？这一步无法撤销。')) return;
-  saveRecord(null);
+async function clear() {
+  if (!confirm('清除这门课的全部学习记录？这一步无法撤销。')) return '';
+  if (!(await beforeNoteRecordChange())) return '请先完成笔记输入并处理未保存的草稿。';
+  if (!saveRecord(null)) return '写入失败：浏览器不允许保存数据。';
   rebuild();
-}
-
-// —— notebook.js ——
-/* 学习笔记：每讲一页纯文本，输入即保存；可以把全课笔记导出成 Markdown。
- * 宽屏上笔记停靠在正文右边的页边里，不遮正文，可以边读边写；窄一些的屏幕上是从右侧滑出的面板。 */
-
-
-let toggle; // 笔记面板第一次用到时才建
-
-/** 打开笔记；停靠着的时候再调用一次就收起。 */
-function toggleNotes() {
-  toggle ??= buildNotebook();
-  toggle();
-}
-
-function buildNotebook() {
-  const area = h('textarea.zx-notes', {
-    'aria-label': '本讲笔记',
-    autofocus: true,
-    placeholder: '写下这一讲的要点、疑问和想法。内容只保存在这台设备上。'
-  });
-  const status = h('span', { role: 'status' });
-  const adopt = h('button.zx-btn', { type: 'button', hidden: true }, '载入最新内容');
-  const exportButton = h('button.zx-btn', { type: 'button' }, '导出全部笔记');
-  const el = panel(
-    'zx-dialog.zx-dialog--sheet',
-    '本讲笔记',
-    area,
-    h('div.zx-dialog-foot', null, status, h('div', null, adopt, exportButton))
-  );
-  // 面板放进正文的版面里：停靠时它才能正好占住页边那两栏（见 overlays.css 的 .zx-dock）
-  $('main').append(h('div.zx-dock', null, el));
-  // 面板在正文栏里，换页时连同正文一起换下来：下一页要用的时候再建一个，配的是下一页的笔记
-  onClear(() => {
-    toggle = undefined;
-  });
-
-  const stored = () => record().notes[page.file] ?? '';
-  let baseline = stored(); // 这一页上次读到或存下的内容；文本框和它不一样，就是有还没存进去的草稿
-
-  const load = () => {
-    baseline = stored();
-    area.value = baseline;
-    status.textContent = '';
-    adopt.hidden = true;
-  };
-
-  area.addEventListener('input', () => {
-    // 存之前先看一眼：别的标签页的通知可能还没到，存储里的笔记如果已经变了，就不能拿这里的旧底稿去覆盖
-    let changedElsewhere = false;
-    const saved = update((data) => {
-      changedElsewhere = (data.notes[page.file] ?? '') !== baseline;
-      if (changedElsewhere) return;
-      if (area.value.trim()) data.notes[page.file] = area.value;
-      else delete data.notes[page.file];
-    });
-    if (changedElsewhere) {
-      status.textContent = '这一讲的笔记在别处改过，这里的内容还没保存';
-      adopt.hidden = false;
-    } else if (saved) {
-      baseline = stored();
-      status.textContent = '已保存';
-    } else {
-      status.textContent = '没有保存：浏览器不允许存储';
-    }
-  });
-  adopt.addEventListener('click', () => {
-    load();
-    area.focus(); // 按钮随即隐藏：把焦点交还给文本框，光标放在末尾，可以接着写
-    area.setSelectionRange(area.value.length, area.value.length);
-  });
-  exportButton.addEventListener('click', exportNotes);
-  // 别的标签页改了笔记：这里没有草稿的话，就换成最新内容
-  onRemoteChange(() => {
-    if (area.value === baseline) load();
-  }, pageSignal());
-
-  // 停靠着的面板不是模态浮层：Esc 要自己接；窗口变窄、页边没有了，就收起来
-  const docked = () => el.open && !el.matches(':modal');
-  el.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && !event.isComposing && docked()) el.close();
-  });
-  wideScreen.addEventListener(
-    'change',
-    () => {
-      if (docked()) el.close();
-    },
-    { signal: pageSignal() }
-  );
-
-  load(); // 面板刚建好：先把存着的笔记读进来
-  return () => {
-    if (el.open) {
-      el.close(); // 只有停靠着的时候才走得到这里：模态的面板开着时，按钮和快捷键都碰不到
-      return;
-    }
-    if (area.value === baseline) load();
-    if (wideScreen.matches) el.show();
-    else show(el);
-  };
-}
-
-function exportNotes() {
-  const notes = record().notes;
-  const chapters = lessons
-    .filter((lesson) => notes[lesson.file])
-    .map((lesson) => `## ${lessonName(lesson)} ${lesson.title}\n\n${notes[lesson.file].trim()}\n`);
-  download(`${course.id}-笔记.md`, `# ${course.title} 笔记\n\n${chapters.join('\n')}`, 'text/markdown');
+  return '已清除，正在刷新页面。';
 }
 
 // —— main.js ——
@@ -2499,6 +7566,7 @@ const search = setupSearch();
 const settings = setupSettings();
 bindKeys();
 bindPrint();
+setupNoteNavigation();
 
 function boot() {
   document.head.append(h('link', { rel: 'icon', href: `data:image/svg+xml,${encodeURIComponent(FAVICON)}` }));
@@ -2511,6 +7579,7 @@ let turnSerial = 0;
 
 /** 单文件里换到 file 这一页（地址变了，或者记录整份换掉了要重搭）。 */
 function switchTo(file) {
+  rememberNotebook();
   const serial = ++turnSerial;
   const current = () => serial === turnSerial;
   root.classList.remove('zx-ready');
@@ -2536,7 +7605,10 @@ async function mount(current) {
   root.classList.remove('zx-loading');
   settle();
   await measure();
-  if (current()) root.classList.add('zx-ready');
+  if (current()) {
+    root.classList.add('zx-ready');
+    notesReady();
+  }
 }
 
 /** 先排一次版，浏览器才知道这一页要用哪些字体；等它们都到了，页面才算最终状态，再量要伸进页边的块。 */
@@ -2554,7 +7626,10 @@ function bindKeys() {
   const keys = { '/': search, n: toggleNotes, '[': () => go(-1), ']': forward };
 
   addEventListener('keydown', (event) => {
+    if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+      if (event.target.closest('.zx-notebook') && (notebookEditing() || event.target.closest('.zx-note-link-form')))
+        return;
       event.preventDefault();
       search();
       return;

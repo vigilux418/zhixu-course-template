@@ -1,0 +1,414 @@
+/* Milkdown Crepe & CodeMirror 6 components inherit the reader's notebook palette. */
+.zx-note-rich .milkdown {
+  --crepe-color-background: var(--note-paper);
+  --crepe-color-on-background: var(--note-ink);
+  --crepe-color-surface: var(--note-wash);
+  --crepe-color-surface-low: var(--note-wash);
+  --crepe-color-on-surface: var(--note-ink);
+  --crepe-color-on-surface-variant: var(--note-muted);
+  --crepe-color-outline: var(--note-rule);
+  --crepe-color-primary: var(--note-accent);
+  --crepe-color-secondary: var(--note-rule);
+  --crepe-color-on-secondary: var(--note-ink);
+  --crepe-color-inverse: var(--note-ink);
+  --crepe-color-on-inverse: var(--note-paper);
+  --crepe-color-inline-code: var(--note-ink);
+  --crepe-color-error: var(--bad);
+  --crepe-font-title: var(--note-font);
+  --crepe-font-default: var(--note-font);
+  --crepe-font-code: var(--font-mono);
+  --crepe-shadow-1: 0 2px 8px var(--shade);
+  --crepe-shadow-2: 0 4px 16px var(--shade);
+  flex: 1;
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.zx-note-rich .milkdown .ProseMirror {
+  flex: 1;
+  min-height: 100%;
+  padding: var(--s-4);
+  overflow-wrap: anywhere;
+  color: var(--note-ink);
+  font-family: var(--note-font);
+  font-size: var(--ui-lg);
+  line-height: 1.85;
+}
+
+.zx-note-rich .milkdown .ProseMirror:focus-visible {
+  outline: 2px solid var(--note-accent);
+  outline-offset: -2px;
+}
+
+.zx-note-rich .milkdown .ProseMirror :is(h1, h2, h3, h4, h5, h6) {
+  margin-block: 1.05em 0.4em;
+  color: var(--note-ink);
+  font-family: var(--note-font);
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.zx-note-rich .milkdown .ProseMirror h1 {
+  font-size: var(--note-h1);
+}
+
+.zx-note-rich .milkdown .ProseMirror h2 {
+  font-size: var(--note-h2);
+  padding-bottom: 0.18em;
+  border-bottom: 1px solid var(--note-rule);
+}
+
+.zx-note-rich .milkdown .ProseMirror h3 {
+  font-size: var(--note-h3);
+}
+
+.zx-note-rich .milkdown .ProseMirror h4 {
+  font-family: var(--font-kai);
+  font-size: var(--note-h4);
+}
+
+.zx-note-rich .milkdown .ProseMirror h5 {
+  font-size: var(--note-h5);
+}
+
+.zx-note-rich .milkdown .ProseMirror h6 {
+  color: var(--note-muted);
+  font-size: var(--note-h6);
+}
+
+.zx-notebook[data-note-theme^='latex'] .zx-note-rich .milkdown .ProseMirror h1 {
+  text-align: center;
+}
+
+/* Inline math stays in body ink rather than bright accent blue (R-09 / Typora LaTeX). */
+.zx-note-rich .milkdown .ProseMirror .milkdown-latex-inline,
+.zx-note-rich .milkdown .ProseMirror .katex,
+.zx-note-preview .katex {
+  color: var(--note-ink);
+}
+
+.zx-note-rich .milkdown .ProseMirror .ProseMirror-selectednode .milkdown-latex-inline,
+.zx-note-rich .milkdown .ProseMirror .katex-inline.ProseMirror-selectednode {
+  outline: 1px solid var(--note-accent);
+  border-radius: var(--r-0);
+}
+
+.zx-note-rich .ProseMirror .katex-display {
+  max-width: 100%;
+  overflow-x: auto;
+  padding-block: var(--s-1);
+}
+
+.zx-note-rich .milkdown .ProseMirror blockquote {
+  padding: var(--s-2) var(--s-3);
+  border-inline-start: 3px solid var(--note-accent);
+  background: var(--note-wash);
+  font-family: var(--font-kai);
+}
+
+.zx-notebook[data-note-theme^='latex'] .zx-note-rich .milkdown table {
+  border-collapse: collapse;
+  border-block: 2px solid var(--note-ink);
+}
+
+.zx-notebook[data-note-theme^='latex'] .zx-note-rich .milkdown :is(th, td) {
+  border-inline: 0;
+  border-color: var(--note-rule);
+}
+
+.zx-notebook[data-note-theme^='latex'] .zx-note-rich .milkdown tr:first-child th {
+  border-bottom: 1px solid var(--note-ink);
+}
+
+/* Crepe slash menu, block handle & floating selection toolbar: compact & theme-aligned. */
+.zx-note-rich .milkdown .milkdown-slash-menu {
+  z-index: 12;
+  max-width: min(17rem, calc(100% - var(--s-2)));
+  max-height: 16rem;
+  border: 1px solid var(--note-rule);
+  background: var(--note-paper);
+  color: var(--note-ink);
+}
+
+.zx-note-rich .milkdown .milkdown-toolbar {
+  z-index: 30;
+  max-width: calc(100% - var(--s-2));
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 3px 4px;
+  border: 1px solid var(--note-rule);
+  background: var(--note-paper);
+  color: var(--note-ink);
+}
+
+.zx-note-rich .milkdown .milkdown-toolbar[data-zx-fixed='true'] {
+  position: fixed;
+  margin: 0;
+  transform: none;
+}
+
+.zx-note-rich .milkdown .milkdown-toolbar .toolbar-item {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+}
+
+.zx-note-rich .milkdown .milkdown-toolbar .divider {
+  margin-inline: 2px;
+}
+
+.zx-note-rich .milkdown .milkdown-block-handle {
+  color: var(--note-muted);
+}
+
+.zx-note-rich .milkdown .milkdown-code-block {
+  padding: var(--s-2);
+  border: 1px solid var(--note-rule);
+  border-radius: var(--r-1);
+  background: var(--note-wash);
+}
+
+.zx-note-rich .milkdown .milkdown-code-block .cm-editor {
+  min-width: 0;
+}
+
+.zx-note-rich .milkdown .cm-gutters {
+  border-color: var(--note-rule);
+  background-color: var(--note-wash);
+  color: var(--note-muted);
+}
+
+.zx-notebook .zx-note-rich .milkdown .cm-editor .cm-gutters .cm-activeLineGutter {
+  background-color: var(--note-rule);
+  color: var(--note-ink);
+}
+
+.zx-note-rich .milkdown .milkdown-code-block .listbox {
+  max-width: 100%;
+}
+
+/* 7-token syntax highlighting shared by rich code blocks, CM6 source mode, read-only preview, and block revisions. */
+:is(.zx-note-rich, .zx-note-cm, .zx-note-preview, .zx-revision-blocks) .zx-code-keyword {
+  color: var(--note-code-keyword);
+}
+:is(.zx-note-rich, .zx-note-cm, .zx-note-preview, .zx-revision-blocks) .zx-code-string {
+  color: var(--note-code-string);
+}
+:is(.zx-note-rich, .zx-note-cm, .zx-note-preview, .zx-revision-blocks) .zx-code-number {
+  color: var(--note-code-number);
+}
+:is(.zx-note-rich, .zx-note-cm, .zx-note-preview, .zx-revision-blocks) .zx-code-comment {
+  color: var(--note-code-comment);
+}
+:is(.zx-note-rich, .zx-note-cm, .zx-note-preview, .zx-revision-blocks) .zx-code-type {
+  color: var(--note-code-type);
+}
+:is(.zx-note-rich, .zx-note-cm, .zx-note-preview, .zx-revision-blocks) .zx-code-title {
+  color: var(--note-code-title);
+  font-weight: 600;
+}
+:is(.zx-note-rich, .zx-note-cm, .zx-note-preview, .zx-revision-blocks) .zx-code-attr {
+  color: var(--note-code-attr);
+}
+:is(.zx-note-rich, .zx-note-cm, .zx-note-preview, .zx-revision-blocks) .zx-code-deleted {
+  color: var(--bad);
+}
+:is(.zx-note-rich, .zx-note-cm, .zx-note-preview, .zx-revision-blocks) .zx-code-strong {
+  font-weight: 700;
+}
+:is(.zx-note-rich, .zx-note-cm, .zx-note-preview, .zx-revision-blocks) .zx-code-emphasis {
+  font-style: italic;
+}
+
+.zx-note-codeblock {
+  margin: 0 0 0.75em;
+  border: 1px solid var(--note-rule);
+  border-radius: var(--r-1);
+  overflow: hidden;
+  background: var(--note-wash);
+}
+
+.zx-note-codeblock > pre {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+}
+
+.zx-note-codebar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--s-1) var(--s-3);
+  border-bottom: 1px solid var(--note-rule);
+  color: var(--note-muted);
+  font-family: var(--font-mono);
+  font-size: var(--ui-xs);
+}
+
+.zx-note-codecopy {
+  padding: 0 var(--s-2);
+  border: 1px solid var(--note-rule);
+  border-radius: var(--r-0);
+  background: var(--note-paper);
+  color: var(--note-ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+.zx-note-diagram {
+  min-width: 0;
+  padding: var(--s-2);
+  overflow: auto;
+  color: var(--note-ink);
+}
+
+.zx-note-diagram img {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  margin-inline: auto;
+}
+
+.zx-diagram-runtime {
+  position: fixed;
+  left: -10000px;
+  width: 960px;
+  height: 540px;
+  pointer-events: none;
+}
+
+/* Typora inline & block Markdown extensions (shared by rich live-preview, read-only preview, and revised blocks). */
+.zx-note-rich .ProseMirror .zx-md-delim {
+  font-size: 0;
+  opacity: 0;
+  letter-spacing: 0;
+}
+
+:is(.zx-note-rich .ProseMirror, .zx-note-preview, .zx-revision-blocks) sub,
+:is(.zx-note-rich .ProseMirror, .zx-note-preview, .zx-revision-blocks) sup {
+  font-size: 0.78em;
+  line-height: 0;
+}
+
+:is(.zx-note-rich .ProseMirror, .zx-note-preview, .zx-revision-blocks) mark {
+  padding: 0 0.16em;
+  border-radius: var(--r-0);
+  background: color-mix(in srgb, var(--note-code-number) 22%, var(--note-paper));
+  color: var(--note-ink);
+}
+
+:is(.zx-note-rich .milkdown .ProseMirror, .zx-note-preview, .zx-revision-blocks) blockquote.markdown-alert {
+  border-inline-start: 3px solid var(--note-accent);
+  background: color-mix(in srgb, var(--note-accent) 10%, var(--note-paper));
+  font-family: var(--note-font);
+}
+
+:is(.zx-note-rich .milkdown .ProseMirror, .zx-note-preview, .zx-revision-blocks)
+  blockquote.markdown-alert[data-alert='tip'] {
+  border-inline-start-color: var(--note-code-string);
+  background: color-mix(in srgb, var(--note-code-string) 10%, var(--note-paper));
+}
+
+:is(.zx-note-rich .milkdown .ProseMirror, .zx-note-preview, .zx-revision-blocks)
+  blockquote.markdown-alert[data-alert='important'] {
+  border-inline-start-color: var(--note-code-type);
+  background: color-mix(in srgb, var(--note-code-type) 10%, var(--note-paper));
+}
+
+:is(.zx-note-rich .milkdown .ProseMirror, .zx-note-preview, .zx-revision-blocks)
+  blockquote.markdown-alert[data-alert='warning'] {
+  border-inline-start-color: var(--note-code-number);
+  background: color-mix(in srgb, var(--note-code-number) 10%, var(--note-paper));
+}
+
+:is(.zx-note-rich .milkdown .ProseMirror, .zx-note-preview, .zx-revision-blocks)
+  blockquote.markdown-alert[data-alert='caution'] {
+  border-inline-start-color: var(--note-code-keyword);
+  background: color-mix(in srgb, var(--note-code-keyword) 10%, var(--note-paper));
+}
+
+:is(.zx-note-rich .ProseMirror, .zx-note-preview, .zx-revision-blocks) .markdown-alert-title {
+  display: block;
+  margin: 0 0 0.25em;
+  color: var(--note-accent);
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+:is(.zx-note-rich .ProseMirror, .zx-note-preview, .zx-revision-blocks)
+  blockquote.markdown-alert[data-alert='tip']
+  .markdown-alert-title {
+  color: var(--note-code-string);
+}
+
+:is(.zx-note-rich .ProseMirror, .zx-note-preview, .zx-revision-blocks)
+  blockquote.markdown-alert[data-alert='important']
+  .markdown-alert-title {
+  color: var(--note-code-type);
+}
+
+:is(.zx-note-rich .ProseMirror, .zx-note-preview, .zx-revision-blocks)
+  blockquote.markdown-alert[data-alert='warning']
+  .markdown-alert-title {
+  color: var(--note-code-number);
+}
+
+:is(.zx-note-rich .ProseMirror, .zx-note-preview, .zx-revision-blocks)
+  blockquote.markdown-alert[data-alert='caution']
+  .markdown-alert-title {
+  color: var(--note-code-keyword);
+}
+
+.zx-note-math {
+  padding: var(--s-2) var(--s-3);
+  overflow-x: auto;
+  color: var(--note-ink);
+}
+
+.zx-note-legacy-diagram {
+  margin: 0 0 0.75em;
+  border: 1px solid var(--note-rule);
+  border-radius: var(--r-1);
+  background: var(--note-wash);
+  overflow: hidden;
+}
+
+.zx-note-legacy-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-1) var(--s-2);
+  padding: var(--s-1) var(--s-3);
+  border-bottom: 1px solid var(--note-rule);
+  color: var(--note-muted);
+  font-family: var(--font-sans);
+  font-size: var(--ui-xs);
+  font-weight: 500;
+}
+
+/* Persisted code wrap (default true) & line-number (default true) notebook preferences.
+ * CM6 editors use Compartment(EditorView.lineWrapping / lineNumbers) for accurate cursor geometry;
+ * CSS handles read-only <pre> wrapping, long unbroken token breaks, and Crepe basicSetup lineNumbers. */
+.zx-notebook[data-code-wrap='true'] :is(.zx-note-preview pre, .zx-note-preview pre code) {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.zx-notebook[data-code-wrap='true'] .cm-lineWrapping .cm-line {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.zx-notebook[data-code-wrap='false'] :is(.zx-note-preview pre, .zx-note-preview pre code) {
+  white-space: pre;
+  overflow-x: auto;
+}
+
+.zx-notebook[data-code-numbers='false'] .milkdown-code-block .cm-lineNumbers {
+  display: none;
+}

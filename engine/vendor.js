@@ -22,12 +22,11 @@ function version(dir) {
   return JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')).version;
 }
 
-fs.rmSync(vendor, { recursive: true, force: true });
-
 // KaTeX：脚本、样式、woff2 字体。样式里声明的 woff、ttf 回退不随包分发，所以把它们从样式里去掉：
 // 留着的话，WebKit 用 file:// 打开时会为每个找不到的回退文件报一条错。
 const LEGACY_FONTS = /,url\([^)]*\.(?:woff|ttf)\) format\("(?:woff|truetype)"\)/g;
 const katexOut = path.join(vendor, 'katex');
+fs.rmSync(katexOut, { recursive: true, force: true });
 copy(path.join(katexDir, 'dist', 'katex.min.js'), path.join(katexOut, 'katex.min.js'));
 fs.writeFileSync(
   path.join(katexOut, 'katex.min.css'),
@@ -42,6 +41,7 @@ for (const file of fs.readdirSync(path.join(katexDir, 'dist', 'fonts'))) {
 
 // highlight.js：常用语言合集 + 其余语言按需加载的单文件。
 const hljsOut = path.join(vendor, 'highlight');
+fs.rmSync(hljsOut, { recursive: true, force: true });
 copy(path.join(hljsDir, 'highlight.min.js'), path.join(hljsOut, 'highlight.min.js'));
 copy(path.join(hljsDir, 'LICENSE'), path.join(hljsOut, 'LICENSE'));
 const bundled = new Set(require(path.join(hljsOut, 'highlight.min.js')).listLanguages());

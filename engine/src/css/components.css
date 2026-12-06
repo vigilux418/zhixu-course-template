@@ -244,19 +244,19 @@ details.callout[open] > summary::after {
 }
 
 /* —— 折叠 —— */
-main details:not(.callout) {
+main details:not(.callout, .zx-notebook details) {
   border-block: 1px solid var(--rule);
 }
 
-main details:not(.callout):has(+ details:not(.callout)) {
+main details:not(.callout, .zx-notebook details):has(+ details:not(.callout, .zx-notebook details)) {
   margin-bottom: -1px;
 }
 
-main details:not(.callout)[open] {
+main details:not(.callout, .zx-notebook details)[open] {
   padding-bottom: var(--s-3);
 }
 
-main details:not(.callout) > summary {
+main details:not(.callout, .zx-notebook details) > summary {
   position: relative;
   display: block;
   padding: var(--s-3) 0 var(--s-3) 1.5em;
@@ -266,7 +266,7 @@ main details:not(.callout) > summary {
   list-style: none;
 }
 
-main details:not(.callout) > summary::before {
+main details:not(.callout, .zx-notebook details) > summary::before {
   content: '';
   position: absolute;
   top: calc(var(--s-3) + 0.5lh - 7px);
@@ -280,7 +280,7 @@ main details:not(.callout) > summary::before {
   transition: rotate var(--dur-1);
 }
 
-main details:not(.callout)[open] > summary::before {
+main details:not(.callout, .zx-notebook details)[open] > summary::before {
   rotate: 90deg;
 }
 
@@ -288,7 +288,7 @@ main summary::-webkit-details-marker {
   display: none;
 }
 
-main details > :last-child {
+main details:not(.zx-notebook details) > :last-child {
   margin-bottom: 0;
 }
 

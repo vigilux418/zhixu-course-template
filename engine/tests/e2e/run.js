@@ -12,6 +12,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { createHash } = require('crypto');
 const { spawn, spawnSync } = require('child_process');
 const { performance } = require('perf_hooks');
 const { StringDecoder } = require('string_decoder');
@@ -635,8 +636,36 @@ async function runRunner(options) {
       `总计：wall=${formatSeconds(totalWallMs)}（预备夹具 ${formatSeconds(prestageMs)}） jobs=${jobs.length} workers=${options.jobs} order=${options.order} tests=${totals.tests} pass=${totals.pass} fail=${totals.fail} skipped=${totals.skipped}`
     );
 
+    const repoRoot = path.resolve(__dirname, '../../..');
+    const trackedArtifacts = [
+      'template/app.js',
+      'template/zhixu.js',
+      'template/zhixu.css',
+      'template/vendor/notes/editor.js',
+      'template/vendor/notes/editor.css',
+      'template/vendor/notes/mermaid.js',
+      'template/vendor/notes/MERMAID-LICENSES.txt',
+      'template/vendor/visual/d3.js',
+      'template/vendor/visual/dagre.js',
+      'template/vendor/visual/katex.js',
+      'template/vendor/visual/ui.js',
+      'template/tools/lib/visual.js',
+      'template/tools/lib/pack.js',
+      'export/算法与问题求解.html'
+    ];
+    const artifacts = {};
+    for (const rel of trackedArtifacts) {
+      const full = path.join(repoRoot, rel);
+      if (!fs.existsSync(full)) continue;
+      const buf = fs.readFileSync(full);
+      artifacts[rel] = { bytes: buf.length, sha256: createHash('sha256').update(buf).digest('hex') };
+    }
+
     const report = {
       ok: passed,
+      generatedAt: new Date().toISOString(),
+      node: process.version,
+      artifacts,
       wallMs: totalWallMs,
       prestageMs: Math.round(prestageMs),
       prestageBreakdown: {

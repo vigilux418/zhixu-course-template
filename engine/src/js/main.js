@@ -12,7 +12,7 @@ import { renderLesson } from './lesson.js';
 import { fitWide } from './figures.js';
 import { setupSearch } from './search.js';
 import { setupSettings } from './settings.js';
-import { toggleNotes } from './notebook.js';
+import { notebookEditing, notesReady, rememberNotebook, setupNoteNavigation, toggleNotes } from './notebook.js';
 
 ZHIXU.started = true;
 ZHIXU.onTurn = switchTo;
@@ -24,6 +24,7 @@ const search = setupSearch();
 const settings = setupSettings();
 bindKeys();
 bindPrint();
+setupNoteNavigation();
 
 function boot() {
   document.head.append(h('link', { rel: 'icon', href: `data:image/svg+xml,${encodeURIComponent(FAVICON)}` }));
@@ -36,6 +37,7 @@ let turnSerial = 0;
 
 /** 单文件里换到 file 这一页（地址变了，或者记录整份换掉了要重搭）。 */
 function switchTo(file) {
+  rememberNotebook();
   const serial = ++turnSerial;
   const current = () => serial === turnSerial;
   root.classList.remove('zx-ready');
@@ -61,7 +63,10 @@ async function mount(current) {
   root.classList.remove('zx-loading');
   settle();
   await measure();
-  if (current()) root.classList.add('zx-ready');
+  if (current()) {
+    root.classList.add('zx-ready');
+    notesReady();
+  }
 }
 
 /** 先排一次版，浏览器才知道这一页要用哪些字体；等它们都到了，页面才算最终状态，再量要伸进页边的块。 */
@@ -79,7 +84,10 @@ function bindKeys() {
   const keys = { '/': search, n: toggleNotes, '[': () => go(-1), ']': forward };
 
   addEventListener('keydown', (event) => {
+    if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+      if (event.target.closest('.zx-notebook') && (notebookEditing() || event.target.closest('.zx-note-link-form')))
+        return;
       event.preventDefault();
       search();
       return;

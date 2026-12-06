@@ -4,10 +4,27 @@
 
 ## 一分钟了解结构
 
+写课时如需图表控制项，可用 `template/tools/zx.js visual` 的本地编译和真实浏览器回放。现有支持命令行的 Harness 可以直接调用。同一能力也已注册为 Google ADK 的原生工具。
+
+```js
+import { LlmAgent } from '@google/adk';
+import { createGoogleVisualTools } from './google-visual-tools.mjs';
+
+const agent = new LlmAgent({
+  name: 'zhixu_visual_author',
+  model: process.env.ZHIXU_GEMINI_MODEL,
+  instruction: '在授权课程目录写交互图。独立计算预期值，读取浏览器报告，修订后再输出 figure。',
+  tools: createGoogleVisualTools(process.cwd())
+});
+```
+
+上例从已安装维护依赖的 `engine/` 引用适配器。传入实际课程根目录创建工具。模型和凭据由宿主提供。图件专用写法、断言和资源约定见[交互图工具](../template/visual-guide.md)。
+
 ```text
 engine/
 ├─ build.js                   把 src/ 合成 template/ 里的三个运行文件
 ├─ vendor.js                  更新 template/vendor/ 里的 KaTeX 与 highlight.js
+├─ notes-vendor.mjs           从锁定依赖构建离线 Markdown 编辑器及许可
 ├─ src/
 │  ├─ loader.js               → template/zhixu.js   每页 <head> 里唯一的脚本
 │  ├─ css/*.css               → template/zhixu.css  按固定顺序拼接
@@ -26,6 +43,8 @@ template/
 ```
 
 页面的加载顺序：`zhixu.js`（同步，先定主题）→ `course/course.js` → `course/data.js` → `app.js` → 按需加载 `vendor/`。运行文件都是普通脚本而不是 `type="module"`，因为双击打开的 `file://` 页面不能加载模块。
+
+笔记编辑器的源码在 `engine/src/editor/`。修改后在 `engine/` 运行 `npm ci` 和 `npm run build:notes`，重新生成 `template/vendor/notes/`。普通引擎构建与课程工具依旧可以直接用 Node。单文件出包带上笔记用 KaTeX 与许可，读者首次打开笔记时执行编辑器脚本。
 
 ## 改完之后
 

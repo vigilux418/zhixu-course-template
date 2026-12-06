@@ -260,7 +260,9 @@ for (const [platform, key] of [
     }, platform);
     const page = await open(context, course('sample'), 'index.html');
     await page.getByRole('button', { name: '外观与设置' }).click();
-    assert.ok((await page.locator('.zx-keys').textContent()).includes(`也可以按 ${key}`));
+    const keys = page.locator('.zx-keys');
+    assert.ok((await keys.nth(0).textContent()).includes(`也可以按 ${key}`));
+    assert.ok((await keys.nth(1).textContent()).includes(`${key.replace(' K', '')} B / I`));
     await context.close();
   });
 }

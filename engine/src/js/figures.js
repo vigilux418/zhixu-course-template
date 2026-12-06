@@ -42,6 +42,7 @@ export function enhanceFigures(main) {
   });
 
   for (const figure of $$('figure', main)) {
+    if (figure.hasAttribute('data-zx-visual')) continue;
     const media = $(':scope > svg, :scope > img', figure);
     if (!media) continue;
     // 内联 SVG 默认会撑满栏宽；按 viewBox 的宽度显示，图里的字号才和正文协调
@@ -75,6 +76,7 @@ export function fitWide() {
 
 /** 这一块在正文栏里放不下：图的原始宽度比栏宽，或者表格、代码要横向滚动才看得全。 */
 function isCramped(block) {
+  if (block.hasAttribute('data-zx-visual')) return false;
   const media = $(':scope > svg, :scope > img', block);
   if (media) return naturalWidth(media) > block.clientWidth;
   const scroller = $(':scope > pre', block) ?? block;

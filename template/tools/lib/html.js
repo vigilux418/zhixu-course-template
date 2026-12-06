@@ -92,7 +92,8 @@ class TreeBuilder {
   start(token) {
     const parent = this.open[this.open.length - 1];
     const lower = token.name.toLowerCase();
-    const foreign = FOREIGN_ROOTS.has(lower) || Boolean(parent.foreign && parent.name !== 'foreignObject');
+    const foreign =
+      FOREIGN_ROOTS.has(lower) || Boolean(parent.foreign && parent.name.toLowerCase() !== 'foreignobject');
     const name = foreign ? token.name : lower;
     const attrs = token.attrs.map((attr) => ({
       ...attr,

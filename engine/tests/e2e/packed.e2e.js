@@ -6,7 +6,18 @@
  * 文件夹形态没有这件事，除了 A01 都跳过。 */
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { PACKED, course, lessonFiles, makeCourse, newContext, open, arrived, fileUrl } = require('./harness');
+const {
+  PACKED,
+  course,
+  lessonFiles,
+  makeCourse,
+  newContext,
+  open,
+  arrived,
+  fileUrl,
+  noteSource,
+  waitNoteSourceValue
+} = require('./harness');
 
 const packedOnly = { skip: !PACKED && '这一条只对单文件有意义' };
 const WIDE = { viewport: { width: 1440, height: 900 } };
@@ -363,11 +374,11 @@ test(
 
     // 别的标签页改了这一讲的笔记：这里没有草稿，面板换成最新的内容
     await page.keyboard.press('n');
-    await page.locator('textarea.zx-notes').waitFor();
+    await noteSource(page);
     const other = await open(context, root, files[2]);
     await other.keyboard.press('n');
-    await other.locator('textarea.zx-notes').pressSequentially('别处写的笔记');
-    await page.waitForFunction(() => document.querySelector('textarea.zx-notes').value === '别处写的笔记');
+    await (await noteSource(other)).pressSequentially('别处写的笔记');
+    await waitNoteSourceValue(page, '别处写的笔记');
     assert.deepEqual([page.errors, other.errors], [[], []]);
     await context.close();
   }

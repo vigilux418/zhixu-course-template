@@ -16,6 +16,9 @@ import { buildSidebar, markDone, setRunningHead, trackReading } from './shell.js
 import { seal } from './seal.js';
 import { arrive } from './find.js';
 import { pageSignal } from './boot.js';
+import { noteReadingSection, prepareNoteLesson } from './notebook.js';
+import { refreshRevisionSources, snapshotAnnotationTargets } from './annotation-targets.js';
+import { enhanceVisualArtifacts } from './visual-artifacts.js';
 
 /** 把这一讲的页面改完，返回“就位”的函数：页面放行之后调用它。 */
 export async function renderLesson() {
@@ -27,9 +30,12 @@ export async function renderLesson() {
   // 一、读取。小测和任务的键按作者写下的文字来算，要趁页面还没被改写时读出来。这一段不改动页面
   const quizzes = readQuizzes(main);
   const tasks = readTasks(main);
+  const targetGroups = snapshotAnnotationTargets(main);
+  prepareNoteLesson(file, targetGroups);
 
   // 二、编号。小节、图、表、例、式各自编号，留空的链接填上目标的编号；后面的组件会把这些文字搬来搬去
   const { sections } = numberLesson(main, lesson);
+  refreshRevisionSources(targetGroups);
   const recap = $(':scope > section.recap', main);
   if (recap) recap.id ||= 'zx-recap';
   const outline = recap
@@ -43,6 +49,7 @@ export async function renderLesson() {
   const placeTabs = enhanceTabs(main);
   enhanceTasks(main, tasks);
   enhanceFigures(main);
+  enhanceVisualArtifacts(main);
   $$('.cells', main).forEach(keyboardScrollable);
   routeLinks(main);
   linkHeadings(outline); // 引擎自己加的链接排在 routeLinks 之后：它只管作者写的
@@ -65,6 +72,7 @@ export async function renderLesson() {
   return () => {
     buildSidebar(main, outline);
     trackReading(outline, (section) => {
+      noteReadingSection(section);
       setRunningHead(section ? `${name}　${`${section.number} ${section.title}`.trim()}` : name);
       if (section) update((data) => (data.place[file] = section.id));
     });

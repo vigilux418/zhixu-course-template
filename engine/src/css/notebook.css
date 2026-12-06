@@ -1,0 +1,924 @@
+/* The notebook aligns its outer chrome and writing surface to the active note theme. */
+:where(.zx-notebook, .zx-revision-blocks) {
+  --note-paper: var(--paper);
+  --note-wash: var(--wash);
+  --note-ink: var(--ink);
+  --note-muted: var(--muted);
+  --note-rule: var(--rule);
+  --note-accent: var(--accent);
+  --note-on-accent: var(--on-accent);
+  --note-code-comment: var(--code-comment);
+  --note-code-keyword: var(--code-keyword);
+  --note-code-string: var(--code-string);
+  --note-code-number: var(--code-number);
+  --note-code-title: var(--code-title);
+  --note-code-type: var(--code-type);
+  --note-code-attr: var(--code-attr);
+  --note-font: var(--font-read);
+}
+
+.zx-notebook {
+  border-color: var(--note-rule);
+  background: var(--note-paper);
+  color: var(--note-ink);
+}
+
+.zx-notebook .zx-dialog-head {
+  gap: var(--s-2);
+  padding: var(--s-2) var(--s-2) var(--s-2) var(--s-4);
+  border-bottom-color: var(--note-rule);
+  background: var(--note-wash);
+}
+
+.zx-notebook .zx-dialog-head > h2 {
+  color: var(--note-ink);
+  font-size: var(--ui-md);
+  white-space: nowrap;
+}
+
+.zx-notebook .zx-tool {
+  color: var(--note-muted);
+}
+
+.zx-notebook .zx-tool:hover {
+  background: var(--note-paper);
+  color: var(--note-ink);
+}
+
+.zx-notebook .zx-btn {
+  padding: var(--s-1) var(--s-2);
+  border-color: var(--note-rule);
+  background: var(--note-paper);
+  color: var(--note-ink);
+  font-size: var(--ui-sm);
+  font-weight: 600;
+}
+
+.zx-notebook .zx-btn:hover:enabled {
+  border-color: var(--note-accent);
+  color: var(--note-accent);
+}
+
+.zx-notebook .zx-btn--primary {
+  border-color: var(--note-accent);
+  background: var(--note-accent);
+  color: var(--note-on-accent);
+}
+
+.zx-notebook .zx-btn--primary:hover:enabled {
+  color: var(--note-on-accent);
+}
+
+.zx-note-tools,
+.zx-note-tabs,
+.zx-note-targets {
+  position: relative;
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-1) var(--s-2);
+  padding: var(--s-2) var(--s-3);
+  border-bottom: 1px solid var(--note-rule);
+  background: var(--note-wash);
+}
+
+.zx-note-tools select,
+.zx-note-theme,
+.zx-note-targets select {
+  min-width: 0;
+  min-height: calc(var(--tool) - var(--s-1));
+  max-width: 100%;
+  padding: var(--s-1) var(--s-2);
+  border: 1px solid var(--note-rule);
+  border-radius: var(--r-1);
+  background: var(--note-paper);
+  color: var(--note-ink);
+  font: inherit;
+  font-size: var(--ui-sm);
+}
+
+.zx-note-tools button[aria-pressed='true'],
+.zx-note-tabs button[aria-pressed='true'] {
+  border-color: var(--note-accent);
+  color: var(--note-accent);
+}
+
+.zx-note-insert {
+  position: static;
+}
+
+.zx-note-insert summary {
+  display: inline-flex;
+  align-items: center;
+  padding: var(--s-1) var(--s-2);
+  border: 1px solid var(--note-rule);
+  border-radius: var(--r-1);
+  background: var(--note-paper);
+  color: var(--note-ink);
+  font-size: var(--ui-sm);
+  font-weight: 600;
+  line-height: var(--lh-snug);
+  list-style: none;
+  cursor: pointer;
+}
+
+.zx-note-insert[open] summary {
+  border-color: var(--note-accent);
+  color: var(--note-accent);
+}
+
+.zx-note-insert:not([open]) > div {
+  display: none;
+}
+
+.zx-note-insert[open] > div {
+  position: absolute;
+  z-index: 6;
+  inset-inline: var(--s-2);
+  inset-block-start: calc(100% - 1px);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-1);
+  width: auto;
+  padding: var(--s-2);
+  border: 1px solid var(--note-rule);
+  border-radius: var(--r-1);
+  background: var(--note-paper);
+  box-shadow: 0 var(--s-1) var(--s-3) var(--shade);
+}
+
+.zx-note-insert > div > button {
+  white-space: nowrap;
+}
+
+.zx-note-link-form {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+  padding: var(--s-2) var(--s-3);
+  border-bottom: 1px solid var(--note-rule);
+  background: var(--note-wash);
+}
+
+.zx-note-link-form input {
+  min-width: 0;
+  flex: 1 0 9em;
+  padding: var(--s-1) var(--s-2);
+  border: 1px solid var(--note-rule);
+  border-radius: var(--r-1);
+  background: var(--note-paper);
+  color: var(--note-ink);
+  font: inherit;
+  font-size: var(--ui-sm);
+}
+
+figure[data-zx-visual] {
+  min-width: 0;
+}
+
+.zx-visual-frame {
+  display: block;
+  width: 100%;
+  border: 1px solid var(--rule);
+  border-radius: var(--r-2);
+  background: var(--paper);
+}
+
+figure[data-zx-visual] > img[data-visual-snapshot] {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--rule);
+  border-radius: var(--r-2);
+}
+
+.zx-visual-ready > [data-visual-fallback],
+.zx-visual-ready > [data-visual-snapshot] {
+  display: none;
+}
+
+.zx-visual-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-2);
+  margin: var(--s-2) 0 0;
+  padding: var(--s-2) var(--s-3);
+  border: 1px solid var(--mark);
+  border-radius: var(--r-1);
+  background: var(--mark-wash);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  font-weight: 400;
+}
+
+.zx-visual-reload {
+  padding: var(--s-1) var(--s-2);
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--r-1);
+  background: var(--raise);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.zx-notebook .zx-dialog-foot {
+  gap: var(--s-1) var(--s-2);
+  padding: var(--s-2) var(--s-3);
+  border-top-color: var(--note-rule);
+  background: var(--note-wash);
+  color: var(--note-muted);
+  font-size: var(--ui-xs);
+}
+
+.zx-note-composer {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.zx-annotation-reader {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.zx-note-transfer {
+  flex: none;
+  max-height: 45%;
+  overflow: auto;
+  padding: var(--s-2) var(--s-3);
+  border-block-start: 1px solid var(--note-rule);
+  background: var(--note-wash);
+  color: var(--note-ink);
+}
+
+.zx-note-transfer > summary {
+  cursor: pointer;
+  font-size: var(--ui-sm);
+  font-weight: 600;
+  list-style: none;
+}
+
+.zx-note-targets select[aria-label='选择段落'] {
+  flex: 1 1 9em;
+}
+
+.zx-note-locate summary {
+  cursor: pointer;
+  padding: var(--s-1) var(--s-2);
+  border: 1px solid var(--note-rule);
+  border-radius: var(--r-1);
+  background: var(--note-paper);
+  color: var(--note-ink);
+  font-size: var(--ui-sm);
+  list-style: none;
+}
+
+.zx-note-locate[open] {
+  flex: 1 1 100%;
+}
+
+.zx-note-locate > .zx-note-targets {
+  padding-inline: 0;
+  border: 0;
+}
+
+.zx-note-surface {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--note-paper);
+  color: var(--note-ink);
+}
+
+.zx-note-rich {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.zx-note-surface .zx-notes {
+  flex: 1;
+  min-height: 0;
+  padding: var(--s-4);
+  border: 0;
+  background: none;
+  color: var(--note-ink);
+  font-family: var(--font-mono);
+  font-size: var(--ui-md);
+  line-height: 1.7;
+  resize: none;
+}
+
+.zx-note-surface .zx-notes:focus-visible {
+  outline: 2px solid var(--note-accent);
+  outline-offset: -2px;
+}
+
+.zx-note-surface .zx-notes::placeholder {
+  color: var(--note-muted);
+}
+
+.zx-note-preview {
+  min-width: 0;
+  padding: var(--s-4);
+  overflow-wrap: anywhere;
+  color: var(--note-ink);
+  font-family: var(--note-font);
+  font-size: var(--ui-lg);
+  line-height: 1.85;
+}
+
+.zx-note-preview :is(h1, h2, h3, h4, h5, h6) {
+  margin: 1.1em 0 0.45em;
+  color: var(--note-ink);
+  line-height: 1.3;
+}
+
+.zx-note-preview h1 {
+  font-size: var(--note-h1);
+  font-weight: 700;
+}
+
+.zx-note-preview h2 {
+  font-size: var(--note-h2);
+  font-weight: 700;
+  padding-bottom: 0.2em;
+  border-bottom: 1px solid var(--note-rule);
+}
+
+.zx-note-preview h3 {
+  font-size: var(--note-h3);
+  font-weight: 700;
+}
+
+.zx-note-preview h4 {
+  font-family: var(--font-kai);
+  font-size: var(--note-h4);
+  font-weight: 700;
+}
+
+.zx-note-preview h5 {
+  font-size: var(--note-h5);
+  font-weight: 700;
+}
+
+.zx-note-preview h6 {
+  font-size: var(--note-h6);
+  color: var(--note-muted);
+  font-weight: 700;
+}
+
+.zx-notebook[data-note-theme^='latex'] .zx-note-preview h1 {
+  text-align: center;
+}
+
+.zx-note-preview :is(p, ul, ol, pre, table, blockquote, hr) {
+  margin: 0 0 0.75em;
+}
+
+.zx-note-preview hr {
+  border: 0;
+  border-top: 1px solid var(--note-rule);
+}
+
+.zx-note-preview :is(ul, ol) {
+  padding-inline-start: 1.4em;
+}
+
+.zx-note-preview li[data-task] {
+  list-style: none;
+  margin-inline-start: -1.2em;
+  display: flex;
+  gap: var(--s-2);
+  align-items: baseline;
+}
+
+.zx-note-preview li[data-task] > div {
+  min-width: 0;
+  flex: 1;
+}
+
+.zx-note-preview li[data-task] > div > p:last-child {
+  margin-bottom: 0;
+}
+
+.zx-note-preview :is(a, a:visited) {
+  color: var(--note-accent);
+  text-decoration: underline;
+  text-underline-offset: 0.16em;
+}
+
+.zx-note-preview blockquote {
+  padding: var(--s-2) var(--s-3);
+  border-inline-start: 3px solid var(--note-accent);
+  background: var(--note-wash);
+  font-family: var(--font-kai);
+}
+
+.zx-note-preview pre {
+  padding: var(--s-3);
+  border: 1px solid var(--note-rule);
+  border-radius: var(--r-1);
+  background: var(--note-wash);
+  font-family: var(--font-mono);
+  font-size: var(--ui-sm);
+  line-height: 1.6;
+}
+
+.zx-note-preview code {
+  font-family: var(--font-mono);
+  font-size: var(--em-sm);
+}
+
+.zx-note-preview :not(pre) > code {
+  padding: 0.1em 0.3em;
+  border-radius: var(--r-0);
+  background: var(--note-wash);
+}
+
+.zx-note-preview pre,
+.zx-note-preview .katex-display {
+  overflow: auto;
+  max-width: 100%;
+}
+
+.zx-note-preview table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: var(--ui-md);
+}
+
+.zx-note-preview :is(th, td) {
+  padding: var(--s-1) var(--s-2);
+  border: 1px solid var(--note-rule);
+  text-align: start;
+}
+
+.zx-note-preview :is(th, td)[data-align='center'] {
+  text-align: center;
+}
+
+.zx-note-preview :is(th, td)[data-align='right'] {
+  text-align: right;
+}
+
+.zx-notebook[data-note-theme^='latex'] .zx-note-preview table {
+  border-block: 2px solid var(--note-ink);
+}
+
+.zx-notebook[data-note-theme^='latex'] .zx-note-preview :is(th, td) {
+  border-inline: 0;
+  border-color: var(--note-rule);
+}
+
+.zx-notebook[data-note-theme^='latex'] .zx-note-preview thead th {
+  border-bottom: 1px solid var(--note-ink);
+}
+
+.zx-note-loading,
+.zx-note-context {
+  margin: 0;
+  padding: var(--s-2) var(--s-3);
+  color: var(--note-muted);
+  font-size: var(--ui-sm);
+  overflow-wrap: anywhere;
+}
+
+.zx-note-composer[hidden],
+.zx-note-surface > [hidden],
+.zx-note-tools [hidden],
+.zx-note-targets[hidden],
+.zx-notebook [hidden] {
+  display: none;
+}
+
+.zx-note-list {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  color: var(--note-ink);
+  background: var(--note-paper);
+}
+
+.zx-note-entry {
+  border-inline-start: 2px solid transparent;
+  border-block-end: 1px solid var(--note-rule);
+  padding-block: var(--s-2);
+}
+
+.zx-note-entry[aria-current='true'] {
+  border-inline-start-color: var(--note-accent);
+  background: var(--note-wash);
+}
+
+.zx-note-entry button {
+  margin-inline-start: var(--s-2);
+}
+
+.zx-note-marker {
+  display: inline-grid;
+  place-items: center;
+  margin-inline-start: 0.35em;
+  min-width: 1.7em;
+  min-height: 1.7em;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  vertical-align: baseline;
+  color: var(--accent);
+  font-family: var(--font-sans);
+  font-size: var(--ui-xs);
+  font-weight: 500;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.zx-dialog--sheet.zx-notebook[open]:modal {
+  --away: 0 100%;
+  position: fixed;
+  inset: auto 0 var(--note-keyboard, 0px);
+  margin: 0 auto;
+  width: min(640px, 100%);
+  height: min(76dvh, var(--note-viewport, 100dvh));
+  border: 1px solid var(--note-rule);
+  border-radius: var(--r-2) var(--r-2) 0 0;
+}
+
+@media (min-width: 1000px) {
+  .zx-dialog--sheet.zx-notebook[open]:modal {
+    --away: 100% 0;
+    inset: 0 0 0 auto;
+    margin: 0 0 0 auto;
+    width: min(440px, 46vw);
+    height: 100dvh;
+    border-width: 0 0 0 1px;
+    border-radius: var(--r-2) 0 0 var(--r-2);
+  }
+}
+
+.zx-notebook.zx-note-direct .zx-note-tabs,
+.zx-notebook.zx-note-direct .zx-note-editor-actions {
+  display: none;
+}
+
+.zx-dialog-head > .zx-note-theme {
+  margin-inline-start: auto;
+}
+
+.zx-direct-context {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  flex: none;
+  margin: 0;
+  padding: var(--s-2) var(--s-3);
+  border-block-end: 1px solid var(--note-rule);
+  background: var(--note-wash);
+  color: var(--note-muted);
+  font-size: var(--ui-xs);
+  line-height: 1.5;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.zx-direct-pager,
+.zx-revision-banner {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-1) var(--s-2);
+  padding: var(--s-1) var(--s-3);
+  border-block-end: 1px solid var(--note-rule);
+  font-size: var(--ui-xs);
+}
+
+.zx-direct-pager {
+  background: var(--note-wash);
+  color: var(--note-muted);
+}
+
+.zx-direct-pager > span {
+  font-variant-numeric: tabular-nums;
+}
+
+.zx-revision-banner {
+  background: var(--mark-wash);
+  color: var(--text);
+}
+
+.zx-note-group-title {
+  margin: 0;
+  padding: var(--s-2) var(--s-3);
+  border-block-end: 1px solid var(--note-rule);
+  background: var(--note-wash);
+  color: var(--note-muted);
+  font-size: var(--ui-xs);
+  font-weight: 700;
+}
+
+.zx-note-badge {
+  display: inline-block;
+  padding: 0 var(--s-1);
+  border: 1px solid var(--note-rule);
+  border-radius: var(--r-0);
+  background: var(--note-wash);
+  color: var(--note-ink);
+  font-size: var(--ui-xs);
+  font-weight: 600;
+}
+
+.zx-note-badge[data-state='stale'],
+.zx-note-badge[data-state='unverified'],
+.zx-note-badge[data-state='orphan'] {
+  border-color: var(--mark);
+  background: var(--mark-wash);
+  color: var(--mark);
+}
+
+.zx-note-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-1);
+  padding: 0 var(--s-3) var(--s-1);
+}
+
+.zx-note-actions button {
+  margin-inline-start: 0;
+}
+
+.zx-note-actions select {
+  max-width: 100%;
+  padding: var(--s-1);
+  border: 1px solid var(--note-rule);
+  border-radius: var(--r-1);
+  background: var(--note-paper);
+  color: var(--note-ink);
+  font: inherit;
+  font-size: var(--ui-xs);
+}
+
+.zx-note-cm {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.zx-paragraph-active {
+  border-radius: var(--r-0);
+  background: var(--accent-wash);
+}
+
+.zx-find-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+  margin: var(--s-2) 0 var(--s-3);
+  padding: var(--s-2) var(--s-3);
+  border: 1px solid var(--mark);
+  border-radius: var(--r-1);
+  background: var(--mark-wash);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  font-weight: 400;
+}
+
+.zx-paragraph-target {
+  position: relative;
+}
+
+.zx-paragraph-action {
+  position: absolute;
+  inset-inline-end: calc(-1 * var(--s-5));
+  inset-block-start: 0;
+  display: inline-grid;
+  place-items: center;
+  width: var(--s-5);
+  height: var(--s-5);
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--r-1);
+  background: var(--paper);
+  color: var(--muted);
+  opacity: 0;
+  cursor: pointer;
+}
+
+.zx-paragraph-target:hover > .zx-paragraph-action,
+.zx-paragraph-action:focus-visible,
+.zx-paragraph-action[aria-expanded='true'],
+[data-zx-revised] > .zx-paragraph-action,
+[data-zx-revision-state] > .zx-paragraph-action {
+  opacity: 1;
+}
+
+.zx-paragraph-action:is(:hover, :focus-visible) {
+  border-color: var(--rule-strong);
+  color: var(--accent);
+}
+
+[data-zx-revised] {
+  border-inline-start: var(--bar) solid var(--accent);
+  padding-inline-start: var(--s-2);
+}
+
+[data-zx-revision-state='stale'],
+[data-zx-revision-state='unverified'] {
+  border-inline-start: var(--bar) solid var(--mark);
+  padding-inline-start: var(--s-2);
+}
+
+[data-zx-revised-blocks] {
+  height: 0;
+  min-height: 0;
+  margin-block: 0;
+  padding-inline-start: 0;
+  border-inline-start: 0;
+  overflow: visible;
+}
+
+[data-zx-revised-blocks] > .zx-note-marker {
+  position: absolute;
+  inset-inline-end: calc(-1 * var(--s-5));
+  inset-block-start: var(--s-5);
+  margin-inline-start: 0;
+}
+
+.zx-revision-blocks {
+  margin-block: 0 var(--s-3);
+  border-inline-start: var(--bar) solid var(--accent);
+  padding-inline-start: var(--s-2);
+}
+
+li > .zx-revision-blocks {
+  margin-block-end: 0;
+  border-inline-start: 0;
+  padding-inline-start: 0;
+}
+
+.zx-revision-blocks > :first-child {
+  margin-block-start: 0;
+}
+
+.zx-revision-blocks > :last-child {
+  margin-block-end: 0;
+}
+
+.zx-revision-blocks :is(p, ul, ol, pre, table, blockquote, hr) {
+  margin: 0 0 0.75em;
+}
+
+.zx-revision-blocks :is(ul, ol) {
+  padding-inline-start: 1.4em;
+}
+
+.zx-revision-blocks blockquote {
+  padding: var(--s-2) var(--s-3);
+  border-inline-start: 3px solid var(--note-accent);
+  background: var(--note-wash);
+  font-family: var(--font-kai);
+  font-weight: 400;
+}
+
+.zx-revision-blocks pre {
+  max-width: 100%;
+  overflow-x: auto;
+  padding: var(--s-3);
+  border: 1px solid var(--note-rule);
+  border-radius: var(--r-1);
+  background: var(--note-wash);
+  font-family: var(--font-mono);
+  font-size: var(--ui-sm);
+  font-weight: 400;
+  line-height: 1.6;
+}
+
+.zx-revision-blocks table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--ui-md);
+}
+
+.zx-revision-blocks :is(th, td) {
+  padding: var(--s-1) var(--s-2);
+  border: 1px solid var(--note-rule);
+  text-align: start;
+}
+
+[data-zx-revised-blocks].zx-paragraph-active + .zx-revision-blocks {
+  border-radius: var(--r-0);
+  background: var(--accent-wash);
+}
+
+.zx-revision-content[hidden],
+.zx-revision-original[hidden] {
+  display: none;
+}
+
+.zx-note-unplaced {
+  margin-inline-start: var(--s-1);
+  color: var(--muted);
+  font-family: var(--font-sans);
+  font-size: var(--ui-sm);
+  font-weight: 400;
+}
+
+.zx-paragraph-menu {
+  position: fixed;
+  z-index: 20;
+  display: grid;
+  width: 10rem;
+  max-width: calc(100vw - var(--s-4));
+  padding: var(--s-1);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-2);
+  background: var(--raise);
+  box-shadow: 0 var(--s-2) var(--s-5) var(--shade);
+}
+
+.zx-paragraph-menu > button {
+  min-height: var(--tool);
+  padding: var(--s-2) var(--s-3);
+  border: 0;
+  border-radius: var(--r-1);
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+  text-align: start;
+  font-family: var(--font-sans);
+  font-size: var(--ui-md);
+  font-weight: 500;
+}
+
+.zx-paragraph-menu > button:is(:hover, :focus-visible) {
+  background: var(--accent-wash);
+  color: var(--accent-strong);
+}
+
+@media (pointer: coarse) {
+  .zx-paragraph-action {
+    height: var(--tool);
+    opacity: 1;
+  }
+
+  .zx-paragraph-action::after {
+    content: '';
+    position: absolute;
+    inset: calc(-1 * var(--s-1)) 0 calc(-1 * var(--s-1)) calc(-1 * var(--s-4) - var(--s-1));
+  }
+
+  [data-zx-revised-blocks] > .zx-note-marker {
+    inset-block-start: var(--tool);
+  }
+}
+
+@media (min-width: 1280px) {
+  .zx-dock > dialog.zx-note-direct[open]:not(:modal) {
+    --note-rail-top: clamp(
+      calc(var(--header-h) + var(--s-2)),
+      var(--note-direct-top, var(--header-h)),
+      max(calc(var(--header-h) + var(--s-2)), calc(100dvh - 575px))
+    );
+    top: var(--note-rail-top);
+    height: min(640px, calc(100dvh - var(--note-rail-top) - var(--s-3)));
+    border-radius: var(--r-2);
+    box-shadow: 0 var(--s-1) var(--s-5) var(--shade);
+  }
+}
+
+@media print {
+  .zx-note-marker,
+  .zx-paragraph-action,
+  .zx-paragraph-menu,
+  .zx-visual-notice {
+    display: none;
+  }
+
+  .zx-visual-frame {
+    display: none;
+  }
+
+  .zx-visual-ready > [data-visual-fallback],
+  .zx-visual-ready > [data-visual-snapshot] {
+    display: block;
+  }
+}

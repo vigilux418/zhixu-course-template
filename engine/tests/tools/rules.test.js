@@ -24,8 +24,10 @@ for (const { rule, level = 'error', bad, good } of CASES) {
 
 test('工具能报告的每条规则都有正反例', () => {
   const libDir = path.join(TEMPLATE, 'tools', 'lib');
-  // files.js 里形如 'image/png' 的是 MIME 类型；checkup.js、look.js 里的是渲染体检的项目，由端到端验收覆盖。它们都不是检查器的规则。
-  const sources = fs.readdirSync(libDir).filter((name) => !['files.js', 'checkup.js', 'look.js'].includes(name));
+  // files.js 里形如 'image/png' 的是 MIME 类型；checkup.js、look.js、visual.js 里的是渲染体检的项目，由专门测试与端到端验收覆盖。它们都不是检查器的规则。
+  const sources = fs
+    .readdirSync(libDir)
+    .filter((name) => !['files.js', 'checkup.js', 'look.js', 'visual.js'].includes(name));
   const emitted = new Set();
   for (const name of sources) {
     const source = fs.readFileSync(path.join(libDir, name), 'utf8');

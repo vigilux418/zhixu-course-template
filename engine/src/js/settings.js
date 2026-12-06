@@ -6,6 +6,7 @@ import { panel, show } from './dialogs.js';
 import { rebuild } from './boot.js';
 import { filled, isRecord } from './record-shape.js';
 import { record, saveRecord, setPref } from './store.js';
+import { beforeNoteRecordChange } from './notebook.js';
 
 const CHOICES = [
   {
@@ -35,7 +36,22 @@ const SHORTCUTS = [
   ['[', '上一讲'],
   [']', '下一讲'],
   ['n', '本讲笔记'],
-  ['Esc', '关闭浮层']
+  ['Esc', '分层关闭浮层（先关内层菜单再关面板）']
+];
+
+const EDITOR_SHORTCUTS = [
+  [`${COMMAND_KEY} B / I`, '加粗 / 斜体'],
+  ['Alt+Shift+5', '删除线'],
+  [`${COMMAND_KEY} K`, '插入链接（支持网页、邮箱与 #锚点 内链）'],
+  [`${COMMAND_KEY} 0–6`, '正文 / 1–6 级标题'],
+  [`${COMMAND_KEY} = / -`, '提升 / 降低标题级别（同 Typora）'],
+  ['Alt+Shift+M', '行内公式'],
+  ['Alt+Shift+T', `插入表格（避免浏览器占用 ${COMMAND_KEY} T）`],
+  [`${COMMAND_KEY}+Shift+K / M`, '代码块 / 公式块（Firefox 若占用可用插入菜单或 /）'],
+  [`${COMMAND_KEY}+Shift+H`, '分隔线'],
+  [`${COMMAND_KEY} \\`, '清除行内格式'],
+  [`${COMMAND_KEY} /`, '切换即时排版与 Markdown 源码'],
+  [`${COMMAND_KEY} S`, '保存笔记 / 应用改写']
 ];
 
 /* 换主题时渐变的颜色令牌。自定义属性要先登记成“颜色”，浏览器才知道怎么在两个值之间过渡。
@@ -121,7 +137,7 @@ export function setupSettings() {
   const status = h('p.zx-status', { role: 'status' });
   const picker = h('input', { type: 'file', accept: 'application/json', hidden: true });
   picker.addEventListener('change', async () => {
-    status.textContent = restore(await picker.files[0].text());
+    if (picker.files[0]) status.textContent = await restore(await picker.files[0].text());
     picker.value = '';
   });
   const action = (label, onClick) => {
@@ -147,7 +163,9 @@ export function setupSettings() {
           null,
           action('导出备份', backup),
           action('从备份恢复', () => picker.click()),
-          action('清除记录', clear),
+          action('清除记录', async () => {
+            status.textContent = await clear();
+          }),
           picker,
           status
         )
@@ -155,11 +173,21 @@ export function setupSettings() {
       h(
         'fieldset.zx-field',
         null,
-        h('legend', null, '快捷键'),
+        h('legend', null, '阅读快捷键'),
         h(
           'dl.zx-keys',
           null,
           SHORTCUTS.map(([key, text]) => [h('dt', null, h('kbd', null, key)), h('dd', null, text)])
+        )
+      ),
+      h(
+        'fieldset.zx-field',
+        null,
+        h('legend', null, '笔记编辑器快捷键（即时排版支持输入 / 唤出快速插入）'),
+        h(
+          'dl.zx-keys',
+          null,
+          EDITOR_SHORTCUTS.map(([key, text]) => [h('dt', null, h('kbd', null, key)), h('dd', null, text)])
         )
       )
     )
@@ -181,7 +209,7 @@ function summarize(data) {
 }
 
 /** 读入备份文件。文件来自读者，内容不可信：先校验，再请读者确认，最后一次写入。返回给读者看的结果。 */
-function restore(text) {
+async function restore(text) {
   let payload;
   try {
     payload = JSON.parse(text);
@@ -197,13 +225,16 @@ function restore(text) {
     `恢复会替换这门课现在的学习记录（${summarize(record())}）。继续吗？`
   ].join('\n');
   if (!confirm(question)) return '没有恢复。';
+  if (!(await beforeNoteRecordChange())) return '请先完成笔记输入并处理未保存的草稿。';
   if (!saveRecord(payload.record)) return '写入失败：浏览器不允许保存数据。';
   rebuild();
   return '已恢复，正在刷新页面。';
 }
 
-function clear() {
-  if (!confirm('清除这门课的全部学习记录？这一步无法撤销。')) return;
-  saveRecord(null);
+async function clear() {
+  if (!confirm('清除这门课的全部学习记录？这一步无法撤销。')) return '';
+  if (!(await beforeNoteRecordChange())) return '请先完成笔记输入并处理未保存的草稿。';
+  if (!saveRecord(null)) return '写入失败：浏览器不允许保存数据。';
   rebuild();
+  return '已清除，正在刷新页面。';
 }

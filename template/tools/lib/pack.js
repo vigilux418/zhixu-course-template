@@ -66,28 +66,35 @@ const PLACEHOLDERS = {
 
 /**
  * 关掉脚本时读的那一份：一页 <main> 里面的内容，原样。
- * 图片、音频和视频不再嵌一遍（那样文件要大一倍），换成一句说明；内联的 SVG 是正文的一部分，照常显示。
+ * 图片、音视频与图件载荷只嵌入一次。静态内联 SVG 与图意摘要照常显示。
  */
 function plainBody(source) {
   const doc = parse(source);
   const main = [...descendants(doc.root)].find((element) => element.name === 'main');
-  const edits = [...descendants(main)]
+  const elements = [...descendants(main)];
+  const edits = elements
     .filter((element) => element.name === 'img' || element.name in PLACEHOLDERS)
     .map((element) => ({
       start: element.offset,
       // 图片没有结束标签；音频和视频连同结束标签一起换掉
       end: element.name === 'img' ? element.contentStart : source.indexOf('>', element.contentEnd) + 1,
       text: element.name === 'img' ? `（图：${escapeHtml(attr(element, 'alt'))}）` : PLACEHOLDERS[element.name]
-    }))
-    .map((edit) => ({
-      ...edit,
-      start: edit.start - main.contentStart,
-      end: edit.end - main.contentStart
     }));
-  return applyEdits(source.slice(main.contentStart, main.contentEnd), edits);
+  for (const figure of elements.filter((element) => element.name === 'figure' && getAttr(element, 'data-zx-visual'))) {
+    for (const name of ['data-zx-visual', 'data-visual-height', 'data-visual-libs']) {
+      const attribute = getAttr(figure, name);
+      if (attribute) edits.push({ start: attribute.offset, end: attribute.end, text: '' });
+    }
+  }
+  const relative = edits.map((edit) => ({
+    ...edit,
+    start: edit.start - main.contentStart,
+    end: edit.end - main.contentStart
+  }));
+  return applyEdits(source.slice(main.contentStart, main.contentEnd), relative);
 }
 
-/** 全课用到的第三方文件：有代码就带上着色库和用到的语言，有公式就带上 KaTeX。 */
+/** 全课用到的第三方文件。讲义笔记可以写公式，即使正文没有用到 KaTeX。 */
 function vendorFiles(lessons, templateDir) {
   const files = {};
   const elements = lessons.flatMap((lesson) => lesson.elements);
@@ -99,10 +106,25 @@ function vendorFiles(lessons, templateDir) {
       if (isFile(path.join(templateDir, name))) files[name] = engineFile(templateDir, name);
     }
   }
-  if (elements.some((element) => hasClass(element, 'math'))) {
+  if (lessons.length) {
     const dir = path.join(templateDir, 'vendor', 'katex');
     files['vendor/katex/katex.min.css'] = inlineFonts(engineFile(templateDir, 'vendor/katex/katex.min.css'), dir);
     files['vendor/katex/katex.min.js'] = engineFile(templateDir, 'vendor/katex/katex.min.js');
+    for (const name of ['editor.js', 'editor.css', 'mermaid.js']) {
+      files[`vendor/notes/${name}`] = engineFile(templateDir, `vendor/notes/${name}`);
+    }
+  }
+  const visualLibs = new Set();
+  for (const element of elements) {
+    if (element.name !== 'figure' || !getAttr(element, 'data-zx-visual')) continue;
+    for (const name of (attr(element, 'data-visual-libs') || '').split(',')) {
+      const token = name.trim();
+      if (['d3', 'dagre', 'ui'].includes(token)) visualLibs.add(token);
+    }
+  }
+  for (const lib of [...visualLibs].sort()) {
+    const rel = `vendor/visual/${lib}.js`;
+    if (isFile(path.join(templateDir, rel))) files[rel] = engineFile(templateDir, rel);
   }
   return files;
 }
@@ -118,6 +140,10 @@ function licenseBlock(templateDir, files) {
   ];
   if ('vendor/katex/katex.min.js' in files) names.push('vendor/katex/LICENSE', 'fonts/OFL-KaTeX.txt');
   if ('vendor/highlight/highlight.min.js' in files) names.push('vendor/highlight/LICENSE');
+  if ('vendor/notes/editor.js' in files) names.push('vendor/notes/LICENSES.txt');
+  if ('vendor/notes/mermaid.js' in files) names.push('vendor/notes/MERMAID-LICENSES.txt');
+  if ('vendor/visual/d3.js' in files) names.push('vendor/visual/D3-LICENSE.txt');
+  if ('vendor/visual/dagre.js' in files) names.push('vendor/visual/DAGRE-LICENSE.txt');
   const notices = names.map((name) => `[template/${name}]\n${engineFile(templateDir, name).trimEnd()}`).join('\n\n');
   if (/<!--|--!?>/.test(notices)) throw new Error('许可文本含有 HTML 注释分隔符，无法嵌入单文件');
   return `<!-- zx-licenses\n${notices}\n-->`;
@@ -175,6 +201,7 @@ function pack(root, { templateDir = TEMPLATE_DIR } = {}) {
     '<head>',
     '<meta charset="utf-8">',
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
+    '<meta http-equiv="Content-Security-Policy" content="frame-src \'none\'">',
     `<title>${escapeHtml(course.title)}</title>`,
     `<style>${css}</style>`,
     `<script type="application/json" id="zx-pack">${data}</script>`,

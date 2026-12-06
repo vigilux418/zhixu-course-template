@@ -226,6 +226,8 @@ test('用到的变量都有定义，定义的令牌都被用到', () => {
   const usedInCss = new Set(
     declarations.flatMap(({ value }) => [...value.matchAll(/var\((--[\w-]+)/g)].map((match) => match[1]))
   );
+  const editorCss = fs.readFileSync(path.join(__dirname, '../src/editor/editor.css'), 'utf8');
+  for (const [, name] of editorCss.matchAll(/var\((--[\w-]+)/g)) usedInCss.add(name);
   const usedInJs = new Set([...js.matchAll(/(--[\w-]+)/g)].map((match) => match[1]));
 
   assert.deepStrictEqual(

@@ -54,6 +54,12 @@
   --em-xs: 0.75em;
   --em-sm: 0.88em;
   --em-math: 1.1em;
+  --note-h1: 1.75em;
+  --note-h2: 1.42em;
+  --note-h3: 1.24em;
+  --note-h4: 1.14em;
+  --note-h5: 1.06em;
+  --note-h6: 1em;
   --svg-sm: 12px;
   --svg-md: 14px;
   --svg-lg: 16px;
@@ -237,6 +243,45 @@ html[data-theme='dark'] {
 
 html[data-font='sans'] {
   --font-read: var(--font-sans);
+}
+
+/* Local notebook palettes use the book's licensed serif and keep independent contrast. */
+.zx-notebook[data-note-theme='latex'] {
+  color-scheme: light;
+  --note-paper: #fcfaf4;
+  --note-wash: #f1ece0;
+  --note-ink: #282626;
+  --note-muted: #60584c;
+  --note-rule: #ccc4b1;
+  --note-accent: #234e78;
+  --note-on-accent: #ffffff;
+  --note-code-comment: #665d50;
+  --note-code-keyword: #8b2967;
+  --note-code-string: #226247;
+  --note-code-number: #804a17;
+  --note-code-title: #234e78;
+  --note-code-type: #5a3f99;
+  --note-code-attr: #0f5f66;
+  --note-font: var(--font-serif);
+}
+
+.zx-notebook[data-note-theme='latex-dark'] {
+  color-scheme: dark;
+  --note-paper: #25262a;
+  --note-wash: #303239;
+  --note-ink: #eae4d8;
+  --note-muted: #bdb9b2;
+  --note-rule: #565860;
+  --note-accent: #b3c9f2;
+  --note-on-accent: #15181d;
+  --note-code-comment: #a9a59d;
+  --note-code-keyword: #f0a0c3;
+  --note-code-string: #9de0b9;
+  --note-code-number: #f4c281;
+  --note-code-title: #9ec0ff;
+  --note-code-type: #c9b8ff;
+  --note-code-attr: #8adbe3;
+  --note-font: var(--font-serif);
 }
 
 /* 普通屏幕（一个 CSS 像素就是一个物理像素）上，常规字重的宋体横笔不到一个像素，读久了发虚。

@@ -46,6 +46,8 @@ node template/tools/zx.js look 05-sorting       # 用本机的 Chrome 或 Edge �
 
 预览与截图的约定：页面启动完成后 `<html>` 上会出现 `zx-ready` 类，此时就是最终状态，没有滚动触发的动画；地址后加 `?theme=light`、`sepia` 或 `dark` 可以临时指定主题；引擎出错时页面顶部直接显示原因，不会白屏。
 
+需要让读者改变参数或逐步推演时，可用 `node template/tools/zx.js visual` 验收独立交互图。先按[交互图工具](visual-guide.md)写本地图件和行为清单，再将 `--emit` 输出的 `figure` 放入小节。
+
 ## 3. 课程清单 `course/course.js`
 
 ```js
@@ -463,6 +465,8 @@ window.ZHIXU_COURSE = {
 ## 6. 规则
 
 1. **编号与 id**：`<main>` 直属的 `<section>` 必须有 `id`（`recap` 除外）。`id` 用小写字母、数字、连字符，以字母开头，在同一页内唯一，不能以 `zx-` 开头。需要被引用的图、表、例题、公式也加上 `id`。
+
+   修订已有课程时，给需要跨小节移动的段落或叶子列表项保留原 `id` 和文字，方便读者找回批注。确需改讲义文件名时，可在 `course/course.js` 增加映射 `annotationAliases: { "01-old.html": "01-new.html" }`，保留读者批注与原讲义的关联。
 2. **转义**：正文里的 `<` 写成 `&lt;`，`&` 写成 `&amp;`，链接地址里的 `&` 也一样。字符实体只用常见的几个（`&lt;` `&gt;` `&amp;` `&quot;` `&nbsp;` 等）。
 3. **标签闭合**：除 `<br>`、`<img>`、`<hr>`、`<meta>`、`<link>` 这类空元素外，每个标签都要显式闭合。`<p>` 里不能放块级元素。
 4. **不允许**：`<script>`、`<style>`、`style="…"`、`onclick` 等事件属性、`<iframe>`、外链的图片、音视频与字体、正文里的第二个 `<h1>`、本契约之外的类名。

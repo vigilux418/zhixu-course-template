@@ -34,6 +34,15 @@ export function update(change) {
 /** 整份替换（恢复备份）；传入 null 即清空。返回是否写入成功。 */
 export const saveRecord = persist;
 
+/** 讲级笔记继续用旧格式。先比较底稿，检测到来自另一标签页的更新就不动记录。 */
+export function saveLectureNote(file, baseline, markdown) {
+  const data = record();
+  if ((data.notes[file] ?? '') !== baseline) return 'conflict';
+  if (markdown) data.notes[file] = markdown;
+  else delete data.notes[file];
+  return persist(data) ? 'saved' : 'unavailable';
+}
+
 /** 别的标签页改了这门课的记录时，调用 listener。signal 跟着调用它的那一页一起失效。 */
 export function onRemoteChange(listener, signal) {
   addEventListener(
