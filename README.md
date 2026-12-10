@@ -89,15 +89,15 @@ node engine/tests/e2e/run.js    # 端到端验收：Chromium、Firefox、WebKit 
 
 **浏览器与验证边界。** 桌面基线为 Chromium 和 Edge 120 以上、Firefox 140 以上、Safari 17.4 以上。验收在 Windows 11 的 Playwright Chromium、Firefox、WebKit 三个内核里完成（含双交付形态与移动视口）；基线最旧内核（Chromium 120.0.6099、Firefox 140.0.2、WebKit 17.4）已实际走过一遍：文件夹和导出的单文件两种形态，手机和宽屏两种尺寸，启动、代码着色、公式、内置字体、版面体检、翻页、搜索落到命中处、笔记重开还在、旁注、小测、换主题、目录都正常，控制台没有报错。更旧的内核不检测、不降级。四处是渐进增强，不支持的内核里自动没有：翻页时新旧两页的交叉淡入（Firefox 没有；导出的单文件在页面里换页，也没有）、浮层关闭时的淡出（只有 Chromium 有）、打印稿的页眉和页码（只有 Chromium 有）、浮层背后那层变暗的遮罩（Chromium 和 Edge 120 上实测没有；按 Chromium 的发布说明，从 122 起才有）。**未纳入本版实测的范围**：真机 iOS / Safari、macOS / Linux 命令行环境；Android 手机经文件管理器通过 `content://` 打开单文件的行为沿用历史修复设计，待使用本版最终单文件在原设备上补验换讲、前后退与刷新后再列入正式真机支持清单。
 
-**`v6.3.0` 体积基线（按 1 KiB = 1,024 字节、1 MiB = 1,048,576 字节实测计量；对比 `v6.1.0-lts` 导出的 10.4 MiB）。**
+**`v6.3.1` 体积基线（按 1 KiB = 1,024 字节、1 MiB = 1,048,576 字节实测计量；对比 `v6.1.0-lts` 导出的 10.4 MiB）。**
 
 | 口径                     | 大小      | 说明                                                                                              |
 | ------------------------ | --------- | ------------------------------------------------------------------------------------------------- |
-| 引擎自己的样式和脚本     | 0.39 MiB  | `zhixu.css` 106.2 KiB、`app.js` 281.7 KiB、`zhixu.js` 14.7 KiB，未压缩                            |
+| 引擎自己的样式和脚本     | 0.39 MiB  | `zhixu.css` 106.3 KiB、`app.js` 281.7 KiB、`zhixu.js` 14.7 KiB，未压缩                            |
 | 笔记编辑器与离线 Mermaid | 2.91 MiB  | `editor.js` 765.6 KiB（gzip+Base64，原 1,694.6 KiB）、`editor.css` 34.4 KiB、`mermaid.js` 2.12 MiB |
 | 交互图共享库目录         | 1.25 MiB  | `template/vendor/visual/`（D3、Dagre、`ui.css`、字体内联 KaTeX）；**未用到时不进 `zx pack` 单文件** |
 | 一门可以直接复制走的课程 | 13.70 MiB | 示例课四讲加 `template/`（含字体 7.0 MiB、KaTeX/highlight 1.5 MiB、笔记引擎、交互图共享库与工具） |
-| 完整母版                 | 15.45 MiB | 再加上 `engine/` 与 `skills/`，不含 `node_modules`、`export/`、`.out/`、`.git/`                   |
+| 完整母版                 | 15.46 MiB | 再加上 `engine/` 与 `skills/`，不含 `node_modules`、`export/`、`.out/`、`.git/`                   |
 | 导出的单文件             | 13.76 MiB | 示例课 `export/算法与问题求解.html`（含全部实际内置组件许可；未用交互图共享库，零额外打包）        |
 
 打开一讲实际载入的文件：有代码也有公式的第 2 讲是 14 个文件、7.6 MiB，其中正文和楷体两个字体 7.0 MiB；首页是 9 个文件、7.1 MiB。字体用的是 WOFF 而不是更小的 WOFF2：文件都在本地磁盘上，省下的字节换不来时间，解码却是每翻一页都要做一遍（实测见 `engine/fonts/README.md`）。

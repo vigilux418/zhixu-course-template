@@ -3920,7 +3920,7 @@ figure[data-zx-visual] {
   background: var(--paper);
 }
 
-figure[data-zx-visual] > img[data-visual-snapshot] {
+figure[data-zx-visual] img[data-visual-snapshot] {
   display: block;
   width: 100%;
   height: auto;
@@ -3928,8 +3928,8 @@ figure[data-zx-visual] > img[data-visual-snapshot] {
   border-radius: var(--r-2);
 }
 
-.zx-visual-ready > [data-visual-fallback],
-.zx-visual-ready > [data-visual-snapshot] {
+figure[data-zx-visual].zx-visual-ready [data-visual-fallback],
+figure[data-zx-visual].zx-visual-ready [data-visual-snapshot] {
   display: none;
 }
 
@@ -4651,8 +4651,8 @@ li > .zx-revision-blocks {
     display: none;
   }
 
-  .zx-visual-ready > [data-visual-fallback],
-  .zx-visual-ready > [data-visual-snapshot] {
+  figure[data-zx-visual].zx-visual-ready [data-visual-fallback],
+  figure[data-zx-visual].zx-visual-ready [data-visual-snapshot] {
     display: block;
   }
 }

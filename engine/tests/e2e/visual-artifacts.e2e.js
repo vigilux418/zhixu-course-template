@@ -48,6 +48,7 @@ test('读者在真实课程中操作独立交互图，打印保留摘要', async
   });
   const page = await open(context, root, 'a.html');
   await page.locator('#visual-accumulate.zx-visual-ready').waitFor();
+  assert.equal(await page.locator('#visual-accumulate [data-visual-fallback]').isVisible(), false);
   const widget = page.frameLocator('.zx-visual-frame');
   await widget.getByLabel('增加量').fill('3');
   await widget.getByRole('button', { name: '累加' }).click();
@@ -114,6 +115,9 @@ test('共享库 zx:katex / zx:dagre / zx:ui 在双形态离线渲染，运行时
   });
   const page = await open(context, root, 'a.html');
   await page.locator('#visual-shared-demo.zx-visual-ready').waitFor();
+  assert.equal(await page.locator('#visual-shared-demo .zx-visual-frame').isVisible(), true);
+  assert.equal(await page.locator('#visual-shared-demo [data-visual-snapshot]').isVisible(), false);
+  assert.equal(await page.locator('#visual-shared-demo [data-visual-fallback]').isVisible(), false);
   const widget = page.frameLocator('#visual-shared-demo .zx-visual-frame');
   assert.equal(await widget.locator('#pos').innerText(), 'laid-out');
   assert.equal(await widget.locator('#eq .katex').count(), 1);
@@ -130,6 +134,20 @@ test('共享库 zx:katex / zx:dagre / zx:ui 在双形态离线渲染，运行时
   assert.equal(await page.locator('#visual-shared-demo .zx-visual-frame').count(), 1);
   await page.locator('#visual-shared-demo .zx-visual-reload').click();
   await page.locator('#visual-shared-demo .zx-visual-notice').waitFor({ state: 'hidden' });
+  await page.locator('#visual-shared-demo.zx-visual-ready').waitFor();
+  assert.equal(await page.locator('#visual-shared-demo [data-visual-snapshot]').isVisible(), false);
+  assert.equal(await page.locator('#visual-shared-demo [data-visual-fallback]').isVisible(), false);
+
+  // Ready figure: print hides iframe and restores snapshot + fallback; returning to screen re-hides both.
+  await page.emulateMedia({ media: 'print' });
+  assert.equal(await page.locator('#visual-shared-demo.zx-visual-ready').count(), 1);
+  assert.equal(await page.locator('#visual-shared-demo .zx-visual-frame').isVisible(), false);
+  assert.equal(await page.locator('#visual-shared-demo [data-visual-snapshot]').isVisible(), true);
+  assert.equal(await page.locator('#visual-shared-demo [data-visual-fallback]').isVisible(), true);
+  await page.emulateMedia({ media: 'screen' });
+  assert.equal(await page.locator('#visual-shared-demo .zx-visual-frame').isVisible(), true);
+  assert.equal(await page.locator('#visual-shared-demo [data-visual-snapshot]').isVisible(), false);
+  assert.equal(await page.locator('#visual-shared-demo [data-visual-fallback]').isVisible(), false);
 
   // V-01 defense-in-depth: tampered payload missing CSP meta is still strictly inspected; external JS navigation & fetch are blocked by host frame-src 'none' + iframe CSP.
   const navProbe = gzipSync(
@@ -162,6 +180,8 @@ test('共享库 zx:katex / zx:dagre / zx:ui 在双形态离线渲染，运行时
   // Reload a fresh iframe to verify JS location.href self-navigation is also blocked by host frame-src 'none'.
   const navJsPage = await open(context, root, 'a.html');
   await navJsPage.locator('#visual-shared-demo.zx-visual-ready').waitFor();
+  assert.equal(await navJsPage.locator('#visual-shared-demo [data-visual-snapshot]').isVisible(), false);
+  assert.equal(await navJsPage.locator('#visual-shared-demo [data-visual-fallback]').isVisible(), false);
   await navJsPage.frameLocator('#visual-shared-demo .zx-visual-frame').locator('#boom').click();
   await navJsPage.locator('#visual-shared-demo .zx-visual-notice').waitFor();
   await navJsPage.evaluate((payload) => {
@@ -249,6 +269,7 @@ test('共享库 zx:katex / zx:dagre / zx:ui 在双形态离线渲染，运行时
     await bp.waitForTimeout(200);
     if (itemCase.reject) {
       assert.equal(await bp.locator('#visual-shared-demo .zx-visual-frame').count(), 0);
+      assert.equal(await bp.locator('#visual-shared-demo [data-visual-snapshot]').isVisible(), true);
       assert.equal(await bp.locator('#visual-shared-demo [data-visual-fallback]').isVisible(), true);
     } else {
       const srcdoc = await bp.locator('#visual-shared-demo .zx-visual-frame').getAttribute('srcdoc');
@@ -258,8 +279,9 @@ test('共享库 zx:katex / zx:dagre / zx:ui 在双形态离线渲染，运行时
   }
   assert.deepEqual(remote, [], '运行时 DOMParser + 严格 CSP 必须拦截一切外链与绕过载荷');
 
-  // Print keeps snapshot and fallback visible while hiding iframe.
+  // Unready figure (no zx-visual-ready after navProbe reload): print still hides iframe and keeps snapshot + fallback visible.
   await page.emulateMedia({ media: 'print' });
+  assert.equal(await page.locator('#visual-shared-demo .zx-visual-frame').isVisible(), false);
   assert.equal(await page.locator('#visual-shared-demo [data-visual-snapshot]').isVisible(), true);
   assert.equal(await page.locator('#visual-shared-demo [data-visual-fallback]').isVisible(), true);
   await context.close();

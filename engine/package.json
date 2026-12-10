@@ -1,6 +1,6 @@
 {
   "name": "zhixu-engine",
-  "version": "6.3.0",
+  "version": "6.3.1",
   "private": true,
   "license": "MIT",
   "description": "知序课程模板的引擎与维护测试。写课不需要安装任何依赖。",

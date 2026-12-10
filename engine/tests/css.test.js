@@ -354,3 +354,90 @@ test('没有死类名：zx- 类都由脚本产生，其余类都在写作契约�
   });
   assert.deepStrictEqual(dead, []);
 });
+
+test('交互图就绪隐藏与打印恢复的选择器特异性不倒挂', () => {
+  const specificity = (selector) => {
+    const clean = selector.replace(/:where\([^)]*\)/g, '');
+    const ids = (clean.match(/#[\w-]+/g) || []).length;
+    const attrsAndClasses = (clean.match(/\.[\w-]+|\[[^\]]+\]|(?<!:):[\w-]+/g) || []).length;
+    const stripped = clean
+      .replace(/\[[^\]]+\]/g, ' ')
+      .replace(/::?[\w-]+(\([^)]*\))?/g, ' ')
+      .replace(/[.#][\w-]+/g, ' ');
+    const types = (stripped.match(/\b[a-zA-Z][\w-]*\b/g) || []).length;
+    return [ids, attrsAndClasses, types];
+  };
+  const compare = (a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
+  const displayEntries = styleRules.flatMap((rule, order) => {
+    const decl = rule.declarations.find((text) => text.startsWith('display:'));
+    if (!decl) return [];
+    const value = decl.slice('display:'.length).trim();
+    return splitSelectors(rule.prelude).map((selector) => ({
+      order,
+      context: rule.context,
+      selector,
+      value,
+      spec: specificity(selector)
+    }));
+  });
+
+  for (const attr of ['[data-visual-snapshot]', '[data-visual-fallback]']) {
+    const baseShow = displayEntries.filter(
+      (entry) =>
+        entry.context === '' &&
+        entry.selector.includes(attr) &&
+        !entry.selector.includes('.zx-visual-ready') &&
+        entry.value !== 'none'
+    );
+    const readyHide = displayEntries.filter(
+      (entry) =>
+        entry.context === '' &&
+        entry.selector.includes('.zx-visual-ready') &&
+        entry.selector.includes(attr) &&
+        entry.value === 'none'
+    );
+    const printShow = displayEntries.filter(
+      (entry) =>
+        entry.context === '@media print' &&
+        entry.selector.includes('.zx-visual-ready') &&
+        entry.selector.includes(attr) &&
+        entry.value !== 'none'
+    );
+    assert.ok(readyHide.length > 0, `缺少屏幕态隐藏规则：${attr}`);
+    assert.ok(printShow.length > 0, `缺少打印态恢复规则：${attr}`);
+    for (const hide of readyHide) {
+      for (const show of baseShow) {
+        const diff = compare(hide.spec, show.spec);
+        assert.ok(
+          diff > 0 || (diff === 0 && hide.order > show.order),
+          `屏幕态隐藏规则 ${hide.selector} (${hide.spec}) 压不住 ${show.selector} (${show.spec})`
+        );
+      }
+      for (const print of printShow) {
+        const diff = compare(print.spec, hide.spec);
+        assert.ok(
+          print.value.includes('!important') || diff > 0 || (diff === 0 && print.order > hide.order),
+          `打印态恢复规则 ${print.selector} (${print.spec}) 压不住 ${hide.selector} (${hide.spec})`
+        );
+      }
+    }
+  }
+
+  const frameShow = displayEntries.filter(
+    (entry) => entry.context === '' && entry.selector.includes('.zx-visual-frame') && entry.value !== 'none'
+  );
+  const framePrintHide = displayEntries.filter(
+    (entry) =>
+      entry.context === '@media print' && entry.selector.includes('.zx-visual-frame') && entry.value.startsWith('none')
+  );
+  assert.ok(framePrintHide.length > 0, '缺少交互图框架的打印隐藏规则');
+  for (const hide of framePrintHide) {
+    for (const show of frameShow) {
+      const diff = compare(hide.spec, show.spec);
+      assert.ok(
+        hide.value.includes('!important') || diff > 0 || (diff === 0 && hide.order > show.order),
+        `打印隐藏规则 ${hide.selector} (${hide.spec}) 压不住 ${show.selector} (${show.spec})`
+      );
+    }
+  }
+});
