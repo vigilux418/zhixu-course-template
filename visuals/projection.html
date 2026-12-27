@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>垂足会落在哪一边？</title>
+    <link rel="stylesheet" href="zx:ui" />
+    <script src="zx:draw"></script>
+    <style>
+      .zxv {
+        max-width: 680px;
+        margin: auto;
+      }
+      h2,
+      p {
+        margin: 0;
+      }
+      .zxv-title {
+        font-size: 18px;
+      }
+      header p {
+        margin-top: 4px;
+        color: var(--visual-text);
+      }
+      label {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        font-weight: 600;
+      }
+      input {
+        min-width: 0;
+        flex: 1;
+        accent-color: var(--visual-accent);
+        height: 32px;
+      }
+      #point {
+        min-width: 6em;
+      }
+      #graph {
+        cursor: ew-resize;
+        touch-action: pan-y;
+      }
+      #graph [data-vector='vector'] path:first-child {
+        stroke-width: 2.5;
+      }
+      #graph svg {
+        margin: auto;
+      }
+      #calc {
+        padding: 10px 0 0;
+        border-top: 1px solid var(--visual-rule);
+        display: flex;
+        gap: 6px 16px;
+        flex-wrap: wrap;
+      }
+      #foot {
+        color: var(--visual-mark);
+        font-weight: 700;
+      }
+      #explain {
+        min-height: 3.3em;
+        color: var(--visual-text);
+      }
+      .zxv-btn {
+        flex: 1;
+      }
+      @media (max-width: 400px) {
+        header p {
+          font-size: 13px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="zxv">
+      <header>
+        <h2 class="zxv-title">垂足会落在哪一边？</h2>
+        <p>左右拖动蓝色向量 v。投到水平线时，哪里能让 p 为零？换成竖直线呢？</p>
+      </header>
+      <div class="zxv-bar" role="group" aria-label="向量 u 的方向">
+        <button class="zxv-btn" id="flat">水平</button>
+        <button class="zxv-btn" id="tilt">斜向</button>
+        <button class="zxv-btn" id="up">竖直</button>
+      </div>
+      <label
+        ><span id="point"></span
+        ><input id="x" aria-label="向量 v 的横坐标" type="range" min="-4" max="4" value="2" step="1"
+      /></label>
+      <div id="graph"></div>
+      <div id="calc" aria-live="polite"><span id="axis"></span><span id="foot"></span><span id="scale"></span></div>
+      <p id="explain"></p>
+    </main>
+    <script>
+      const byId = (id) => document.getElementById(id);
+      const choices = { flat: [3, 0], tilt: [2, 2], up: [0, 3] };
+      let direction = 'flat',
+        width = 0;
+      function update() {
+        const [a, b] = choices[direction];
+        const x = Number(byId('x').value),
+          y = 3;
+        const dot = x * a + y * b,
+          divisor = a * a + b * b;
+        const px = (dot * a) / divisor,
+          py = (dot * b) / divisor;
+        const point = `v = (${x}, 3)`;
+        const axis = `u = (${a}, ${b})`;
+        const foot = `p = (${px}, ${py})`;
+        byId('point').textContent = point;
+        byId('axis').textContent = axis;
+        byId('foot').textContent = foot;
+        byId('scale').textContent = `p = (${dot}/${divisor}) u`;
+        byId('explain').textContent =
+          direction === 'up'
+            ? '竖直分量始终是 3，投影 p 与 u 重合。只改变横坐标不能让 p 为零。'
+            : dot === 0
+              ? '点积为零，垂足在原点。蓝色向量仍有长度。'
+              : px === x && py === y
+                ? 'v 已在直线上，投影与 v 重合。'
+                : `点积为${dot < 0 ? '负，投影与 u 反向' : '正，投影与 u 同向'}。连接两个端点的线段与 u 垂直。`;
+        for (const key of Object.keys(choices)) byId(key).setAttribute('aria-pressed', String(key === direction));
+        width = byId('graph').clientWidth;
+        byId('graph').innerHTML = ZXDraw.svg(
+          {
+            kind: 'projection',
+            vector: [x, y],
+            onto: [a, b],
+            radius: 5,
+            values: false,
+            alt: `${point} 在 ${axis} 上的投影为 ${foot}`
+          },
+          Math.max(230, width)
+        );
+      }
+      for (const key of Object.keys(choices))
+        byId(key).onclick = () => {
+          direction = key;
+          update();
+        };
+      // Work in the SVG viewBox, including any offset and CSS scaling.
+      const graph = byId('graph');
+      function move(event) {
+        const svg = graph.querySelector('svg');
+        const vector = svg.querySelector('[data-vector=vector]').dataset;
+        const p = new DOMPoint(event.clientX, event.clientY).matrixTransform(svg.getScreenCTM().inverse());
+        const value = Math.max(-4, Math.min(4, Math.round((p.x - Number(vector.originX)) / Number(vector.scale))));
+        if (Number.isFinite(value) && value !== Number(byId('x').value)) {
+          byId('x').value = value;
+          update();
+        }
+      }
+      graph.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0 || !e.isPrimary) return;
+        graph.setPointerCapture(e.pointerId);
+        move(e);
+      });
+      graph.addEventListener('pointermove', (e) => {
+        if (graph.hasPointerCapture(e.pointerId)) move(e);
+      });
+      byId('x').oninput = update;
+      new ResizeObserver(() => {
+        if (width !== byId('graph').clientWidth) update();
+      }).observe(byId('graph'));
+      update();
+    </script>
+  </body>
+</html>

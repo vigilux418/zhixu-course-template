@@ -106,7 +106,7 @@ function vendorFiles(lessons, templateDir) {
     if (element.name !== 'figure' || !getAttr(element, 'data-zx-visual')) continue;
     for (const name of (attr(element, 'data-visual-libs') || '').split(',')) {
       const token = name.trim();
-      if (['d3', 'dagre', 'ui', 'draw'].includes(token)) visualLibs.add(token);
+      if (['d3', 'dagre', 'ui', 'draw', 'trace'].includes(token)) visualLibs.add(token);
     }
   }
   for (const lib of [...visualLibs].sort()) {

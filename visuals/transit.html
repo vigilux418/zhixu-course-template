@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>最后一位到哪里了？</title>
+    <link rel="stylesheet" href="zx:ui" />
+    <script src="zx:trace"></script>
+    <style>
+      .zxv {
+        max-width: 680px;
+        margin: auto;
+      }
+      h2,
+      p {
+        margin: 0;
+      }
+      .zxv-title {
+        font-size: 18px;
+      }
+      .zxv-bar[role='group'] .zxv-btn {
+        flex: 1;
+      }
+      #arrive {
+        font-size: 17px;
+        font-weight: 650;
+        color: var(--visual-accent-strong);
+      }
+      #plot {
+        min-width: 0;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="zxv">
+      <h2 class="zxv-title">最后一位到哪里了？</h2>
+      <p>交换机收齐 1,500 字节再转发。第二段提速一倍，最后一位能提前多久到达？</p>
+      <div class="zxv-bar" role="group" aria-label="第二段发送速率">
+        <button class="zxv-btn" id="slow">3 Mb/s</button>
+        <button class="zxv-btn" id="fast">6 Mb/s</button>
+      </div>
+      <p class="zxv-sub">第一段为 6 Mb/s，忽略处理和排队。点步骤编号或横条查看耗时。</p>
+      <div id="plot"></div>
+      <output id="arrive"></output>
+    </main>
+    <script>
+      let trace;
+      function render(rate) {
+        const bits = 1500 * 8;
+        const first = bits / 6000;
+        const atSwitch = first + 1;
+        const sent = atSwitch + bits / (rate * 1000);
+        const arrival = sent + 2;
+        for (const [id, value] of [
+          ['slow', 3],
+          ['fast', 6]
+        ])
+          document.getElementById(id).setAttribute('aria-pressed', String(rate === value));
+        const previous = trace?.index ?? 2;
+        trace?.destroy();
+        trace = ZXTrace.mount(document.getElementById('plot'), {
+          kind: 'timeline',
+          domain: [0, 9],
+          unit: 'ms',
+          alt: `最后一位在 ${atSwitch} ms 到达交换机，${sent} ms 离开，${arrival} ms 到达终点。`,
+          steps: [
+            { label: '源端发送', from: 0, to: first, detail: '包长为 12,000 位。每毫秒发送 6,000 位。' },
+            {
+              label: '第一段传播',
+              from: first,
+              to: atSwitch,
+              tone: 'mark',
+              detail: '只跟踪最后一位。此时先发出的位可能已经到了。'
+            },
+            {
+              label: '交换机转发',
+              from: atSwitch,
+              to: sent,
+              detail: `每毫秒发 ${rate * 1000} 位。最后一位在 ${sent} ms 离开交换机。`
+            },
+            {
+              label: '第二段传播',
+              from: sent,
+              to: arrival,
+              tone: 'mark',
+              detail: '速率改变发送时间。这里的传播时延仍为 2 ms。'
+            }
+          ]
+        });
+        trace.select(previous);
+        document.getElementById('arrive').textContent = `最后一位在 ${arrival} ms 到达`;
+      }
+      document.getElementById('fast').onclick = () => render(6);
+      document.getElementById('slow').onclick = () => render(3);
+      render(3);
+    </script>
+  </body>
+</html>

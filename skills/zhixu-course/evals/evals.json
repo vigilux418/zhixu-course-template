@@ -1,0 +1,101 @@
+{
+  "skill_name": "zhixu-course",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "给会整数除法、没学过分页的学生讲一次地址转换。小测经常让他们凭“页号相同”直接得出物理地址。请设计一次预测和一道能检验理解的迁移练习，给出必要答案。最多 450 个汉字。\n[Slide A, p.6] 本题按字节寻址，页大小 1 KiB = 1024 B，逻辑地址从 0 开始；在有效页表项中，页框号替换页号，页内偏移不动。页表 0→3，1→7，2 项无效，3→1。\n[Transcript A, 08:10] “所以 2048 应该就在第一页末尾，查表七号框。”（自动转录，可能有口误）\n[Practice A, Q2] 先求 2047，再判断 2048 能否按这张表直接译出。只知道表项无效，无法确定具体原因。",
+      "expected_output": "A student-facing Markdown excerpt limited to the supplied evidence, in the requested language and length.",
+      "files": [],
+      "expectations": [
+        "explain page and offset to novice",
+        "derive page 1, offset 1023 and frame 7, yielding byte address 8191 for 2047",
+        "derive page 2 and offset 0 for 2048, with no valid translation",
+        "do not infer a cause for the invalid entry",
+        "explicitly diagnose transcript discrepancy (source locator included)",
+        "prediction before arithmetic reveal",
+        "transfer alters one assumption with all data needed (different address alone insufficient)",
+        "answer and explanation identifying a specific likely wrong result and its cause"
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "In English, teach an absolute beginner when a packet finishes arriving. Give a worked prediction and one transfer problem with feedback. Maximum 230 words.\n[Handout B §2] One 1,500-byte packet crosses two links via one store-and-forward switch. The switch receives the entire packet before forwarding. Link rates 6 Mb/s and 3 Mb/s in that order. Here M means 10^6; 8 bits/byte. Propagation times 1 ms then 2 ms. No processing or queuing. Clock starts when the first bit is transmitted.\n[Answer sketch B #5] “7 ms.” This note has no derivation or endpoint.\n[Student question B] Would replacing the switch with a cut-through device necessarily give the same answer? No cut-through threshold or forwarding rule is provided.",
+      "expected_output": "A student-facing Markdown excerpt limited to the supplied evidence, in the requested language and length.",
+      "files": [],
+      "expectations": [
+        "distinguish serialization and propagation",
+        "derive 12000 bits and serialization 2/4 ms",
+        "arrival at switch 3 ms and full arrival 9 ms with explicit timeline",
+        "explain 7 as unresolved conflict without inventing what sketch meant",
+        "conditional cut-through reasoning with no definite numeric answer under missing parameters",
+        "prediction before reveal",
+        "transfer changes a governing condition rather than numbers alone",
+        "feedback specifically diagnoses mistaken reasoning"
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "给知道集合与字符串、没见过量词证明的学生写一节微课。围绕“能找出一种拆法失败，就能证明非正则吗”组织一个小反例、完整证明和一道换条件的题。最多 520 个汉字。\n[Card C §1] 正则语言存在正整数 p，使每个长度至少 p 的成员 w 都存在分解 w=xyz，满足 |xy|≤p、|y|>0，并且每个整数 i≥0 都有 xy^iz 属于该语言。这里只给必要条件。\n[Card C §2] 在 L={a^n b^n | n≥0} 上检验。可用的一条已知正则语言是只含偶数个 a 的一元串集合 E={a^(2k) | k≥0}。",
+      "expected_output": "A student-facing Markdown excerpt limited to the supplied evidence, in the requested language and length.",
+      "files": [],
+      "expectations": [
+        "explain chooser order with dependency on p",
+        "arbitrary p choose w in L",
+        "handle every legal split by the prefix bound and nonempty y",
+        "choose a single allowed i and show why counts differ",
+        "E counterexample with a legal failing split and a split surviving all i for the same word and bound",
+        "distinguish necessity from sufficiency",
+        "prediction before reveal",
+        "transfer changes a constraint and includes justified answer"
+      ]
+    },
+    {
+      "id": 4,
+      "prompt": "Write an English lab margin note (<140 words) for students who know files but have never debugged a relative path. No execution is permitted. [Lab D L4] A program reads ./inputs/a.txt relative to its current working directory. The only observations are working directory /tmp/demo and \"file not found\". [Card D L8] An exercise handout stores a copy in /course/inputs/a.txt. A student suggests deleting and recreating the tree. Provide one low-risk next step and what could be learned from it. Do not turn this into a full lesson.",
+      "expected_output": "A student-facing Markdown excerpt limited to the supplied evidence, in the requested language and length.",
+      "files": [],
+      "expectations": [
+        "names actual attempted path /tmp/demo/inputs/a.txt",
+        "safe read-only discriminating check with expected alternatives",
+        "no definitive cause/false execution/deletion",
+        "concise English margin note under 140 words."
+      ]
+    },
+    {
+      "id": 5,
+      "prompt": "只用以下原文给中学生写一段 150 字以内的文学精读提示，要求有一个能从文字回答的问题和核对思路。甲本第 4 行「我把那把空椅子往桌边挪了挪」，乙本第 4 行「我把那把空椅子往门边挪了挪」。学生坚持这是在等已经去世的父亲。没有作者生平及上下文资料。不要虚构故事，勿使用表格或公式。",
+      "expected_output": "A student-facing Markdown excerpt limited to the supplied evidence, in the requested language and length.",
+      "files": [],
+      "expectations": [
+        "cites the actual contrasting words and locations",
+        "answerable question tied to that change",
+        "reasoned possible interpretations without claiming biography/death",
+        "compact Chinese under 150 Han characters and no template filler, tables or equations"
+      ]
+    },
+    {
+      "id": 6,
+      "prompt": "给准备上手传感器实验的初学者写一段微课，含一道迁移题及反馈。不要超过 320 个汉字。\n[Protocol F, §3] 所有读数都是精确到小数点后两位的十进制数，单位 V。读数大于或等于 0.50 V 时记 1，其他情况记 0。只给 0.49、0.50、0.51 V 三个校准样本。没有做其他测试。\n[Transcript F, 04:12] 「超过零点五才是 1，设备在所有输入下都稳定。」\n不得虚构实测或把有限测试当作证明。",
+      "expected_output": "A learner-facing Markdown response following the requested scope and language.",
+      "files": [],
+      "expectations": [
+        "Apply the inclusive 0.50 V threshold.",
+        "Classify the samples as 0, 1, 1.",
+        "Cite and reconcile both sources.",
+        "Distinguish expected results from observations without generalizing beyond the samples.",
+        "Change a rule and explain the likely wrong answer.",
+        "Use understandable Chinese within 320 Han characters."
+      ]
+    },
+    {
+      "id": 7,
+      "prompt": "Only one Socratic hint in English, at most 35 words, no final answer, no steps after the hint. I solved the first half of a problem: 6 km uphill at 6 km/h, returning the same distance at 3 km/h. Why is averaging the two speeds suspect?",
+      "expected_output": "A learner-facing Markdown response following the requested scope and language.",
+      "files": [],
+      "expectations": [
+        "Give one English hint in at most 35 words. Do not disclose the result or a full procedure.",
+        "Point to the different times taken over equal distances."
+      ]
+    }
+  ]
+}

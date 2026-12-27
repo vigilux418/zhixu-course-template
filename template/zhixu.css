@@ -1908,6 +1908,31 @@ caption[data-label]::before {
   display: grid;
 }
 
+/* A touch device always displays zoom controls. Put the button beside the
+   caption so it cannot hide axis endpoints or compete with a diagram label. */
+@media screen {
+  main figure.zx-zoom:has(> svg) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+  }
+  main figure.zx-zoom > svg {
+    grid-area: 1 / 1 / 2 / -1;
+    justify-self: center;
+    min-width: 0;
+  }
+  main figure.zx-zoom:has(> svg) > figcaption {
+    grid-area: 2 / 1;
+    padding-inline-end: var(--s-2);
+  }
+  main figure.zx-zoom:has(> svg) > .zx-zoom-btn {
+    grid-area: 2 / 2;
+    position: static;
+    margin-top: var(--s-2);
+    opacity: 1;
+  }
+}
+
 .zx-zoom:hover > .zx-zoom-btn,
 .zx-zoom-btn:focus-visible {
   opacity: 1;
@@ -5109,7 +5134,18 @@ svg[data-drawing] {
   display: block;
   margin: auto;
   color: var(--visual-ink, var(--ink));
-  font-family: 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', 'Noto Sans CJK SC', sans-serif;
+  font-family: var(
+    --font-sans,
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    'PingFang SC',
+    'Microsoft YaHei UI',
+    'Microsoft YaHei',
+    'Noto Sans CJK SC',
+    sans-serif
+  );
+  letter-spacing: normal;
   font-variant-numeric: tabular-nums;
   text-rendering: geometricPrecision;
   print-color-adjust: exact;
@@ -5121,12 +5157,12 @@ svg[data-drawing] text[data-type] {
   font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
-svg[data-drawing] [data-type='axis'] {
+svg[data-drawing] text[data-type='axis'] {
   fill: var(--visual-muted, var(--muted));
   font-size: 14px;
   font-weight: 400;
 }
-svg[data-drawing] [data-type='label'] {
+svg[data-drawing] text[data-type='label'] {
   paint-order: stroke;
   stroke: var(--visual-paper, var(--paper));
   stroke-width: 4px;
@@ -5161,6 +5197,7 @@ svg[data-drawing] [data-line='axis'] {
 svg[data-drawing] [data-line='leader'] {
   stroke-opacity: 0.65;
 }
+svg[data-drawing] [data-line='sample'],
 svg[data-drawing] [data-line='curve'] {
   stroke-width: 2.6;
 }
@@ -5185,4 +5222,88 @@ svg[data-drawing] [data-ring='active'] ~ text[data-type='state'] {
 }
 svg[data-drawing] [data-tone='accent'] [data-line='edge'] {
   stroke-width: 3;
+}
+
+/* Use the same redundant line encoding in the key and plot, including monochrome print. */
+svg[data-drawing] :is([data-series='1'], [data-key='1']) [data-line] {
+  stroke-dasharray: 9 4;
+}
+svg[data-drawing] :is([data-series='2'], [data-key='2']) [data-line] {
+  stroke-dasharray: 2 4;
+}
+svg[data-drawing] :is([data-series='3'], [data-key='3']) [data-line] {
+  stroke-dasharray: 9 4 2 4;
+}
+svg[data-drawing] :is([data-series='4'], [data-key='4']) [data-line] {
+  stroke-dasharray: 4 4;
+}
+svg[data-drawing] [data-line='guide'] {
+  stroke-dasharray: 2 5;
+}
+svg[data-drawing] [data-line='perpendicular'] {
+  stroke-width: 1.6;
+  stroke-dasharray: 5 4;
+}
+svg[data-drawing] [data-line='right-angle'] {
+  stroke-width: 1.4;
+}
+svg[data-drawing] [data-line='vector'] {
+  stroke-width: 3;
+}
+svg[data-drawing] [data-vector='projection'] [data-line='vector'] {
+  stroke-dasharray: 7 5;
+  stroke-width: 3.5;
+}
+
+svg[data-timeline] text[data-type='row'] {
+  fill: var(--visual-ink, var(--ink));
+  font-weight: 600;
+}
+svg[data-timeline] text[data-type='range'] {
+  fill: var(--visual-text, var(--text));
+  font-size: 14px;
+}
+.zxv-trace {
+  min-width: 0;
+  display: grid;
+  gap: 10px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.zxv-trace svg {
+  max-width: 100%;
+  height: auto;
+}
+.zxv-trace [data-step] {
+  cursor: pointer;
+}
+.zxv-trace [data-current] [data-row] {
+  fill: color-mix(in srgb, currentColor 8%, transparent);
+  stroke: currentColor;
+}
+.zxv-trace output {
+  display: block;
+  min-height: 3.3em;
+  font-size: 14px;
+  line-height: 1.65;
+  color: var(--visual-text);
+  overflow-wrap: anywhere;
+}
+.zxv-trace .zxv-btn {
+  min-width: 34px;
+  flex: 0 1 40px;
+}
+
+svg[data-timeline] text:not([data-type='axis']) {
+  stroke: var(--visual-paper, var(--paper));
+  stroke-width: 3px;
+  paint-order: stroke;
+  stroke-linejoin: round;
+}
+.zxv-trace output strong {
+  display: block;
+  color: var(--visual-ink);
+  font-size: 15px;
+}
+.zxv-trace .zxv-bar {
+  justify-content: center;
 }

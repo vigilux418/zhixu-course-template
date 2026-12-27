@@ -1,6 +1,6 @@
 {
   "name": "zhixu-engine",
-  "version": "6.4.0",
+  "version": "6.5.0",
   "private": true,
   "license": "MIT",
   "description": "Offline course reader and authoring tools for Zhixu.",
@@ -9,7 +9,7 @@
   },
   "scripts": {
     "build": "node build.js",
-    "test": "node --test --test-reporter=dot tests/build.test.js tests/drawing.test.js tests/runtime.test.js tests/notes.test.js",
+    "test": "node --test --test-reporter=dot tests/build.test.js tests/drawing.test.js tests/geometry.test.js tests/author.test.js tests/runtime.test.js tests/notes.test.js",
     "e2e": "node --test tests/reader.test.js",
     "format": "prettier --config .prettierrc.json --ignore-path .prettierignore --write build.js vendor.js notes-vendor.mjs google-visual-tools.mjs src tests ../template/tools",
     "format:check": "prettier --config .prettierrc.json --ignore-path .prettierignore --check build.js vendor.js notes-vendor.mjs google-visual-tools.mjs src tests ../template/tools",

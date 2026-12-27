@@ -13,7 +13,7 @@ const read = (...parts) => fs.readFileSync(path.join(SRC, ...parts), 'utf8').rep
 
 function buildCss() {
   const parts = CSS_ORDER.map((name) => read('css', `${name}.css`).trim());
-  parts.push(read('visual', 'drawing.css').trim());
+  parts.push(read('visual', 'drawing.css').trim(), read('visual', 'trace.css').trim());
   return `/* Zhixu styles (${NOTICE}/css) */\n\n${parts.join('\n\n')}\n`;
 }
 
@@ -66,3 +66,11 @@ function write(name, text) {
 write('zhixu.css', buildCss());
 write('zhixu.js', read('loader.js'));
 write('app.js', buildJs());
+
+// A newly initialized course also carries the tested editorial guide, without requiring a skill installation.
+write(
+  'teaching.md',
+  fs
+    .readFileSync(path.join(__dirname, '..', 'skills', 'zhixu-course', 'references', 'author-prompt.md'), 'utf8')
+    .replace(/\r\n/g, '\n')
+);

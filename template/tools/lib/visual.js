@@ -8,6 +8,7 @@ const { parse, applyEdits, escapeHtml } = require('./html');
 const { attr, getAttr, descendants } = require('./dom');
 const { isInside, mimeOf } = require('./files');
 const { launchBrowser } = require('./browser');
+const { checkup } = require('./checkup');
 
 const VENDOR_DIR = path.resolve(__dirname, '../../vendor/visual');
 const KATEX_DIR = path.resolve(__dirname, '../../vendor/katex');
@@ -26,12 +27,13 @@ const REQUIRED_CSP = {
 const MAX_VISUAL_BYTES = 2 * 1024 * 1024;
 const MAX_SNAPSHOT_BYTES = 80 * 1024;
 const IMAGES = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif', '.svg', '.avif']);
-const ALLOWED_SHARED_LIBS = ['d3', 'dagre', 'katex', 'ui', 'draw'];
+const ALLOWED_SHARED_LIBS = ['d3', 'dagre', 'katex', 'ui', 'draw', 'trace'];
 const SHARED_LIB_SET = new Set(ALLOWED_SHARED_LIBS);
 const SCRIPT_LIBRARIES = {
   'zx:d3': 'd3',
   'zx:dagre': 'dagre',
   'zx:draw': 'draw',
+  'zx:trace': 'trace',
   'zx:katex': 'katex'
 };
 const STYLE_LIBRARIES = {
@@ -63,9 +65,9 @@ const FORBIDDEN_ELEMENTS = new Set([
 const HEAD_ALLOWED_ELEMENTS = new Set(['meta', 'title', 'style', 'script']);
 const FORBIDDEN_ATTRS = ['srcset', 'imagesrcset', 'imagesizes', 'ping', 'formaction', 'background'];
 const FORMAT_VERSION = 1;
-const ACTIONS = new Set(['click', 'input', 'drag', 'hover', 'keydown', 'wait', 'text', 'value', 'count', 'visible']);
 const OPERATING_ACTIONS = new Set(['click', 'input', 'drag', 'hover', 'keydown']);
-const OBSERVING_ACTIONS = new Set(['text', 'value', 'count', 'visible']);
+const OBSERVING_ACTIONS = new Set(['text', 'value', 'count', 'visible', 'attr']);
+const ACTIONS = new Set([...OPERATING_ACTIONS, ...OBSERVING_ACTIONS, 'wait']);
 
 function localVisualFile(root, base, name) {
   if (typeof name !== 'string' || !name || path.isAbsolute(name) || /[:?#]/.test(name)) {
@@ -481,8 +483,9 @@ function readSharedLibSource(id, templateDir = path.resolve(VENDOR_DIR, '../..')
       license: { label: 'D3', file: path.join(visualDir, 'D3-LICENSE.txt') }
     };
   }
-  if (id === 'draw') {
-    return { js: fs.readFileSync(path.join(templateDir, 'tools', 'lib', 'drawing.js'), 'utf8') };
+  if (id === 'draw' || id === 'trace') {
+    const file = id === 'draw' ? 'drawing.js' : 'trace.js';
+    return { js: fs.readFileSync(path.join(templateDir, 'tools', 'lib', file), 'utf8') };
   }
   if (id === 'dagre') {
     return {
@@ -680,7 +683,7 @@ function bundleVisual(root, sourceFile, { inlineLibs = false, templateDir = path
     notice = blocks.length ? ` ${blocks.join(' ')} ` : '';
   }
 
-  const shared = `<meta http-equiv="Content-Security-Policy" content="${VISUAL_POLICY}"><style>\n${VISUAL_BASE_STYLE}\n</style><script>(${visualBridge})();</script>`;
+  const shared = `<meta http-equiv="Content-Security-Policy" content="${VISUAL_POLICY}"><style>\n${VISUAL_BASE_STYLE}\n</style>${RUNTIME_BRIDGE}`;
   edits.push({ start: head.contentStart, end: head.contentStart, text: shared + notice });
   const html = applyEdits(source, edits);
   if (Buffer.byteLength(html) > MAX_VISUAL_BYTES)
@@ -688,7 +691,15 @@ function bundleVisual(root, sourceFile, { inlineLibs = false, templateDir = path
   const issue = validateVisualHtml(html, inlineLibs ? new Set() : new Set(usedLibs));
   if (issue) throw new Error(issue);
   const legacyNames = usedLibs.map(
-    (id) => ({ d3: 'd3.min.js', dagre: 'dagre.min.js', katex: 'katex.min.js', ui: 'ui.css', draw: 'drawing.js' })[id]
+    (id) =>
+      ({
+        d3: 'd3.min.js',
+        dagre: 'dagre.min.js',
+        katex: 'katex.min.js',
+        ui: 'ui.css',
+        draw: 'drawing.js',
+        trace: 'trace.js'
+      })[id]
   );
   const standaloneHtml = inlineLibs ? html : hydrateVisualHtml(html, usedLibs, templateDir);
   return { html, standaloneHtml, libs: inlineLibs ? [] : usedLibs, libraries: legacyNames };
@@ -739,6 +750,21 @@ function readVisual(root, name, options = {}) {
       if (step.action === 'count' && (!Number.isInteger(step.value) || step.value < 0)) {
         throw new Error(`${sample.name}: expected a nonnegative node count`);
       }
+      if (step.action === 'attr') {
+        const { name, value, min, max } = step;
+        const exact = typeof value === 'string' && min === undefined && max === undefined;
+        const range =
+          value === undefined &&
+          (min !== undefined || max !== undefined) &&
+          (min === undefined || Number.isFinite(min)) &&
+          (max === undefined || Number.isFinite(max)) &&
+          !(min > max);
+        if (typeof name !== 'string' || !/^[A-Za-z_][\w.:-]*$/.test(name) || !(exact || range)) {
+          throw new Error(
+            `${sample.name}: attr requires a name and either a string value or ordered numeric min/max bounds`
+          );
+        }
+      }
       if (step.action === 'drag') {
         const hasDelta = Number.isFinite(step.dx) || Number.isFinite(step.dy);
         const hasTarget = typeof step.toSelector === 'string' && Boolean(step.toSelector);
@@ -756,13 +782,13 @@ function readVisual(root, name, options = {}) {
 }
 
 /** The same error reporting and height signal accompany author tests and reader frames. */
-function visualBridge() {
+function visualBridge(replay) {
   const errors = [];
   const benign = (message) => /^ResizeObserver loop\b/i.test(String(message ?? ''));
   const reportError = (error) => {
     const text = String(error || 'Failed to load a local resource');
     if (benign(text)) return;
-    errors.push(text.slice(0, 300));
+    if (replay && errors.length < 10) errors.push(text.slice(0, 300));
     parent.postMessage({ kind: 'zx-visual-error', message: text.slice(0, 200) }, '*');
   };
   addEventListener(
@@ -793,451 +819,293 @@ function visualBridge() {
       document.documentElement.dataset.tone = tone === 'dark' || tone === 'sepia' ? tone : 'light';
       return;
     }
-    if (event.data?.kind !== 'zx-visual-check') return;
+    if (!replay || event.data?.kind !== 'zx-visual-check') return;
     if (event.data.tone) {
       document.documentElement.dataset.tone =
         event.data.tone === 'dark' || event.data.tone === 'sepia' ? event.data.tone : 'light';
     }
-    const observed = [];
-    const results = [];
-    const sync = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-    const waitMs = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-    const text = (value) =>
-      String(value ?? '')
-        .replace(/\s+/g, ' ')
-        .trim();
-    const shown = (node) => node && node.getClientRects().length > 0 && getComputedStyle(node).visibility !== 'hidden';
-    const isNumericInput = (el) => el.matches('input[type=range],input[type=number]');
-    const sameNumeric = (actual, expected) => {
-      const a = Number(actual);
-      const b = Number(expected);
-      if (
-        !Number.isFinite(a) ||
-        !Number.isFinite(b) ||
-        String(actual).trim() === '' ||
-        String(expected).trim() === ''
-      ) {
-        return String(actual) === String(expected);
-      }
-      return Math.abs(a - b) <= 1e-6 * Math.max(1, Math.abs(b));
-    };
-    const firePointer = (target, type, x, y, buttons) => {
-      if (typeof PointerEvent === 'function') {
-        target.dispatchEvent(
-          new PointerEvent(type, {
-            bubbles: true,
-            cancelable: true,
-            composed: true,
-            view: window,
-            clientX: x,
-            clientY: y,
-            pointerId: 1,
-            pointerType: 'mouse',
-            isPrimary: true,
-            buttons
-          })
-        );
-      }
-    };
-    const fireMouse = (target, type, x, y, buttons) => {
+    try {
+      await replay(event, errors);
+    } catch (error) {
+      reportError(`Visual inspection failed: ${error.message}`);
+      parent.postMessage({ kind: 'zx-visual-report', checks: [], layoutIssues: [], errors }, '*');
+    }
+  });
+}
+
+// Only the authoring browser receives the replay driver and layout checks.
+const RUNTIME_BRIDGE = `<script>(${visualBridge})();</script>`;
+async function replayVisual(event, errors, checkup) {
+  const observed = [];
+  const results = [];
+  const sync = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  const waitMs = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const text = (value) =>
+    String(value ?? '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  const shown = (node) =>
+    node &&
+    node.getClientRects().length > 0 &&
+    node.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+  const isNumericInput = (el) => el.matches('input[type=range],input[type=number]');
+  const sameNumeric = (actual, expected) => {
+    const a = Number(actual);
+    const b = Number(expected);
+    if (!Number.isFinite(a) || !Number.isFinite(b) || String(actual).trim() === '' || String(expected).trim() === '') {
+      return String(actual) === String(expected);
+    }
+    return Math.abs(a - b) <= 1e-6 * Math.max(1, Math.abs(b));
+  };
+  const firePointer = (target, type, x, y, buttons) => {
+    if (typeof PointerEvent === 'function') {
       target.dispatchEvent(
-        new MouseEvent(type, {
+        new PointerEvent(type, {
           bubbles: true,
           cancelable: true,
           composed: true,
           view: window,
           clientX: x,
           clientY: y,
+          pointerId: 1,
+          pointerType: 'mouse',
+          isPrimary: true,
           buttons
         })
       );
-    };
-    function operable(el) {
-      if (typeof el.matches === 'function' && el.matches(':disabled')) throw new Error('Control is disabled');
-      if (el.getAttribute('aria-disabled') === 'true') throw new Error('Control is disabled');
-      el.scrollIntoView({ block: 'nearest' });
-      const rect = el.getBoundingClientRect();
-      const cx = rect.left + rect.width / 2;
-      const cy = rect.top + rect.height / 2;
-      const hit = document.elementFromPoint(cx, cy);
-      if (!hit || !el.contains(hit)) throw new Error('The center of the control is obscured');
-      return { rect, cx, cy, hit };
     }
-    const visualFingerprint = () => {
-      const parts = [];
-      for (const svg of document.querySelectorAll('svg')) {
-        parts.push(`s:${svg.innerHTML.length}:${text(svg.textContent)}`);
-        for (const node of svg.querySelectorAll('circle,rect,path,line,polygon,g[class],g[data-tone]')) {
-          parts.push(
-            [
-              node.tagName,
-              node.getAttribute('class') || '',
-              node.getAttribute('data-tone') || '',
-              node.getAttribute('d') || '',
-              node.getAttribute('cx') || '',
-              node.getAttribute('cy') || '',
-              node.getAttribute('r') || '',
-              node.getAttribute('x') || '',
-              node.getAttribute('y') || '',
-              node.getAttribute('width') || '',
-              node.getAttribute('height') || '',
-              node.getAttribute('points') || '',
-              node.getAttribute('x1') || '',
-              node.getAttribute('y1') || '',
-              node.getAttribute('x2') || '',
-              node.getAttribute('y2') || '',
-              node.getAttribute('transform') || '',
-              node.getAttribute('fill') || '',
-              node.getAttribute('stroke') || '',
-              node.getAttribute('opacity') || '',
-              node.getAttribute('visibility') || ''
-            ].join('|')
-          );
-          if (parts.length > 160) break;
-        }
-      }
-      for (const canvas of document.querySelectorAll('canvas')) {
-        try {
-          parts.push(`c:${canvas.width}x${canvas.height}:${canvas.toDataURL().slice(-64)}`);
-        } catch {
-          parts.push(`c:${canvas.width}x${canvas.height}`);
-        }
-      }
-      return parts.join(';');
-    };
-    const inspectLayout = () => {
-      const issues = [];
-      const range = document.createRange();
-      const lineCount = (el) => {
-        const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-        const tops = [];
-        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-          range.selectNodeContents(node);
-          for (const rect of range.getClientRects()) if (rect.width > 1 && rect.height > 1) tops.push(rect.top);
-        }
-        tops.sort((a, b) => a - b);
-        const size = parseFloat(getComputedStyle(el).fontSize) || 12;
-        return tops.reduce(
-          (count, top, index) => (index === 0 || top - tops[index - 1] > size * 0.6 ? count + 1 : count),
-          0
-        );
-      };
-      for (const control of document.querySelectorAll('button')) {
-        if (!shown(control) || !control.textContent.trim()) continue;
-        const lines = lineCount(control);
-        if (lines > 1)
-          issues.push({
-            rule: 'control/wrap',
-            message: `Button "${text(control.textContent).slice(0, 14)}" wraps onto ${lines} lines`
-          });
-      }
-      for (const table of document.querySelectorAll('table')) {
-        if (!shown(table)) continue;
-        const crushed = [...table.querySelectorAll('th, td')].filter((cell) => {
-          const style = getComputedStyle(cell);
-          const inner = cell.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-          return text(cell.textContent).length > 1 && inner < parseFloat(style.fontSize) * 1.8;
-        });
-        if (crushed.length) {
-          issues.push({
-            rule: 'table/crushed',
-            message: `${crushed.length} table cells are too narrow, including "${text(crushed[0].textContent).slice(0, 8)}"`
-          });
-        }
-      }
-      const svgCoords = (svg) => {
-        const frame = svg.getBoundingClientRect();
-        if (frame.width <= 0 || frame.height <= 0) return null;
-        const vb = svg.viewBox?.baseVal;
-        const hasVb = Boolean(vb && vb.width > 0 && vb.height > 0);
-        const scale = hasVb ? Math.min(frame.width / vb.width, frame.height / vb.height) : 1;
-        const originX = hasVb ? frame.left + (frame.width - vb.width * scale) / 2 - vb.x * scale : frame.left;
-        const originY = hasVb ? frame.top + (frame.height - vb.height * scale) / 2 - vb.y * scale : frame.top;
-        const view = hasVb
-          ? { left: vb.x, right: vb.x + vb.width, top: vb.y, bottom: vb.y + vb.height }
-          : { left: 0, right: frame.width, top: 0, bottom: frame.height };
-        return {
-          view,
-          scale,
-          boxOf: (el) => {
-            const rect = el.getBoundingClientRect();
-            return {
-              left: (rect.left - originX) / scale,
-              right: (rect.right - originX) / scale,
-              top: (rect.top - originY) / scale,
-              bottom: (rect.bottom - originY) / scale,
-              width: rect.width / scale,
-              height: rect.height / scale
-            };
-          }
-        };
-      };
-      const localBoundsIn = (el, target) => {
-        const box = el.getBBox();
-        if (box.width <= 0 && box.height <= 0) return null;
-        const from = el.getScreenCTM();
-        const to = target.getScreenCTM();
-        if (!from || !to || Math.abs(to.a * to.d - to.b * to.c) < 1e-9) return null;
-        const rel = to.inverse().multiply(from);
-        const xs = [];
-        const ys = [];
-        for (const [x, y] of [
-          [box.x, box.y],
-          [box.x + box.width, box.y],
-          [box.x, box.y + box.height],
-          [box.x + box.width, box.y + box.height]
-        ]) {
-          const point = new DOMPoint(x, y).matrixTransform(rel);
-          xs.push(point.x);
-          ys.push(point.y);
-        }
-        return { left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys) };
-      };
-      for (const svg of document.querySelectorAll('svg')) {
-        if (!shown(svg) || svg.getAttribute('aria-hidden') === 'true') continue;
-        const coords = svgCoords(svg);
-        if (!coords) continue;
-        const frame = coords.view;
-        const visibleTexts = [];
-        for (const t of svg.querySelectorAll('text')) {
-          if (!shown(t) || !text(t.textContent)) continue;
-          const box = coords.boxOf(t);
-          if (box.width <= 0 || box.height <= 0) continue;
-          const words = text(t.textContent).slice(0, 12);
-          const transform = t.getScreenCTM();
-          const size = transform && parseFloat(getComputedStyle(t).fontSize) * Math.hypot(transform.c, transform.d);
-          if (size > 0 && size < 10.9 && !issues.some((issue) => issue.rule === 'svg/text-size')) {
-            issues.push({
-              rule: 'svg/text-size',
-              message: `Label "${words}" renders at only ${size.toFixed(1)} px. Reduce tick density or reflow the diagram.`
-            });
-          }
-          visibleTexts.push({ words, box });
-          const out = Math.max(
-            frame.left - box.left,
-            box.right - frame.right,
-            frame.top - box.top,
-            box.bottom - frame.bottom
-          );
-          if (out > 1.5) {
-            issues.push({
-              rule: 'svg/text-out',
-              message: `SVG label "${words}" extends ${Math.round(out)} units beyond the viewport`
-            });
-          }
-        }
-        for (let i = 0; i < visibleTexts.length; i += 1) {
-          for (let j = i + 1; j < visibleTexts.length; j += 1) {
-            const a = visibleTexts[i];
-            const b = visibleTexts[j];
-            const overlapW = Math.min(a.box.right, b.box.right) - Math.max(a.box.left, b.box.left);
-            const overlapH = Math.min(a.box.bottom, b.box.bottom) - Math.max(a.box.top, b.box.top);
-            if (overlapW > 2 && overlapH > Math.min(a.box.height, b.box.height) / 2) {
-              issues.push({ rule: 'svg/text-overlap', message: `SVG labels "${a.words}" and "${b.words}" overlap` });
-            }
-          }
-        }
-        for (const node of svg.querySelectorAll('g[data-node]')) {
-          if (node.parentElement?.closest('g[data-node]')) continue;
-          const rects = [...node.querySelectorAll('rect')].filter((el) => el.closest('g[data-node]') === node);
-          if (rects.length !== 1) continue;
-          const rect = rects[0];
-          const rbox = rect.getBBox();
-          const ctm = rect.getScreenCTM();
-          if (rbox.width <= 0 || rbox.height <= 0 || !ctm) continue;
-          const sx = Math.hypot(ctm.a, ctm.b) / coords.scale || 1;
-          const sy = Math.hypot(ctm.c, ctm.d) / coords.scale || 1;
-          for (const t of [...node.querySelectorAll('text')].filter((el) => el.closest('g[data-node]') === node)) {
-            const box = localBoundsIn(t, rect);
-            if (!box || box.right - box.left <= 0) continue;
-            const over = Math.max(
-              (rbox.x - box.left) * sx,
-              (box.right - (rbox.x + rbox.width)) * sx,
-              (rbox.y - box.top) * sy,
-              (box.bottom - (rbox.y + rbox.height)) * sy
-            );
-            if (over > 1.5) {
-              issues.push({
-                rule: 'svg/text-box',
-                message: `SVG label "${text(t.textContent).slice(0, 12)}" exceeds its node by ${Math.round(over)} units`
-              });
-            }
-          }
-        }
-      }
-      for (const img of document.querySelectorAll('img')) {
-        if (img.complete && img.naturalWidth === 0) {
-          issues.push({ rule: 'media/broken', message: 'Embedded image failed to load' });
-        }
-      }
-      return issues;
-    };
-
-    await sync();
-    await document.fonts.ready;
-    const findings = new Map();
-    function recordLayout(stage) {
-      for (const issue of inspectLayout()) {
-        const key = issue.rule + '\n' + issue.message;
-        if (!findings.has(key)) findings.set(key, { ...issue, stage });
-      }
+  };
+  const fireMouse = (target, type, x, y, buttons) => {
+    target.dispatchEvent(
+      new MouseEvent(type, {
+        bubbles: true,
+        cancelable: true,
+        composed: true,
+        view: window,
+        clientX: x,
+        clientY: y,
+        buttons
+      })
+    );
+  };
+  function operable(el) {
+    if (typeof el.matches === 'function' && el.matches(':disabled')) throw new Error('Control is disabled');
+    if (el.getAttribute('aria-disabled') === 'true') throw new Error('Control is disabled');
+    el.scrollIntoView({ block: 'nearest' });
+    const rect = el.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    const hit = document.elementFromPoint(cx, cy);
+    if (!hit || !el.contains(hit)) throw new Error('The center of the control is obscured');
+    return { rect, cx, cy, hit };
+  }
+  let hasRenderedDrawing = false;
+  const visualFingerprint = () => {
+    const parts = [];
+    for (const svg of document.querySelectorAll('svg')) {
+      if (!shown(svg) || svg.ownerSVGElement) continue;
+      const box = svg.getBBox();
+      if ((box.width || box.height) && svg.clientWidth && svg.clientHeight)
+        parts.push(svg.getAttribute('viewBox'), svg.getAttribute('class'), svg.innerHTML);
     }
-    recordLayout('initial');
-    const initialHeight = Math.ceil(document.body.scrollHeight);
-    const beforeFingerprint = visualFingerprint();
-    let operated = false;
-    let changed = false;
-
-    for (const step of event.data.steps) {
-      const { action, selector, value } = step;
+    for (const canvas of document.querySelectorAll('canvas')) {
+      if (!shown(canvas) || !canvas.clientWidth || !canvas.clientHeight || !canvas.width || !canvas.height) continue;
       try {
-        if (action === 'wait') {
-          await waitMs(value);
-          await sync();
-          continue;
-        }
-        const nodes = [...document.querySelectorAll(selector)];
-        const el = nodes[0];
-        if (action === 'count') {
-          if (nodes.length !== value) throw new Error(`Expected ${value}, got ${nodes.length}`);
-        } else {
-          if (!shown(el)) throw new Error('No visible control or output matches this selector');
-          if (action === 'click') {
-            const { cx, cy } = operable(el);
-            operated = true;
-            if (typeof el.click === 'function') {
-              el.click();
-            } else {
-              firePointer(el, 'pointerdown', cx, cy, 1);
-              fireMouse(el, 'mousedown', cx, cy, 1);
-              firePointer(el, 'pointerup', cx, cy, 0);
-              fireMouse(el, 'mouseup', cx, cy, 0);
-              fireMouse(el, 'click', cx, cy, 0);
-            }
-          }
-          if (action === 'hover') {
-            const { cx, cy } = operable(el);
-            operated = true;
-            firePointer(el, 'pointerover', cx, cy, 0);
-            firePointer(el, 'pointerenter', cx, cy, 0);
-            fireMouse(el, 'mouseover', cx, cy, 0);
-            fireMouse(el, 'mousemove', cx, cy, 0);
-          }
-          if (action === 'drag') {
-            const { cx, cy } = operable(el);
-            let tx = cx + (Number.isFinite(step.dx) ? step.dx : 0);
-            let ty = cy + (Number.isFinite(step.dy) ? step.dy : 0);
-            if (step.toSelector) {
-              const target = document.querySelector(step.toSelector);
-              if (!shown(target)) throw new Error(`Drag destination not found: ${step.toSelector}`);
-              const tr = target.getBoundingClientRect();
-              tx = tr.left + tr.width / 2;
-              ty = tr.top + tr.height / 2;
-            }
-            operated = true;
+        parts.push(`c:${canvas.width}x${canvas.height}:${canvas.toDataURL().slice(-64)}`);
+      } catch {
+        parts.push(`c:${canvas.width}x${canvas.height}`);
+      }
+    }
+    hasRenderedDrawing ||= parts.length > 0;
+    return parts.join(';');
+  };
+  await sync();
+  await document.fonts.ready;
+  const findings = new Map();
+  function recordLayout(stage, step) {
+    for (const issue of checkup(null, true)) {
+      const key = issue.rule + '\n' + issue.message;
+      const severity = issue.rule === 'control/wrap' ? 'warning' : 'error';
+      if (!findings.has(key)) findings.set(key, { ...issue, stage, step, severity });
+    }
+  }
+  recordLayout('initial');
+  const initialHeight = Math.ceil(document.body.scrollHeight);
+  const beforeFingerprint = visualFingerprint();
+  let operated = false;
+  let changed = false;
+
+  for (const [index, step] of event.data.steps.entries()) {
+    const { action, selector, value } = step;
+    try {
+      if (action === 'wait') {
+        await waitMs(value);
+        await sync();
+        await document.fonts.ready;
+        recordLayout(`wait ${value} ms`, index + 1);
+        if (operated && !changed) changed = visualFingerprint() !== beforeFingerprint;
+        continue;
+      }
+      const nodes = [...document.querySelectorAll(selector)];
+      const el = nodes[0];
+      if (action === 'count') {
+        if (nodes.length !== value) throw new Error(`Expected ${value}, got ${nodes.length}`);
+      } else {
+        if (!shown(el)) throw new Error('No visible control or output matches this selector');
+        if (action === 'click') {
+          const { cx, cy } = operable(el);
+          operated = true;
+          if (typeof el.click === 'function') {
+            el.click();
+          } else {
             firePointer(el, 'pointerdown', cx, cy, 1);
             fireMouse(el, 'mousedown', cx, cy, 1);
-            const stepsCount = 6;
-            for (let i = 1; i <= stepsCount; i += 1) {
-              const px = cx + ((tx - cx) * i) / stepsCount;
-              const py = cy + ((ty - cy) * i) / stepsCount;
-              firePointer(el, 'pointermove', px, py, 1);
-              fireMouse(window, 'mousemove', px, py, 1);
-            }
-            firePointer(el, 'pointerup', tx, ty, 0);
-            fireMouse(window, 'mouseup', tx, ty, 0);
+            firePointer(el, 'pointerup', cx, cy, 0);
+            fireMouse(el, 'mouseup', cx, cy, 0);
+            fireMouse(el, 'click', cx, cy, 0);
           }
-          if (action === 'keydown') {
-            operable(el);
-            operated = true;
-            if (typeof el.focus === 'function') el.focus();
-            if (event.data.trustedKeys) {
-              await new Promise((done, fail) => {
-                const timer = setTimeout(() => {
-                  removeEventListener('message', onAck);
-                  fail(new Error(`Timed out dispatching trusted key ${value}`));
-                }, 4000);
-                const onAck = (msg) => {
-                  if (msg.data?.kind !== 'zx-visual-key-ack') return;
-                  clearTimeout(timer);
-                  removeEventListener('message', onAck);
-                  done();
-                };
-                addEventListener('message', onAck);
-                parent.postMessage({ kind: 'zx-visual-key', key: value }, '*');
-              });
-            } else {
-              el.dispatchEvent(new KeyboardEvent('keydown', { key: value, bubbles: true, cancelable: true }));
-              el.dispatchEvent(new KeyboardEvent('keyup', { key: value, bubbles: true, cancelable: true }));
-            }
+        }
+        if (action === 'hover') {
+          const { cx, cy } = operable(el);
+          operated = true;
+          firePointer(el, 'pointerover', cx, cy, 0);
+          firePointer(el, 'pointerenter', cx, cy, 0);
+          fireMouse(el, 'mouseover', cx, cy, 0);
+          fireMouse(el, 'mousemove', cx, cy, 0);
+        }
+        if (action === 'drag') {
+          const { cx, cy } = operable(el);
+          let tx = cx + (Number.isFinite(step.dx) ? step.dx : 0);
+          let ty = cy + (Number.isFinite(step.dy) ? step.dy : 0);
+          if (step.toSelector) {
+            const target = document.querySelector(step.toSelector);
+            if (!shown(target)) throw new Error(`Drag destination not found: ${step.toSelector}`);
+            const tr = target.getBoundingClientRect();
+            tx = tr.left + tr.width / 2;
+            ty = tr.top + tr.height / 2;
           }
-          if (action === 'input') {
+          operated = true;
+          firePointer(el, 'pointerdown', cx, cy, 1);
+          fireMouse(el, 'mousedown', cx, cy, 1);
+          const stepsCount = 6;
+          for (let i = 1; i <= stepsCount; i += 1) {
+            const px = cx + ((tx - cx) * i) / stepsCount;
+            const py = cy + ((ty - cy) * i) / stepsCount;
+            firePointer(el, 'pointermove', px, py, 1);
+            fireMouse(window, 'mousemove', px, py, 1);
+          }
+          firePointer(el, 'pointerup', tx, ty, 0);
+          fireMouse(window, 'mouseup', tx, ty, 0);
+        }
+        if (action === 'keydown') {
+          operable(el);
+          operated = true;
+          if (typeof el.focus === 'function') el.focus();
+          if (event.data.trustedKeys) {
+            await new Promise((done, fail) => {
+              const timer = setTimeout(() => {
+                removeEventListener('message', onAck);
+                fail(new Error(`Timed out dispatching trusted key ${value}`));
+              }, 4000);
+              const onAck = (msg) => {
+                if (msg.data?.kind !== 'zx-visual-key-ack') return;
+                clearTimeout(timer);
+                removeEventListener('message', onAck);
+                done();
+              };
+              addEventListener('message', onAck);
+              parent.postMessage({ kind: 'zx-visual-key', key: value }, '*');
+            });
+          } else {
+            el.dispatchEvent(new KeyboardEvent('keydown', { key: value, bubbles: true, cancelable: true }));
+            el.dispatchEvent(new KeyboardEvent('keyup', { key: value, bubbles: true, cancelable: true }));
+          }
+        }
+        if (action === 'input') {
+          if (
+            !el.matches(
+              'input:not([type]),input:is([type=text],[type=range],[type=number],[type=search],[type=url],[type=email]),select,textarea'
+            ) ||
+            el.readOnly
+          ) {
+            throw new Error('Expected an editable input, slider, text area or select element');
+          }
+          operable(el);
+          operated = true;
+          el.value = value;
+          const accepted = isNumericInput(el) ? sameNumeric(el.value, value) : el.value === value;
+          if (!accepted) throw new Error(`The control did not accept ${value}. Actual value: ${el.value}`);
+          el.dispatchEvent(new Event('input', { bubbles: true }));
+          el.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+        if (action === 'attr') {
+          if (nodes.length !== 1) throw new Error(`Expected one target, got ${nodes.length}`);
+          const { name, min, max } = step;
+          const actual = el.getAttribute(name);
+          observed.push({ selector, name, actual });
+          if (actual === null) throw new Error(`Missing attribute ${name}`);
+          if (value !== undefined) {
+            if (actual !== value) throw new Error(`Expected ${name}="${value}", got "${actual}"`);
+          } else {
+            const n = Number(actual);
             if (
-              !el.matches(
-                'input:not([type]),input:is([type=text],[type=range],[type=number],[type=search],[type=url],[type=email]),select,textarea'
-              ) ||
-              el.readOnly
+              !/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(actual.trim()) ||
+              !Number.isFinite(n) ||
+              n < min ||
+              n > max
             ) {
-              throw new Error('Expected an editable input, slider, text area or select element');
+              throw new Error(`Expected ${name} in [${min ?? '-Infinity'}, ${max ?? 'Infinity'}], got "${actual}"`);
             }
-            operable(el);
-            operated = true;
-            el.value = value;
-            const accepted = isNumericInput(el) ? sameNumeric(el.value, value) : el.value === value;
-            if (!accepted) throw new Error(`The control did not accept ${value}. Actual value: ${el.value}`);
-            el.dispatchEvent(new Event('input', { bubbles: true }));
-            el.dispatchEvent(new Event('change', { bubbles: true }));
-          }
-          if (action === 'text' || action === 'value') {
-            const actual = action === 'text' ? text(el.textContent) : el.value;
-            observed.push({ selector, actual });
-            const matched =
-              action === 'value' && isNumericInput(el) ? sameNumeric(actual, value) : text(actual) === text(value);
-            if (!matched) throw new Error(`Expected ${value}, got ${actual}`);
           }
         }
-        await sync();
-        if (['click', 'input', 'keydown', 'drag', 'hover'].includes(action)) {
-          await document.fonts.ready;
-          recordLayout(`${action} ${selector}`);
-          if (!changed) changed = visualFingerprint() !== beforeFingerprint;
-        }
-        if (document.documentElement.scrollWidth > innerWidth + 2) throw new Error('Visual exceeds the viewport width');
-        if (document.body.scrollHeight > innerHeight + 2)
-          throw new Error('Visual exceeds the maximum supported height');
-      } catch (error) {
-        results.push({ action, selector, message: String(error.message).slice(0, 400) });
-      }
-    }
-    await document.fonts.ready;
-    if (typeof document.getAnimations === 'function') {
-      for (const anim of document.getAnimations({ subtree: true })) {
-        try {
-          anim.finish();
-        } catch {
-          // Skip infinite animations.
+        if (action === 'text' || action === 'value') {
+          const actual = action === 'text' ? text(el.textContent) : el.value;
+          observed.push({ selector, actual });
+          const matched =
+            action === 'value' && isNumericInput(el) ? sameNumeric(actual, value) : text(actual) === text(value);
+          if (!matched) throw new Error(`Expected ${value}, got ${actual}`);
         }
       }
+      await sync();
+      if (['click', 'input', 'keydown', 'drag', 'hover'].includes(action)) {
+        await document.fonts.ready;
+        recordLayout(`${action} ${selector}`, index + 1);
+        if (!changed) changed = visualFingerprint() !== beforeFingerprint;
+      }
+    } catch (error) {
+      results.push({ action, selector, step: index + 1, message: String(error.message).slice(0, 400) });
     }
-    await sync();
-    recordLayout('final');
-    const layoutIssues = [...findings.values()];
-    const contentHeight = Math.ceil(document.body.scrollHeight);
-    parent.postMessage(
-      {
-        kind: 'zx-visual-report',
-        checks: results,
-        layoutIssues,
-        observed,
-        initialHeight,
-        contentHeight,
-        hasVectorOrCanvas: Boolean(document.querySelector('svg, canvas')),
-        stateVisualChanged: operated && (changed || beforeFingerprint !== visualFingerprint()),
-        errors: errors.slice(0, 10)
-      },
-      '*'
-    );
-  });
+  }
+  await document.fonts.ready;
+  if (typeof document.getAnimations === 'function') {
+    for (const anim of document.getAnimations({ subtree: true })) {
+      try {
+        anim.finish();
+      } catch {
+        // Skip infinite animations.
+      }
+    }
+  }
+  await sync();
+  recordLayout('final');
+  const layoutIssues = [...findings.values()];
+  const contentHeight = Math.ceil(document.body.scrollHeight);
+  if (!changed) changed = visualFingerprint() !== beforeFingerprint;
+  parent.postMessage(
+    {
+      kind: 'zx-visual-report',
+      checks: results,
+      layoutIssues,
+      observed,
+      initialHeight,
+      contentHeight,
+      hasVectorOrCanvas: Boolean(document.querySelector('svg, canvas')),
+      hasRenderedDrawing,
+      stateVisualChanged: operated && changed,
+      errors: errors.slice(0, 10)
+    },
+    '*'
+  );
 }
 
 const CHECK_NO_TRANSITION_STYLE =
@@ -1250,6 +1118,8 @@ function prepareCheckHtml(docHtml, tone) {
     const cleaned = attrs.replace(/\sdata-tone=(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '');
     return `<html${cleaned} data-tone="${safeTone}">`;
   });
+  const instrument = `(${visualBridge})((event, errors) => (${replayVisual})(event, errors, ${checkup}));`;
+  out = out.replace(RUNTIME_BRIDGE, () => `<script>${scriptText(instrument)}</script>`);
   out = out.replace(/<\/head>/i, `${CHECK_NO_TRANSITION_STYLE}</head>`);
   return out;
 }
@@ -1408,7 +1278,13 @@ async function inspectVisual(artifact, { shots, captureSnapshot = false, tones =
     await page.blockRemoteResources();
     // Chromium 159 can terminate when a sandboxed srcdoc is attached to a siteless about:blank target.
     const runs = [];
+    const warnings = [];
     const shotRecords = [];
+    const record = (check, width, tone, name) => {
+      const pageErrors = page.errors.filter((msg) => !/^ResizeObserver loop\b/i.test(msg));
+      return { width, tone, name, ...check, errors: [...new Set([...check.errors, ...pageErrors])] };
+    };
+    let initial = null;
     let snapshotDataUri = null;
     let initialHeight663 = null;
 
@@ -1419,8 +1295,13 @@ async function inspectVisual(artifact, { shots, captureSnapshot = false, tones =
       initialHeight663 = init.contentHeight;
       const clipH = Math.min(960, Math.max(260, init.contentHeight || artifact.height || 480));
       const jpeg = await captureSettledShot(page, 663, clipH);
-      if (captureSnapshot && jpeg.length <= MAX_SNAPSHOT_BYTES) {
-        snapshotDataUri = `data:image/jpeg;base64,${jpeg.toString('base64')}`;
+      initial = record(init, 663, 'light', 'initial');
+      if (captureSnapshot) {
+        if (jpeg.length <= MAX_SNAPSHOT_BYTES) snapshotDataUri = `data:image/jpeg;base64,${jpeg.toString('base64')}`;
+        else
+          warnings.push(
+            `Print snapshot omitted (${jpeg.length} bytes exceeds ${MAX_SNAPSHOT_BYTES}). Only the text fallback will print.`
+          );
       }
       if (shots) {
         fs.mkdirSync(shots, { recursive: true });
@@ -1479,21 +1360,15 @@ async function inspectVisual(artifact, { shots, captureSnapshot = false, tones =
           observed: check.observed
         });
       }
-      const pageErrors = page.errors.filter((msg) => !/^ResizeObserver loop\b/i.test(msg));
-      runs.push({
-        width: item.width,
-        tone: item.tone,
-        name: item.sample.name,
-        ...check,
-        errors: [...new Set([...check.errors, ...pageErrors])]
-      });
+      runs.push(record(check, item.width, item.tone, item.sample.name));
     }
 
-    const warnings = [];
     const hasVectorOrCanvas = runs.some((run) => run.hasVectorOrCanvas);
     const anyVisualChange = runs.some((run) => run.stateVisualChanged);
     if (!hasVectorOrCanvas) warnings.push('No SVG or canvas detected. Check whether the visual needs a diagram.');
-    if (hasVectorOrCanvas && !anyVisualChange)
+    else if (runs.every((run) => !run.hasRenderedDrawing))
+      warnings.push('SVG or canvas elements exist, but no visible drawing dimensions were measured during replay.');
+    else if (!anyVisualChange)
       warnings.push('No SVG or canvas changes detected. Verify that the controls update the drawing.');
     if (initialHeight663 !== null && Math.abs(initialHeight663 - artifact.height) > 80) {
       warnings.push(
@@ -1501,8 +1376,8 @@ async function inspectVisual(artifact, { shots, captureSnapshot = false, tones =
       );
     }
 
-    const layoutBlocking = (issue) => issue.rule !== 'control/wrap';
-    const ok = runs.every(
+    const layoutBlocking = (issue) => (issue.severity ? issue.severity === 'error' : issue.rule !== 'control/wrap');
+    const ok = (initial ? [initial, ...runs] : runs).every(
       ({ checks, errors, layoutIssues }) =>
         !checks.length && !errors.length && !(layoutIssues || []).some(layoutBlocking)
     );
@@ -1537,6 +1412,7 @@ async function inspectVisual(artifact, { shots, captureSnapshot = false, tones =
       libs: artifact.libs || [],
       libraries: artifact.libraries,
       diagnostics,
+      ...(initial && { initial }),
       snapshot: snapshotDataUri,
       criticBundle: shots ? path.join(shots, 'critic-bundle.json') : undefined,
       runs
@@ -1650,7 +1526,8 @@ function drawFigure(root, manifest, { out, into } = {}) {
   const realRoot = fs.realpathSync(root);
   const file = localVisualFile(realRoot, realRoot, manifest);
   const spec = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
-  const figure = require('./drawing').figure(spec);
+  const renderer = spec.kind === 'timeline' ? require('./trace') : require('./drawing');
+  const figure = renderer.figure(spec);
   if (out) writeFigureFragment(realRoot, out, figure, into);
   if (into) writeVisualIntoLesson(realRoot, into, figure, spec.id);
   return { ok: true, id: spec.id, kind: spec.kind, out, into, ...(!out && !into ? { figure } : {}) };

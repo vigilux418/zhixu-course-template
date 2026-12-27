@@ -1,11 +1,11 @@
 'use strict';
 /* This function is serialized into the page. It must not capture any module bindings. */
 
-function checkup(only) {
+function checkup(only, visual = false) {
   const issues = [];
   const report = (rule, message) => issues.push({ rule, message });
   const html = document.documentElement;
-  const main = document.querySelector('main') ?? document.body;
+  const main = visual ? document.body : (document.querySelector('main') ?? document.body);
   const range = document.createRange();
   const CLOSERS = '，。、；：？！）》」』”’';
 
@@ -65,67 +65,171 @@ function checkup(only) {
     }
   };
 
-  const authorSvgs = () =>
-    [...main.querySelectorAll('svg')].filter((svg) => visible(svg) && !svg.matches('.zx-icon, .zx-seal'));
-
-  const figureName = (svg) => {
-    const figure = svg.closest('figure');
-    const label = figure?.querySelector(':scope > figcaption')?.dataset.label;
-    if (label) return label;
-    return figure?.id ? `Figure #${figure.id}` : 'Figure';
+  // Project oriented boxes onto their edge normals (separating axis test). All distances
+  // are CSS pixels, including for rotated, skewed and independently scaled groups.
+  const project = (points, [nx, ny]) => {
+    const values = points.map(({ x, y }) => nx * x + ny * y);
+    return [Math.min(...values), Math.max(...values)];
   };
-
-  const svgCoords = (svg) => {
-    const frame = svg.getBoundingClientRect();
-    if (frame.width <= 0 || frame.height <= 0) return null;
-    const vb = svg.viewBox?.baseVal;
-    const hasVb = Boolean(vb && vb.width > 0 && vb.height > 0);
-    const scale = hasVb ? Math.min(frame.width / vb.width, frame.height / vb.height) : 1;
-    const originX = hasVb ? frame.left + (frame.width - vb.width * scale) / 2 - vb.x * scale : frame.left;
-    const originY = hasVb ? frame.top + (frame.height - vb.height * scale) / 2 - vb.y * scale : frame.top;
-    const view = hasVb
-      ? { left: vb.x, right: vb.x + vb.width, top: vb.y, bottom: vb.y + vb.height }
-      : { left: 0, right: frame.width, top: 0, bottom: frame.height };
-    const boxOf = (el) => {
-      const rect = el.getBoundingClientRect();
-      return {
-        left: (rect.left - originX) / scale,
-        right: (rect.right - originX) / scale,
-        top: (rect.top - originY) / scale,
-        bottom: (rect.bottom - originY) / scale,
-        width: rect.width / scale,
-        height: rect.height / scale
-      };
-    };
-    return { view, scale, boxOf };
+  const unit = (x, y) => {
+    const length = Math.hypot(x, y);
+    return [x / length, y / length];
   };
-
-  const localBoundsIn = (el, target) => {
-    const box = el.getBBox();
-    if (box.width <= 0 && box.height <= 0) return null;
-    const from = el.getScreenCTM();
-    const to = target.getScreenCTM();
-    if (!from || !to || Math.abs(to.a * to.d - to.b * to.c) < 1e-9) return null;
-    const rel = to.inverse().multiply(from);
-    const xs = [];
-    const ys = [];
-    for (const [x, y] of [
-      [box.x, box.y],
-      [box.x + box.width, box.y],
-      [box.x, box.y + box.height],
-      [box.x + box.width, box.y + box.height]
-    ]) {
-      const point = new DOMPoint(x, y).matrixTransform(rel);
-      xs.push(point.x);
-      ys.push(point.y);
-    }
+  const screenAxes = [
+    [1, 0],
+    [0, 1]
+  ];
+  // Chromium can return a box and checkVisibility() = true under SVG display="none".
+  const rendered = (el) =>
+    el.getClientRects().length > 0 &&
+    el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) &&
+    !el.closest('defs, symbol, clipPath, mask, marker, pattern');
+  const measure = (el) => {
+    if (!rendered(el)) return null;
+    const { x, y, width, height } = el.getBBox();
+    const matrix = el.getScreenCTM();
+    if (!matrix || width <= 0 || height <= 0) return null;
+    // The adjugate rows are edge normals. A collapsed group has no inverse or area.
+    const { a, b, c, d } = matrix;
+    const determinant = a * d - b * c;
+    if (!determinant || !Number.isFinite(determinant)) return null;
+    const sign = Math.sign(determinant);
+    const point = (u, v) => new DOMPoint(u, v).matrixTransform(matrix);
+    const points = [point(x, y), point(x + width, y), point(x, y + height), point(x + width, y + height)];
+    const [left, right] = project(points, screenAxes[0]);
+    const [top, bottom] = project(points, screenAxes[1]);
     return {
-      left: Math.min(...xs),
-      right: Math.max(...xs),
-      top: Math.min(...ys),
-      bottom: Math.max(...ys)
+      points,
+      axes: [unit(sign * d, -sign * c), unit(-sign * b, sign * a)],
+      scaleY: Math.abs(determinant) / Math.hypot(a, b),
+      left,
+      right,
+      top,
+      bottom
     };
   };
+  const overflow = (inner, outer) => {
+    const sides = ['left', 'right', 'top', 'bottom'];
+    return outer.axes
+      .flatMap((axis) => {
+        const [lo, hi] = project(outer.points, axis);
+        const [a, b] = project(inner.points, axis);
+        return [lo - a, b - hi];
+      })
+      .map((over, i) => (over > 1.5 ? `${sides[i]} ${over.toFixed(1)} px` : ''))
+      .filter(Boolean)
+      .join(', ');
+  };
+  const intersects = (a, b) => {
+    if (a.bottom <= b.top || b.bottom <= a.top) return false;
+    return [a, b].every((box) =>
+      box.axes.every((axis, i) => {
+        const [a0, a1] = project(a.points, axis);
+        const [b0, b1] = project(b.points, axis);
+        // A font's full ascent and descent include space around the ink.
+        const tolerance = box.label && i === 1 ? Math.min(a1 - a0, b1 - b0) / 2 : 2;
+        return Math.min(a1, b1) - Math.max(a0, b0) > tolerance;
+      })
+    );
+  };
+
+  function inspectSvg(svg) {
+    if (!rendered(svg) || svg.matches('.zx-icon, .zx-seal, [aria-hidden="true"]') || svg.ownerSVGElement) return;
+    const frame = svg.getBoundingClientRect();
+    if (!frame.width || !frame.height) return;
+    const viewport = {
+      axes: screenAxes,
+      points: [
+        { x: frame.left, y: frame.top },
+        { x: frame.right, y: frame.bottom }
+      ]
+    };
+    const figure = svg.closest('figure');
+    const name =
+      figure?.querySelector(':scope > figcaption')?.dataset.label ||
+      figure?.id ||
+      svg.id ||
+      svg.getAttribute('aria-label')?.slice(0, 28);
+    const issue = (rule, message) => {
+      if (!only || only.includes(rule)) report(rule, `${place(svg)}: ${name || 'SVG'} — ${message}`);
+    };
+    const words = (el) => el?.textContent.trim().replace(/\s+/g, ' ').slice(0, 24);
+    // A failed numeric calculation can silently drop a mark before it has a box to measure.
+    for (const mark of svg.querySelectorAll('path, polyline, polygon, rect, line, circle, ellipse, text, g, use')) {
+      const bad = [...mark.attributes].find(
+        ({ name, value }) =>
+          /^(?:d|points|x|y|[xy][12]|c[xy]|r[xy]?|width|height|transform)$/.test(name) &&
+          /(?:^|[\s,(MmLlHhVvCcSsQqTtAa])[+-]?(?:NaN|Infinity|undefined|null)(?![a-z_-])/.test(value)
+      );
+      if (bad && rendered(mark))
+        issue(
+          'svg/invalid',
+          `Invalid ${bad.name} on <${mark.localName}${mark.id ? '#' + mark.id : ''}>: ${bad.value.slice(0, 72)}`
+        );
+      if (mark.localName === 'use') {
+        const target = mark.href.baseVal;
+        if (target.startsWith('#') && !document.getElementById(target.slice(1)) && rendered(mark))
+          issue('svg/reference', `Missing <use> target ${target}`);
+      }
+    }
+    const nodes = new Map();
+    const boxes = [];
+    for (const group of svg.querySelectorAll('g[data-node]')) {
+      if (group.parentElement.closest('g[data-node]')) continue;
+      const rects = group.querySelectorAll('rect');
+      if (rects.length !== 1) continue;
+      const box = measure(rects[0]);
+      if (!box) continue;
+      box.owner = group;
+      box.name = `node "${group.id || group.dataset.node || words(group.querySelector('text')) || nodes.size + 1}"`;
+      nodes.set(group, box);
+      boxes.push(box);
+      const excess = overflow(box, viewport);
+      if (excess) issue('svg/node-out', `${box.name} extends beyond the viewport (${excess})`);
+    }
+    const painted = (color, opacity) => color !== 'none' && Number(opacity) > 0 && !/^rgba\(.*,\s*0\)$/.test(color);
+    let small = false;
+    for (const text of svg.querySelectorAll('text')) {
+      const label = words(text);
+      if (!label) continue;
+      const box = measure(text);
+      if (!box) continue;
+      const style = getComputedStyle(text);
+      if (
+        !text.childElementCount &&
+        !painted(style.fill, style.fillOpacity) &&
+        !painted(style.stroke, style.strokeOpacity)
+      )
+        continue;
+      box.label = true;
+      box.name = `label "${label}"`;
+      box.owner = text.closest('g[data-node]');
+      boxes.push(box);
+      const size = parseFloat(style.fontSize) * box.scaleY;
+      if (!small && size > 0 && size < 10.9) {
+        issue('svg/text-size', `${box.name} renders at only ${size.toFixed(1)} px`);
+        small = true;
+      }
+      const outside = overflow(box, viewport);
+      if (outside) issue('svg/text-out', `${box.name} extends beyond the viewport (${outside})`);
+      const node = nodes.get(box.owner);
+      const excess = node && overflow(box, node);
+      if (excess) issue('svg/text-box', `${box.name} exceeds its node bounds (${excess})`);
+    }
+    boxes.sort((a, b) => a.left - b.left);
+    for (let i = 0; i < boxes.length; i++) {
+      const a = boxes[i];
+      for (let j = i + 1; j < boxes.length && boxes[j].left < a.right; j++) {
+        const b = boxes[j];
+        if (a.label !== b.label && a.owner === b.owner) continue;
+        if (!intersects(a, b)) continue;
+        const rule = a.label !== b.label ? 'svg/text-node' : a.label ? 'svg/text-overlap' : 'svg/node-overlap';
+        issue(rule, `${a.name} overlaps ${b.name}`);
+      }
+    }
+  }
+
+  for (const svg of main.querySelectorAll('svg')) inspectSvg(svg);
 
   const checks = {
     'boot/failed'() {
@@ -180,7 +284,7 @@ function checkup(only) {
         const crushed = [...table.querySelectorAll('th, td')].filter((cell) => {
           const style = getComputedStyle(cell);
           const inner = cell.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-          return cell.textContent.trim().length > 1 && inner < parseFloat(style.fontSize) * 2;
+          return cell.textContent.trim().length > 1 && inner < parseFloat(style.fontSize) * (visual ? 1.8 : 2);
         });
         if (crushed.length) {
           const sample = crushed[0].textContent.trim().slice(0, 8);
@@ -289,113 +393,26 @@ function checkup(only) {
       }
     },
 
-    'svg/text-size'() {
-      for (const svg of authorSvgs()) {
-        for (const text of svg.querySelectorAll('text')) {
-          const m = text.getScreenCTM();
-          if (!m || !visible(text) || !text.textContent.trim()) continue;
-          const size = parseFloat(getComputedStyle(text).fontSize) * Math.hypot(m.c, m.d);
-          if (size > 0 && size < 10.9) {
-            report(
-              'svg/text-size',
-              `${place(svg)}: SVG label "${text.textContent.trim().slice(0, 12)}" renders at only ${size.toFixed(1)} px`
-            );
-            break;
-          }
-        }
-      }
-    },
-    'svg/text-out'() {
-      for (const svg of authorSvgs()) {
-        const coords = svgCoords(svg);
-        if (!coords) continue;
-        const frame = coords.view;
-        for (const text of svg.querySelectorAll('text')) {
-          const box = coords.boxOf(text);
-          const out = Math.max(
-            frame.left - box.left,
-            box.right - frame.right,
-            frame.top - box.top,
-            box.bottom - frame.bottom
-          );
-          if (box.width > 0 && out > 1.5) {
-            const words = text.textContent.trim().slice(0, 12);
-            report(
-              'svg/text-out',
-              `${place(svg)}: SVG label "${words}" extends ${Math.round(out)} px beyond the viewport`
-            );
-          }
-        }
-      }
-    },
-
-    'svg/text-box'() {
-      for (const svg of authorSvgs()) {
-        const coords = svgCoords(svg);
-        if (!coords) continue;
-        for (const node of svg.querySelectorAll('g[data-node]')) {
-          if (node.parentElement?.closest('g[data-node]')) continue;
-          const rects = [...node.querySelectorAll('rect')].filter((el) => el.closest('g[data-node]') === node);
-          if (rects.length !== 1) continue;
-          const rect = rects[0];
-          const frame = rect.getBBox();
-          const rectCtm = rect.getScreenCTM();
-          if (frame.width <= 0 || frame.height <= 0 || !rectCtm) continue;
-          const scaleX = Math.hypot(rectCtm.a, rectCtm.b) / coords.scale || 1;
-          const scaleY = Math.hypot(rectCtm.c, rectCtm.d) / coords.scale || 1;
-          const texts = [...node.querySelectorAll('text')].filter((el) => el.closest('g[data-node]') === node);
-          for (const text of texts) {
-            const box = localBoundsIn(text, rect);
-            if (!box || box.right - box.left <= 0) continue;
-            const sides = [
-              ['left', (frame.x - box.left) * scaleX],
-              ['right', (box.right - (frame.x + frame.width)) * scaleX],
-              ['top', (frame.y - box.top) * scaleY],
-              ['bottom', (box.bottom - (frame.y + frame.height)) * scaleY]
-            ].filter(([, over]) => over > 1.5);
-            if (sides.length) {
-              const words = text.textContent.trim().slice(0, 12);
-              const detail = sides.map(([dir, over]) => `${dir}: ${Math.round(over)}`).join(', ');
-              const label = figureName(svg);
-              const owner = label === 'Figure' ? 'SVG' : `${label}`;
-              report(
-                'svg/text-box',
-                `${place(svg)}: ${owner} label "${words}" exceeds its node bounds (${detail}, SVG units)`
-              );
-            }
-          }
-        }
-      }
-    },
-
-    'svg/text-overlap'() {
-      for (const svg of authorSvgs()) {
-        const coords = svgCoords(svg);
-        if (!coords) continue;
-        const texts = [...svg.querySelectorAll('text')]
-          .map((text) => ({ words: text.textContent.trim().slice(0, 12), box: coords.boxOf(text) }))
-          .filter(({ box }) => box.width > 0);
-        texts.forEach((first, index) => {
-          for (const second of texts.slice(index + 1)) {
-            const width = Math.min(first.box.right, second.box.right) - Math.max(first.box.left, second.box.left);
-            const height = Math.min(first.box.bottom, second.box.bottom) - Math.max(first.box.top, second.box.top);
-            if (width > 2 && height > Math.min(first.box.height, second.box.height) / 2) {
-              report('svg/text-overlap', `${place(svg)}: SVG labels "${first.words}" and "${second.words}" overlap`);
-            }
-          }
-        });
-      }
-    },
-
     'media/broken'() {
       for (const image of main.querySelectorAll('img')) {
         if (image.complete && image.naturalWidth === 0) {
-          report('media/broken', `${place(image)}: image failed to load (${image.getAttribute('src')})`);
+          report(
+            'media/broken',
+            visual
+              ? 'Embedded image failed to load'
+              : `${place(image)}: image failed to load (${image.getAttribute('src')})`
+          );
         }
       }
     }
   };
 
+  if (visual) {
+    only = ['control/wrap', 'table/crushed', 'media/broken'];
+    if (html.scrollWidth > innerWidth + 2) report('page/overflow', 'Visual exceeds the viewport width');
+    if (document.body.scrollHeight > innerHeight + 2)
+      report('page/height', 'Visual exceeds the maximum supported height');
+  }
   for (const [rule, run] of Object.entries(checks)) if (!only || only.includes(rule)) run();
   return issues;
 }

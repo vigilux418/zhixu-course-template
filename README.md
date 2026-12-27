@@ -22,6 +22,18 @@ node template/tools/zx.js look    # Check desktop, narrow and print layouts in C
 node template/tools/zx.js pack    # Write a standalone HTML file to export/
 ```
 
+## Draw and review
+
+Use [the editorial prompt](template/teaching.md) to plan an explanation. [Drawing tools](template/visual-guide.md) support functions, state machines, vector projections and timelines in static or interactive form.
+
+```sh
+node template/tools/zx.js draw visuals/transit-static.json
+node template/tools/zx.js visual visuals/projection.json --shots export/projection --json
+node template/tools/zx.js review 03-time-complexity
+```
+
+These examples run in this repository. Solve the exported questions independently before using `review --key` to compare answers. See [design evidence and evaluation limits](engine/EVALUATION.md).
+
 ## Read and annotate
 
 Press `/` to search, `[` or `]` to change lessons and `N` to take notes. Right-click a paragraph or use its **…** menu to annotate or privately revise it. In the editor, `Ctrl+/` switches between rich text and Markdown. `Ctrl+Alt+P` toggles preview. Expand the source editor on a wide screen for live side-by-side preview.

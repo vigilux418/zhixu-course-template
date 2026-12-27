@@ -595,6 +595,31 @@ caption[data-label]::before {
   display: grid;
 }
 
+/* A touch device always displays zoom controls. Put the button beside the
+   caption so it cannot hide axis endpoints or compete with a diagram label. */
+@media screen {
+  main figure.zx-zoom:has(> svg) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+  }
+  main figure.zx-zoom > svg {
+    grid-area: 1 / 1 / 2 / -1;
+    justify-self: center;
+    min-width: 0;
+  }
+  main figure.zx-zoom:has(> svg) > figcaption {
+    grid-area: 2 / 1;
+    padding-inline-end: var(--s-2);
+  }
+  main figure.zx-zoom:has(> svg) > .zx-zoom-btn {
+    grid-area: 2 / 2;
+    position: static;
+    margin-top: var(--s-2);
+    opacity: 1;
+  }
+}
+
 .zx-zoom:hover > .zx-zoom-btn,
 .zx-zoom-btn:focus-visible {
   opacity: 1;

@@ -175,6 +175,9 @@ test('Packed courses support responsive figures, search, printing and quizzes of
   await page.locator('.zx-row').nth(2).click();
   const fig = page.locator('#fig-growth');
   await fig.locator('svg[data-drawing="compact"]').waitFor();
+  const plot = await fig.locator('svg[data-drawing="compact"]').boundingBox();
+  const zoom = await fig.locator('.zx-zoom-btn').boundingBox();
+  assert.ok(zoom.y >= plot.y + plot.height - 1, 'Zoom controls must not cover narrow SVG labels');
   await fig.locator('.zx-zoom-btn').click();
   await page.locator('.zx-dialog--lightbox[open] svg[data-drawing="wide"]').waitFor();
   await page.keyboard.press('Escape');

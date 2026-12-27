@@ -1,0 +1,52 @@
+svg[data-timeline] text[data-type='row'] {
+  fill: var(--visual-ink, var(--ink));
+  font-weight: 600;
+}
+svg[data-timeline] text[data-type='range'] {
+  fill: var(--visual-text, var(--text));
+  font-size: 14px;
+}
+.zxv-trace {
+  min-width: 0;
+  display: grid;
+  gap: 10px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.zxv-trace svg {
+  max-width: 100%;
+  height: auto;
+}
+.zxv-trace [data-step] {
+  cursor: pointer;
+}
+.zxv-trace [data-current] [data-row] {
+  fill: color-mix(in srgb, currentColor 8%, transparent);
+  stroke: currentColor;
+}
+.zxv-trace output {
+  display: block;
+  min-height: 3.3em;
+  font-size: 14px;
+  line-height: 1.65;
+  color: var(--visual-text);
+  overflow-wrap: anywhere;
+}
+.zxv-trace .zxv-btn {
+  min-width: 34px;
+  flex: 0 1 40px;
+}
+
+svg[data-timeline] text:not([data-type='axis']) {
+  stroke: var(--visual-paper, var(--paper));
+  stroke-width: 3px;
+  paint-order: stroke;
+  stroke-linejoin: round;
+}
+.zxv-trace output strong {
+  display: block;
+  color: var(--visual-ink);
+  font-size: 15px;
+}
+.zxv-trace .zxv-bar {
+  justify-content: center;
+}

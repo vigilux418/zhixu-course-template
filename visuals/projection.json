@@ -1,0 +1,138 @@
+{
+  "version": 1,
+  "id": "projection",
+  "title": "向量的投影可以反向，也可以为零。",
+  "entry": "projection.html",
+  "fallback": "向量 (2, 3) 在水平方向上的投影是 (2, 0)。改变横坐标的符号会改变投影的方向；横坐标为 0 时，投影为零。",
+  "height": 660,
+  "checks": [
+    {
+      "name": "Opposite direction",
+      "steps": [
+        {
+          "action": "attr",
+          "selector": "[data-vector=\"projection\"]",
+          "name": "data-x",
+          "min": 1.99999999,
+          "max": 2.00000001
+        },
+        {
+          "action": "input",
+          "selector": "#x",
+          "value": "-4"
+        },
+        {
+          "action": "attr",
+          "selector": "[data-vector=\"projection\"]",
+          "name": "data-x",
+          "min": -4.00000001,
+          "max": -3.99999999
+        },
+        {
+          "action": "attr",
+          "selector": "[data-vector=\"projection\"]",
+          "name": "data-y",
+          "min": -1e-8,
+          "max": 1e-8
+        },
+        {
+          "action": "text",
+          "selector": "#foot",
+          "value": "p = (-4, 0)"
+        }
+      ]
+    },
+    {
+      "name": "Zero projection",
+      "steps": [
+        {
+          "action": "click",
+          "selector": "#tilt"
+        },
+        {
+          "action": "input",
+          "selector": "#x",
+          "value": "-3"
+        },
+        {
+          "action": "attr",
+          "selector": "[data-vector=\"projection\"]",
+          "name": "data-zero",
+          "value": "true"
+        },
+        {
+          "action": "text",
+          "selector": "#foot",
+          "value": "p = (0, 0)"
+        }
+      ]
+    },
+    {
+      "name": "Oblique axis",
+      "steps": [
+        {
+          "action": "click",
+          "selector": "#up"
+        },
+        {
+          "action": "attr",
+          "selector": "[data-vector=\"projection\"]",
+          "name": "data-x",
+          "min": -1e-8,
+          "max": 1e-8
+        },
+        {
+          "action": "attr",
+          "selector": "[data-vector=\"projection\"]",
+          "name": "data-y",
+          "min": 2.99999999,
+          "max": 3.00000001
+        },
+        {
+          "action": "click",
+          "selector": "#tilt"
+        },
+        {
+          "action": "attr",
+          "selector": "[data-vector=\"projection\"]",
+          "name": "data-x",
+          "min": 2.49999999,
+          "max": 2.50000001
+        },
+        {
+          "action": "attr",
+          "selector": "[data-vector=\"projection\"]",
+          "name": "data-y",
+          "min": 2.49999999,
+          "max": 2.50000001
+        }
+      ]
+    },
+    {
+      "name": "Fixed vertical component",
+      "steps": [
+        {
+          "action": "click",
+          "selector": "#up"
+        },
+        {
+          "action": "input",
+          "selector": "#x",
+          "value": "-2"
+        },
+        {
+          "action": "text",
+          "selector": "#foot",
+          "value": "p = (0, 3)"
+        },
+        {
+          "action": "attr",
+          "name": "data-y",
+          "selector": "[data-vector=\"projection\"]",
+          "min": 3,
+          "max": 3
+        }
+      ]
+    }
+  ]
+}

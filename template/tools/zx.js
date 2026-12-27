@@ -23,6 +23,10 @@ const {
 const DEFAULT_PORT = 4173;
 const INDENT = ' '.repeat(2);
 const COMMAND_HELP = [
+  [
+    'review [lesson...] [--key]',
+    'Export quiz prompts as JSON. Add --key only after independent solutions are recorded.'
+  ],
   ['build [lesson...]', 'Validate lessons, escape code and math, then generate index.html and course/data.js.'],
   ['check [--json]', 'Validate without writing files. Use --json for machine-readable results.'],
   [
@@ -116,6 +120,22 @@ async function runLook(args) {
   const report = formatLook(await look(root, lessonFiles(root, args), { shots }));
   console.log(report.text);
   return report.ok ? 0 : 1;
+}
+
+function runReview(args) {
+  const withKey = takeFlag(args, '--key');
+  const root = courseRoot();
+  const names = lessonFiles(root, args);
+  const { lessons, result } = checkCourse(root);
+  if (!result.ok) {
+    console.error(formatReport(result));
+    return 1;
+  }
+  const selected = names.length ? lessons.filter((l) => names.includes(l.file)) : lessons;
+  if (names.length && new Set(names).size !== selected.length)
+    throw new UsageError('Review requires registered lessons.');
+  console.log(JSON.stringify(require('./lib/review').reviewPacket(selected, withKey), null, 2));
+  return 0;
 }
 
 function runOutline(args) {
@@ -264,6 +284,7 @@ const COMMANDS = new Map([
   ['check', runCheck],
   ['look', runLook],
   ['outline', runOutline],
+  ['review', runReview],
   ['new', runNew],
   ['pack', runPack],
   ['preview', runPreview],

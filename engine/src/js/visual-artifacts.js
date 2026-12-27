@@ -2,7 +2,7 @@ import { $$, h, root } from './dom.js';
 import { pageSignal } from './boot.js';
 
 const VISUAL_MAX_BYTES = 2 * 1024 * 1024;
-const VISUAL_ALLOWED_LIBS = new Set(['d3', 'dagre', 'katex', 'ui', 'draw']);
+const VISUAL_ALLOWED_LIBS = new Set(['d3', 'dagre', 'katex', 'ui', 'draw', 'trace']);
 const VISUAL_RUNTIME_CSP =
   "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'";
 const visualLibCache = new Map();

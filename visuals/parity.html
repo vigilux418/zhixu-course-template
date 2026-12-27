@@ -33,6 +33,11 @@
         overflow-wrap: anywhere;
       }
       .trace {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        justify-content: center;
+        gap: 2px 14px;
         text-align: center;
       }
       #limit {
@@ -62,10 +67,10 @@
         <p>双圈表示接受，蓝底表示当前状态。</p>
       </header>
       <div id="graph"></div>
-      <div class="trace">已读入　<output id="word"></output> <span id="limit"></span></div>
+      <div class="trace">已读入<output id="word"></output> <span id="limit"></span></div>
       <div class="zxv-bar">
         <button class="zxv-btn" id="zero">读 0</button>
-        <button class="zxv-btn zxv-btn--primary" id="one">读 1</button>
+        <button class="zxv-btn" id="one">读 1</button>
         <button class="zxv-btn" id="back">退一步</button>
         <button class="zxv-btn" id="reset">清空</button>
       </div>

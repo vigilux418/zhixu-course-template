@@ -18,7 +18,19 @@ const VIEWS = [
     width: 673,
     height: 960,
     media: 'print',
-    only: ['page/overflow', 'table/crushed', 'media/broken', 'svg/text-out', 'svg/text-overlap', 'svg/text-box']
+    only: [
+      'page/overflow',
+      'table/crushed',
+      'media/broken',
+      'svg/text-out',
+      'svg/text-overlap',
+      'svg/text-box',
+      'svg/node-out',
+      'svg/node-overlap',
+      'svg/text-node',
+      'svg/invalid',
+      'svg/reference'
+    ]
   }
 ];
 const BOOT_TIMEOUT = 10000;
@@ -42,6 +54,11 @@ const ADVICE = {
   'svg/text-size': 'Increase the font size or provide a compact SVG layout.',
   'svg/text-out': 'Move the label inside the viewport or expand the viewBox.',
   'svg/text-box': 'Enlarge the node rectangle or shorten the label.',
+  'svg/invalid': 'Check the coordinates and calculations before drawing this mark.',
+  'svg/reference': 'Check the fragment ID on <use> and its local SVG definition.',
+  'svg/node-out': 'Move the node inside the viewport or expand the viewBox.',
+  'svg/node-overlap': 'Separate the node rectangles or reflow the diagram.',
+  'svg/text-node': 'Move the label clear of other nodes. Keep each node label inside its own g[data-node].',
   'svg/text-overlap': 'Move the labels apart or shorten their text.',
   'font/system': 'Check the bundled fonts under template/fonts/.'
 };

@@ -359,12 +359,19 @@ writeFileSync(
   `(ZHIXU.visualLibs = ZHIXU.visualLibs || {}).dagre = "${b64gz(dagreBytes)}";\n`
 );
 
+const traceBytes = readFileSync(join(templateDir, 'tools', 'lib', 'trace.js'));
+writeFileSync(
+  join(visualOut, 'trace.js'),
+  `(ZHIXU.visualLibs = ZHIXU.visualLibs || {}).trace = "${b64gz(traceBytes)}";\n`
+);
 const drawBytes = readFileSync(join(templateDir, 'tools', 'lib', 'drawing.js'));
 writeFileSync(
   join(visualOut, 'draw.js'),
   `(ZHIXU.visualLibs = ZHIXU.visualLibs || {}).draw = "${b64gz(drawBytes)}";\n`
 );
-const uiBytes = Buffer.concat(['ui.css', 'drawing.css'].map((name) => readFileSync(join(here, 'src', 'visual', name))));
+const uiBytes = Buffer.concat(
+  ['ui.css', 'drawing.css', 'trace.css'].map((name) => readFileSync(join(here, 'src', 'visual', name)))
+);
 writeFileSync(join(visualOut, 'ui.css'), uiBytes);
 writeFileSync(join(visualOut, 'ui.js'), `(ZHIXU.visualLibs = ZHIXU.visualLibs || {}).ui = "${b64gz(uiBytes)}";\n`);
 

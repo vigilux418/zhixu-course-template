@@ -4,7 +4,7 @@ Write down the comparison or prediction the learner should be able to make. Choo
 
 | Task | Tool |
 | --- | --- |
-| Plot a function, compare series or explain a small state machine | `zx draw` generates ordinary inline SVG |
+| Plot a function, project a vector, compare time intervals or explain a state machine | `zx draw` generates ordinary inline SVG |
 | Illustrate a proof, construction or custom layout | Hand-authored SVG and `zx look` |
 | Change a parameter or trace an algorithm | `zx visual` runs an isolated HTML simulation |
 
@@ -64,6 +64,43 @@ Provide one to five series. Choose `linear`, `square`, `sqrt`, `log2`, `sin` or 
 
 List up to six states in order, starting with the initial state. Double circles indicate acceptance. The current node has a solid fill and the most recent transition has an accent stroke. Combine labels for parallel edges in the same direction. Check self-loops, transitions in both directions and the first and last accepted inputs. For dense topologies, use Dagre and review the routing manually.
 
+If a bypass would cross a two-way edge or dense arcs compete for space, the renderer switches to a list grouped by source state. Each transition keeps its label, destination, activation and direction. A dense list may need more than one teaching step to fit in an interactive frame.
+
+### Vector projection
+
+```json
+{
+  "kind": "projection", "id": "fig-foot", "vector": [2,3], "onto": [2,2],
+  "radius": 5, "labels": ["v","u","p"],
+  "alt": "The foot of (2,3) on the line through (2,2) is (2.5,2.5).",
+  "caption": "The residual (-0.5,0.5) is perpendicular to (2,2)."
+}
+```
+
+Both axes use the same scale. The origin and scale are stable if `radius` is fixed. It must contain every component of all three vectors. Zero input is meaningful. Zero direction is invalid. The default includes a coordinate key. Set `values: false` when an external readout already supplies the values. Label placement considers all three vectors together.
+
+Each `g[data-vector]` represents `vector`, `onto` or `projection`. The `data-x` and `data-y` attributes are model coordinates. The `data-end-x` and `data-end-y` attributes are SVG coordinates. To implement dragging, transform a client point by the inverse screen CTM, subtract `data-origin-x` and divide by `data-scale`. Reverse the sign for y. Provide a keyboard-accessible alternative. See `visuals/projection.html` in the repository.
+
+### Timelines
+
+A timeline uses one domain for all rows. The horizontal position encodes start time and length encodes duration. Intervals may overlap. Keep the domain fixed when comparing two inputs. Name the event at each endpoint in the surrounding explanation.
+
+```json
+{
+  "kind": "timeline", "id": "fig-transit", "domain": [0,9], "unit": "ms",
+  "alt": "The last bit leaves the switch at 7 ms and arrives at 9 ms.",
+  "caption": "The last bit still has to travel after transmission.",
+  "steps": [
+    {"label":"Send","from":0,"to":2},
+    {"label":"Travel","from":2,"to":3,"tone":"mark"},
+    {"label":"Forward","from":3,"to":7},
+    {"label":"Travel","from":7,"to":9,"tone":"mark"}
+  ]
+}
+```
+
+For static output use `zx draw` as above. For interactive output include `zx:ui` and `zx:trace`, then call `ZXTrace.mount(host, spec)`. Return to a zero-based row with `select(i)`, read `index` and call `destroy()` before discarding the instance. Buttons and pointer selection share one state. Each step supports `detail` and a tone of `accent`, `mark`, `good` or `ink`. Up to 12 rows are supported. Split very tall frames into separate figures. Subpixel intervals are rejected to avoid misrepresenting duration. See `visuals/transit.html`.
+
 ### Hand-authored SVG
 
 For a narrow layout, use `<figure data-drawing>` with two SVGs in order, `data-drawing="wide"` followed by `data-drawing="compact"`. Provide a `viewBox`, `role="img"` and descriptive `aria-label` on each, with one shared caption. A useful starting width is 632 units for the full view and 316 for the compact view. Reposition labels and reduce tick density before shrinking type. Aim for 14–16 px labels. `look` flags labels rendered below approximately 11 px.
@@ -108,6 +145,7 @@ The target ID defaults to `visual-slope`. Use `--id` for a custom placeholder. U
 | --- | --- |
 | `<link rel="stylesheet" href="zx:ui">` | Layout, controls, focus styles and drawing tokens |
 | `<script src="zx:draw"></script>` | Call `ZXDraw.svg(spec, width)` with the specification above. Load `zx:ui` for styling and redraw when the measured width changes. |
+| `<script src="zx:trace"></script>` | Use `ZXTrace.svg(spec, width)` or `ZXTrace.mount(host, spec)` for shared-scale intervals. Load `zx:ui` first. |
 | `<script src="zx:d3"></script>` | Scales, axes, interpolation and SVG data binding |
 | `<script src="zx:dagre"></script>` | Directed graph layout |
 | `<script src="zx:katex"></script>` | Offline equation rendering with embedded fonts |
@@ -120,6 +158,13 @@ Only use trusted local assets. The compiler inlines local stylesheets, classic s
 
 - Operate controls with `click`, `input`, `hover`, `drag` or `keydown`. A drag takes `dx` and `dy` or `toSelector`. Pass a key name in `value` for keyboard actions. A `wait` may specify up to 1,500 ms.
 - Verify results with `text`, `value`, `visible` or `count`. Values for text, input and keys are strings. Counts are nonnegative integers.
+- Assert the drawing itself with `{"action":"attr","selector":"[data-vector='projection']","name":"data-x","min":2.49999,"max":2.50001}`. Use `"value":"true"` for a literal string instead of numeric bounds. Target one visible element. This checks a DOM attribute, not computed CSS. Use an independently calculated reference and inspect the drawn position as well.
 - The default run exercises every behavior on desktop and samples narrower layouts and other themes. `--shots` adds cropped screenshots and a `critic-bundle.json` with checksums. The browser inspects rendered labels, bounds and control sizes at initial, intermediate and final states.
 - Review the wide light initial view, an interactive state, a dark view and a narrow view. Read the diagram independently of the caption. Follow the visual review protocol when using the course skill.
 - Finish with `build`, `look` and a direct inspection of the standalone export. In the template repository, `visuals/binary.json` and `visuals/parity.json` are runnable examples.
+
+## Diagnostic limits
+
+`look` and `visual` share checks for transformed label bounds, text collisions, labels entering unrelated marked nodes, overlapping node rectangles, invalid numeric coordinates and unresolved local use references. Invisible layers are excluded. Arbitrary masks, raster details, route semantics and mathematical proofs still require review. A coordinate assertion alone cannot establish that a visible mark matches its reported value.
+
+Built-in curves are adaptively sampled and clipped. For trigonometric spans over 64 periods, extremely large arguments, discontinuities, or custom functions supply measured points. Near-coincident endpoints and long names may move the key below the plot. Ticks can share a displayed exponent or origin offset. Compare labels and paths at full, narrow and print sizes.

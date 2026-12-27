@@ -8,6 +8,7 @@ const path = require('node:path');
 const { gzipSync } = require('node:zlib');
 const {
   readVisual,
+  inspectVisual,
   visualFigure,
   decodeVisualPayload,
   validateVisualHtml
@@ -93,6 +94,144 @@ test('Visual manifests reject unsafe paths, markup and styles', () => {
     assert.equal(validateVisualHtml(valid.html, new Set(valid.libs)), null);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('Attribute checks require an exact string or finite ordered bounds', (t) => {
+  const dir = tempCourse('attr');
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(dir, 'index.html'), '<!doctype html><html><head></head><body></body></html>');
+  const load = (options) => {
+    const steps = [
+      { action: 'click', selector: '#go' },
+      { action: 'attr', selector: '#point', name: 'cx', ...options }
+    ];
+    const manifest = minManifest({ checks: [{ name: 'Coordinate', steps }] });
+    fs.writeFileSync(path.join(dir, 'visual.json'), JSON.stringify(manifest));
+    return readVisual(dir, 'visual.json');
+  };
+  for (const options of [
+    {},
+    { value: 12 },
+    { min: '1' },
+    { min: null },
+    { min: 2, max: 1 },
+    { value: '1', max: 1 },
+    { name: '', value: '0' }
+  ]) {
+    assert.throws(() => load(options), /attr requires/);
+  }
+  for (const options of [{ value: '12' }, { min: 0 }, { max: 0 }, { min: -1, max: 1 }]) {
+    const item = load(options);
+    assert.doesNotMatch(item.html, /function replayVisual|function checkup/);
+  }
+});
+
+test('Replay isolates transformed SVGs and catches broken geometry even when the readout passes', async (t) => {
+  const dir = tempCourse('geometry');
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.writeFileSync(
+    path.join(dir, 'index.html'),
+    `<!doctype html><html><head></head><body>
+    <button id="go">Move</button><button id="break">Break</button><output>Ready</output>
+    <svg viewBox="0 0 120 160" preserveAspectRatio="none" style="display:block;width:240px;height:160px">
+      <circle id="point" cx="22" cy="150" r="4"/>
+      <text x="4" y="24">X</text>
+      <g transform="translate(43 28) rotate(32)">
+        <text y="0">Parallel</text><text y="28">Parallel</text>
+      </g>
+      <g opacity="0"><text x="250" y="20">Hidden</text></g>
+      <g transform="scale(0)"><text x="200" y="200">Collapsed</text></g>
+      <text x="270" y="10" fill="none">No ink</text>
+      <defs><text x="-500">Unused</text></defs>
+      <g id="faults" display="none">
+        <g data-node="A"><rect x="4" y="85" width="42" height="36"/><text x="10" y="106">A</text></g>
+        <g data-node="B"><rect x="35" y="85" width="90" height="36"/><text x="70" y="144">B</text></g>
+        <text x="65" y="109">P</text><text x="65" y="109">Q</text><text x="118" y="66">Outside</text>
+        <text x="15" y="143" font-size="6">Tiny</text>
+        <path id="invalid"/><use href="#lost"/>
+      </g>
+    </svg>
+    <script>
+      const point = document.querySelector('#point');
+      document.querySelector('#go').onclick = () => {
+        point.setAttribute('cx','52.5');
+        point.setAttribute('data-state','active');
+      };
+      document.querySelector('#break').onclick = () => {
+        document.querySelector('#faults').removeAttribute('display');
+        document.querySelector('#invalid').setAttribute('d','MNaN 30');
+      };
+    </script>
+  </body></html>`
+  );
+  const coord = { action: 'attr', selector: '#point', name: 'cx', min: 52.5, max: 52.5 };
+  const checks = [
+    {
+      name: 'Correct',
+      steps: [
+        { action: 'click', selector: '#go' },
+        coord,
+        { action: 'attr', selector: '#point', name: 'data-state', value: 'active' }
+      ]
+    },
+    {
+      name: 'Broken',
+      steps: [
+        { action: 'click', selector: '#break' },
+        { action: 'text', selector: 'output', value: 'Ready' },
+        coord,
+        { action: 'attr', selector: '#point', name: 'data-state', value: '' }
+      ]
+    }
+  ];
+  fs.writeFileSync(path.join(dir, 'visual.json'), JSON.stringify(minManifest({ checks })));
+  let report;
+  try {
+    report = await inspectVisual(readVisual(dir, 'visual.json'), { tones: ['light'] });
+  } catch (error) {
+    if (error.message.startsWith('Chromium not found.')) return t.skip(error.message);
+    throw error;
+  }
+  assert.equal(report.ok, false);
+  assert.equal(report.runs.length, 4);
+  for (const run of report.runs) {
+    if (run.name === 'Correct') {
+      assert.deepEqual([run.checks, run.layoutIssues, run.errors], [[], [], []]);
+      assert.equal(run.stateVisualChanged, true);
+      assert.deepEqual(
+        run.observed.map(({ actual }) => actual),
+        ['52.5', 'active']
+      );
+    } else {
+      assert.equal(run.observed[0].actual, 'Ready');
+      assert.deepEqual(
+        run.checks.map(({ action }) => action),
+        ['attr', 'attr']
+      );
+      assert.match(run.checks[0].message, /got "22"/);
+      assert.match(run.checks[1].message, /Missing attribute/);
+      assert.ok(
+        run.layoutIssues.every(
+          (issue) => issue.step === 1 && issue.stage === 'click #break' && issue.severity === 'error'
+        )
+      );
+      const found = new Set(run.layoutIssues.map(({ rule }) => rule));
+      assert.deepEqual(
+        found,
+        new Set([
+          'svg/node-out',
+          'svg/node-overlap',
+          'svg/text-box',
+          'svg/text-overlap',
+          'svg/text-node',
+          'svg/text-out',
+          'svg/text-size',
+          'svg/invalid',
+          'svg/reference'
+        ])
+      );
+    }
   }
 });
 

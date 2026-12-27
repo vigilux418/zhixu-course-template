@@ -1,5 +1,7 @@
 # Zhixu course authoring guide
 
+For writing or revising lessons, first follow the [editorial guide](teaching.md). Use the learner's requested language and format. For changes to the engine or a layout-only repair, skip the editorial workflow.
+
 Write semantic HTML in Chinese, English or both. Keep the language, audience and notation of the course. The reader supplies navigation, section numbers, the glossary, search, code highlighting, math, quiz grading and print layouts. The examples below use the bundled Chinese course.
 
 ## 1. Files
@@ -409,6 +411,10 @@ Task text must be unique within a lesson. The reader persists completion locally
 
 Start with a prediction, work through a small example, then state the general rule and its assumptions. Keep notation consistent across text and figures. Give each section one question. Match the recap to the goals. Include boundary cases and quizzes that change one assumption.
 
-## 8. Acceptance
+## 8. Independent review
+
+Run `node template/tools/zx.js review [lesson]` before inspecting the answer key. Give the resulting JSON to a fresh reviewer with just the evidence and missing context. For questions marked `needsContext`, provide the referenced diagram, table or prerequisite explicitly. The command omits structured answer attributes, hints and explanations. It cannot detect answers written into the question itself. Preserve the attempt and reasoning. Then run the same command with `--key`, check the edition and question numbers match, and reconcile differences in the prompt, worked solution or key. An empty context list does not guarantee that all premises are present. Check any unstated conventions. A changed edition requires a fresh review. Do not place these review packets in the course.
+
+## 9. Acceptance
 
 Run a full `build` and resolve every error. Inspect layout reports and actual figures. Verify quiz answers and references independently. If Chromium is unavailable, disclose that rendered layouts remain unverified. When delivering a standalone course, open the packed file and exercise navigation, formulas and interactions offline.

@@ -9,35 +9,109 @@
     {
       "name": "命中与回退",
       "steps": [
-        { "action": "text", "selector": "#decision", "value": "7 ＜ 13" },
-        { "action": "click", "selector": "#next" },
-        { "action": "text", "selector": "#decision", "value": "11 ＜ 13" },
-        { "action": "click", "selector": "#next" },
-        { "action": "text", "selector": "#decision", "value": "命中，下标 6" },
-        { "action": "click", "selector": "#prev" },
-        { "action": "text", "selector": "#decision", "value": "11 ＜ 13" }
+        {
+          "action": "text",
+          "selector": "#decision",
+          "value": "7 ＜ 13"
+        },
+        {
+          "action": "click",
+          "selector": "#next"
+        },
+        {
+          "action": "text",
+          "selector": "#decision",
+          "value": "11 ＜ 13"
+        },
+        {
+          "action": "click",
+          "selector": "#next"
+        },
+        {
+          "action": "text",
+          "selector": "#decision",
+          "value": "命中，下标 6"
+        },
+        {
+          "action": "click",
+          "selector": "#prev"
+        },
+        {
+          "action": "text",
+          "selector": "#decision",
+          "value": "11 ＜ 13"
+        },
+        {
+          "action": "click",
+          "selector": "#next"
+        },
+        {
+          "action": "text",
+          "selector": "#decision",
+          "value": "命中，下标 6"
+        }
       ]
     },
     {
       "name": "空区间",
       "steps": [
-        { "action": "click", "selector": "#miss" },
-        { "action": "click", "selector": "#next" },
-        { "action": "click", "selector": "#next" },
-        { "action": "click", "selector": "#next" },
-        { "action": "text", "selector": "#decision", "value": "未找到，返回 −1" },
-        { "action": "text", "selector": "#range", "value": "左端 3，右端 2" }
+        {
+          "action": "click",
+          "selector": "#miss"
+        },
+        {
+          "action": "click",
+          "selector": "#next"
+        },
+        {
+          "action": "click",
+          "selector": "#next"
+        },
+        {
+          "action": "click",
+          "selector": "#next"
+        },
+        {
+          "action": "text",
+          "selector": "#decision",
+          "value": "未找到，返回 −1"
+        },
+        {
+          "action": "text",
+          "selector": "#range",
+          "value": "左端 3，右端 2"
+        }
       ]
     },
     {
       "name": "最后一个候选",
       "steps": [
-        { "action": "click", "selector": "#last" },
-        { "action": "click", "selector": "#next" },
-        { "action": "click", "selector": "#next" },
-        { "action": "click", "selector": "#next" },
-        { "action": "text", "selector": "#decision", "value": "命中，下标 7" },
-        { "action": "count", "selector": "#track .row rect", "value": 1 }
+        {
+          "action": "click",
+          "selector": "#last"
+        },
+        {
+          "action": "click",
+          "selector": "#next"
+        },
+        {
+          "action": "click",
+          "selector": "#next"
+        },
+        {
+          "action": "click",
+          "selector": "#next"
+        },
+        {
+          "action": "text",
+          "selector": "#decision",
+          "value": "命中，下标 7"
+        },
+        {
+          "action": "count",
+          "selector": "#track .row rect",
+          "value": 1
+        }
       ]
     }
   ]

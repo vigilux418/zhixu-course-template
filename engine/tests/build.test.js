@@ -13,7 +13,8 @@ test('Distribution matches source without mutating the checkout', () => {
   const zlib = require('node:zlib');
   for (const [key, paths] of Object.entries({
     draw: ['template/tools/lib/drawing.js'],
-    ui: ['engine/src/visual/ui.css', 'engine/src/visual/drawing.css']
+    trace: ['template/tools/lib/trace.js'],
+    ui: ['engine/src/visual/ui.css', 'engine/src/visual/drawing.css', 'engine/src/visual/trace.css']
   })) {
     const bundle = fs.readFileSync(path.join(TEMPLATE, 'vendor/visual', key + '.js'), 'utf8');
     const binary = Buffer.from(bundle.match(/"([A-Za-z0-9+/=]+)"/)[1], 'base64');

@@ -283,6 +283,8 @@ test('Scaffolded courses validate with their own tools', () => {
     'index.html',
     'course/data.js',
     'template/AGENTS.md',
+    'template/teaching.md',
+    'template/vendor/visual/trace.js',
     'template/LICENSE',
     'template/LICENSE-MDI.txt',
     'template/lesson.html',

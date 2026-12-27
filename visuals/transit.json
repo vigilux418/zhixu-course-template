@@ -1,0 +1,81 @@
+{
+  "version": 1,
+  "id": "transit",
+  "title": "发送完成与到达终点是两个不同的时刻。",
+  "entry": "transit.html",
+  "fallback": "1,500 字节是 12,000 位。最后一位在 3 ms 时到达交换机，7 ms 时离开交换机，9 ms 时到达终点。第二段升至 6 Mb/s 后，终点到达时间为 7 ms。",
+  "height": 600,
+  "checks": [
+    {
+      "name": "Faster outgoing link",
+      "steps": [
+        {
+          "action": "text",
+          "selector": "#arrive",
+          "value": "最后一位在 9 ms 到达"
+        },
+        {
+          "action": "click",
+          "selector": "#fast"
+        },
+        {
+          "action": "text",
+          "selector": "#arrive",
+          "value": "最后一位在 7 ms 到达"
+        },
+        {
+          "action": "click",
+          "selector": "[data-step=\"2\"]"
+        },
+        {
+          "action": "attr",
+          "selector": ".zxv-trace output",
+          "name": "data-index",
+          "value": "2"
+        },
+        {
+          "action": "attr",
+          "selector": "[data-span=\"3\"]",
+          "name": "data-end",
+          "min": 7,
+          "max": 7
+        }
+      ]
+    },
+    {
+      "name": "Propagation after serialization",
+      "steps": [
+        {
+          "action": "click",
+          "selector": "#fast"
+        },
+        {
+          "action": "click",
+          "selector": "#slow"
+        },
+        {
+          "action": "click",
+          "selector": ".zxv-trace button:nth-child(4)"
+        },
+        {
+          "action": "attr",
+          "selector": ".zxv-trace output",
+          "name": "data-index",
+          "value": "3"
+        },
+        {
+          "action": "text",
+          "selector": "#arrive",
+          "value": "最后一位在 9 ms 到达"
+        },
+        {
+          "action": "attr",
+          "selector": "[data-span=\"3\"]",
+          "name": "data-end",
+          "min": 9,
+          "max": 9
+        }
+      ]
+    }
+  ]
+}

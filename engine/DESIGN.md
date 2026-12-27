@@ -25,3 +25,9 @@ The [Gemini example](https://share.gemini.google/gotIPAmhwkVp) links an input to
 The same drawing module runs in Node and in isolated interactive frames. The static compiler emits two layouts. Interactive examples redraw when their container width changes. Custom layouts can use D3, Dagre or KaTeX. Only referenced libraries enter the packed file.
 
 An interactive figure is a sandboxed srcdoc with a textual fallback and an optional print snapshot. Validate source before embedding and check it again at load time. Only package trusted material. Layout checks can catch clipped labels, small type and overlaps. Verify units, mathematical assumptions and state transitions independently.
+
+## Review boundaries
+
+`zx review` serializes learner-visible quiz content in manifest order. The solver packet includes choices and context flags. Media requiring inspection is identified without forwarding payloads. `--key` adds solution metadata and source locations. Both modes derive the edition from the selected lesson sources and extracted prompts. A grader needs the original evidence whenever the task depends on a figure, definitions or conditions given elsewhere.
+
+Author inspection injects replay controls only while measuring a figure. Packaged diagrams retain the runtime bridge for sizing, error reporting and theme changes. The layout pass is shared with ordinary SVG and uses transformed text bounds and explicit rectangular nodes. See [evaluation notes](EVALUATION.md) for the limits of each check.

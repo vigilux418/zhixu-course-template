@@ -1,0 +1,34 @@
+{
+  "kind": "timeline",
+  "id": "fig-transit",
+  "domain": [0, 9],
+  "unit": "ms",
+  "alt": "源端发送用 2 ms。最后一位在 3 ms 到达交换机，7 ms 离开，9 ms 到达终点。",
+  "caption": "时间轴从第一位离开发送方开始。两段传播只追踪每一段的最后一位。",
+  "steps": [
+    {
+      "label": "源端发送",
+      "from": 0,
+      "to": 2,
+      "tone": "accent"
+    },
+    {
+      "label": "第一段传播",
+      "from": 2,
+      "to": 3,
+      "tone": "mark"
+    },
+    {
+      "label": "交换机转发",
+      "from": 3,
+      "to": 7,
+      "tone": "accent"
+    },
+    {
+      "label": "第二段传播",
+      "from": 7,
+      "to": 9,
+      "tone": "mark"
+    }
+  ]
+}

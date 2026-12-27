@@ -233,22 +233,22 @@ print(total_size([120, [40, [8, 2]], 30]))</code></pre>
 
 <section id="recursion-check">
 <h2>检查你的理解</h2>
-<div class="quiz" data-answer="b">
-  <p>要让这一讲的递归一定能停下来，必要的是哪一条？</p>
+<div class="quiz" id="qsv2pp8" data-answer="b">
+  <p>用非负整数衡量子问题的大小，暂不考虑机器的栈深限制。下面哪种设计能保证递归在有限步后正常返回？</p>
   <ol>
     <li>只要写了终止条件就行，参数怎么变化无所谓</li>
-    <li>有明确的终止条件，并且每次调用都更接近它</li>
+    <li>大小为 0 时直接返回，否则每个子问题的大小都严格减小</li>
     <li>递归的层数不超过语言允许的上限</li>
   </ol>
-  <div class="explain"><p>递归要能正常结束，需要两件事同时成立：有可以直接回答的终止条件，并且每次递归调用都让问题更接近这个终止条件。少任何一条，递归都无法收敛。只写终止条件不够：上一节的反例里边界还在，参数却离它越来越远。层数的上限只管出错时报错，不能让递归自己停下来。</p></div>
+  <div class="explain"><p>非负整数不能无限次严格减小，最迟到 0 时就会返回。只写终止条件不够：上一节的反例里边界还在，参数却离它越来越远。层数的上限只管出错时报错，不能让递归自己停下来。</p></div>
 </div>
-<div class="quiz" data-answer="4|四|4次|四次">
-  <p>按本讲的写法调用 <code>factorial(4)</code>，<code>factorial</code> 这个函数一共被调用了几次（含最外层这一次）？</p>
+<div class="quiz" id="q1lad273" data-answer="4|四|4次|四次">
+  <p>阶乘函数在 <code>n &lt;= 1</code> 时直接返回 1，否则只递归调用一次 <code>factorial(n - 1)</code>。调用 <code>factorial(4)</code>，<code>factorial</code> 这个函数一共被调用了几次（含最外层这一次）？</p>
   <p class="hint">从 <code>factorial(4)</code> 开始，一层层写到命中边界为止。</p>
   <div class="explain"><p>依次是 <code>factorial(4)</code>、<code>factorial(3)</code>、<code>factorial(2)</code>、<code>factorial(1)</code>，共 4 次；到 <code>factorial(1)</code> 命中边界，不再向下调用。</p></div>
 </div>
-<div class="quiz">
-  <p>不运行代码，写出 <code>factorial(4)</code> 向下调用与向上返回的全过程，再对照解析。</p>
+<div class="quiz" id="qput8on">
+  <p>若 <code>n &lt;= 1</code> 时返回 1，否则返回 <code>n * factorial(n - 1)</code>，请不运行代码，写出 <code>factorial(4)</code> 向下调用与向上返回的全过程，再对照解析。</p>
   <div class="explain"><p>向下：<code>factorial(4)</code> 等 <code>factorial(3)</code>，<code>factorial(3)</code> 等 <code>factorial(2)</code>，<code>factorial(2)</code> 等 <code>factorial(1)</code>。向上：<code>factorial(1)</code> 返回 1，接着是 <span class="math">2 \times 1 = 2</span>、<span class="math">3 \times 2 = 6</span>、<span class="math">4 \times 6 = 24</span>。如果你写下的顺序与此一致，说明已经看懂了<a href="#fig-call-stack"></a>。</p></div>
 </div>
 </section>

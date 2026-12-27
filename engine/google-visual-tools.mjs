@@ -107,7 +107,7 @@ export function createGoogleVisualTools(courseRoot) {
     new FunctionTool({
       name: 'draw_course_svg',
       description:
-        'Render data series or a state machine as wide and compact SVGs. Optionally replace the matching figure in a lesson.',
+        'Render lines, a state machine, an orthogonal projection or a timeline as wide and compact SVGs. Optionally replace the matching figure in a lesson.',
       parameters: z
         .object({ manifest: z.string().min(1), out: z.string().optional(), into: z.string().optional() })
         .strict(),

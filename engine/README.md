@@ -6,7 +6,8 @@ Use Node.js 26 and run `npm ci` in `engine/`. Authors and readers never need the
 | --- | --- | --- |
 | Reader, storage, routes, notebook shell | `src/js/`, `src/css/`, `src/loader.js` | `npm run build` |
 | Rich text, Markdown source and preview | `src/editor/` | `npm run build:notes` |
-| Drawing geometry, shared styles | `../template/tools/lib/drawing.js`, `src/visual/` | `npm run build:notes` and `npm run build` |
+| Drawing geometry, shared styles | `../template/tools/lib/{drawing,trace}.js`, `src/visual/` | `npm run build:notes` and `npm run build` |
+| Editorial prompt | `../skills/zhixu-course/references/author-prompt.md` | `npm run build` copies the tested guide into the template |
 | Course CLI and validators | `../template/tools/` | Run directly |
 | Fonts and third-party distributions | [Font guide](fonts/README.md), `vendor.js`, `notes-vendor.mjs` | Only when updating dependencies |
 
@@ -33,7 +34,7 @@ node template/tools/zx.js pack
 
 Open the exported course in Chromium. Keep `template/VERSION`, `package.json` and both root version fields in `package-lock.json` consistent. For an overview of persistence and drawing decisions, see [Design notes](DESIGN.md).
 
-`visuals/parity.json` is a separate teaching example. Command-line agents can use the [drawing guide](../template/visual-guide.md). For Google ADK, import `createGoogleVisualTools(courseRoot)` from `google-visual-tools.mjs` to register `draw_course_svg`, `inspect_course_visual` and `emit_course_visual`.
+`visuals/parity.json`, `visuals/transit.json` and `visuals/projection.json` are standalone simulation sources. See [evaluation notes](EVALUATION.md) for evidence, rubric and limitations. Command-line agents can use the [drawing guide](../template/visual-guide.md). For Google ADK, import `createGoogleVisualTools(courseRoot)` from `google-visual-tools.mjs` to register `draw_course_svg`, `inspect_course_visual` and `emit_course_visual`.
 
 ## Licenses
 

@@ -176,6 +176,7 @@
         });
         if (empty) {
           const cut = lo * pitch;
+          svg += `<text x="${cut}" y="${height - 8}" fill="${color('mark')}">空</text>`;
           svg += `<path d="M${cut} ${height - 64}v29" stroke="${color('mark')}" stroke-width="2" stroke-dasharray="3 3"/>`;
         } else {
           const cx = x(mid);
