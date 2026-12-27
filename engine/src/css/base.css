@@ -1,5 +1,4 @@
-/* 知序 · 基础排版
- * 这里只描述作者写下的原始 HTML：即使脚本没有运行，页面也能照常阅读。 */
+/* Base typography also applies when JavaScript is disabled. */
 
 *,
 *::before,
@@ -10,7 +9,7 @@
 html {
   background: var(--paper);
   text-size-adjust: 100%;
-  scrollbar-gutter: stable; /* 页面有长有短，滚动条时有时无：一直给它留着位置，版面不横移 */
+  scrollbar-gutter: stable;
   scroll-padding-top: calc(var(--header-h) + var(--s-4));
 }
 
@@ -21,7 +20,6 @@ body {
   font-weight: 400;
   font-size: var(--ui-md);
   line-height: var(--lh-snug);
-  -webkit-font-smoothing: antialiased;
 }
 
 :focus-visible {
@@ -33,7 +31,6 @@ html [hidden] {
   display: none;
 }
 
-/* —— 正文容器 —— */
 main {
   --flow: 1.1em;
   font-family: var(--font-read);
@@ -51,13 +48,11 @@ html:not(.zx-js) main {
   padding: var(--s-7) var(--s-5) var(--s-8);
 }
 
-/* 关掉脚本时没有人给宽表格套上滚动的容器：让表格自己横向滚动，不把整页撑宽 */
 html:not(.zx-js) main table {
   display: block;
   overflow-x: auto;
 }
 
-/* 所有块级内容共用同一个段距；特异性为零，组件可以直接改写 */
 main
   :where(
     p,
@@ -80,7 +75,6 @@ main
   margin-block: 0 var(--flow);
 }
 
-/* —— 标题 —— */
 main h1 {
   margin: 0;
   color: var(--ink);
@@ -115,20 +109,17 @@ main h4 {
   line-height: var(--lh-snug);
 }
 
-/* —— 段落与行内 —— */
 main > p,
 section > p {
   text-wrap: pretty;
 }
 
-/* 导语：手机上和正文一样大，免得它一段就占掉半屏；屏幕够宽时大一号 */
 .lead {
   margin-top: var(--s-4);
   color: var(--text);
   line-height: 1.7;
 }
 
-/* 两端对齐只在行够长时用：窄屏上一行没几个字，遇到公式和长单词，字距会被拉得很开 */
 @media (min-width: 700px) {
   main > p,
   section > p {
@@ -136,7 +127,9 @@ section > p {
   }
 
   .lead {
-    font-size: var(--t-lg);
+    font-size: calc(var(--read) * 1.1);
+    line-height: 1.8;
+    text-wrap: pretty;
   }
 }
 
@@ -158,7 +151,6 @@ main strong {
   font-weight: 700;
 }
 
-/* 中文不用斜体：着重改用楷体 */
 main em {
   font-family: var(--font-kai);
   font-style: normal;
@@ -212,7 +204,6 @@ main dfn[data-def] {
   font-weight: 700;
 }
 
-/* 旁注在脚本接管之前，以括注的形式留在行内。限定为 span：提示卡也有一种类型叫 note */
 span.note {
   color: var(--muted);
   font-size: var(--em-sm);
@@ -226,7 +217,6 @@ span.note::after {
   content: '）';
 }
 
-/* —— 列表 —— */
 main ul,
 main ol {
   padding-left: 1.6em;
@@ -263,7 +253,6 @@ main dd {
   border-top: 1px solid var(--rule);
 }
 
-/* —— 引文：楷体，两侧缩进 —— */
 main blockquote {
   margin-inline: 2em;
   font-family: var(--font-kai);
@@ -292,7 +281,6 @@ main hr {
   border-top: 1px solid var(--rule-strong);
 }
 
-/* —— 表格：三线表 —— */
 main table {
   width: 100%;
   border-block: 2px solid var(--ink);
@@ -316,7 +304,6 @@ main td {
   vertical-align: top;
 }
 
-/* 表头不折行：列再多，也不会把表头挤成一字一行 */
 main th {
   white-space: nowrap;
 }
@@ -336,15 +323,13 @@ main tbody tr + tr > * {
   border-top: 1px solid var(--rule);
 }
 
-/* 数字列：靠右，一个数不拆成几行（1 000 000 中间的空格不是断行的地方） */
 main .num {
   text-align: right;
   white-space: nowrap;
 }
 
-/* —— 图 —— */
 main figure {
-  position: relative; /* 放大按钮贴着图的右上角 */
+  position: relative;
   margin-inline: 0;
   text-align: center;
 }
@@ -356,7 +341,6 @@ main video {
   height: auto;
 }
 
-/* 音频的播放条占满这一栏：默认的宽度各个内核不一样 */
 main audio {
   display: block;
   width: 100%;
@@ -364,7 +348,7 @@ main audio {
 
 main figcaption {
   margin-top: var(--s-2);
-  text-wrap: balance; /* 居中的图题折行时两行差不多长，不剩一两个字单独成行 */
+  text-wrap: balance;
   color: var(--muted);
   font-size: var(--t-sm);
   line-height: var(--lh-snug);
@@ -374,14 +358,48 @@ main figcaption {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 12em), 1fr));
   gap: var(--s-4);
-  align-items: start; /* 图题长短不一时，图本身仍然顶端对齐 */
+  align-items: start;
 }
 
 .figures > figure {
   margin-bottom: 0;
 }
 
-/* SVG 工具类：先描边后填充，同时使用时填充生效 */
+main figure[data-drawing] {
+  container: drawing / inline-size;
+}
+figure[data-drawing] > svg[data-drawing='compact'] {
+  display: none;
+}
+@container drawing (width < 496px) {
+  @media screen {
+    main figure[data-drawing] > svg[data-drawing='wide'] {
+      display: none;
+    }
+    main figure[data-drawing] > svg[data-drawing='compact'] {
+      display: block;
+    }
+  }
+}
+main figure > svg {
+  display: block;
+  margin-inline: auto;
+}
+main figure > svg text {
+  font-variant-numeric: tabular-nums;
+  text-rendering: geometricPrecision;
+}
+main figure > svg [data-halo] {
+  paint-order: stroke;
+  stroke-linejoin: round;
+  stroke: var(--paper);
+  stroke-width: 4px;
+}
+main figure > svg [data-math] {
+  font-family: 'KaTeX_Math', var(--font-serif);
+  font-style: italic;
+}
+
 svg text {
   fill: var(--text);
   font-family: var(--font-sans);
@@ -506,7 +524,6 @@ svg .t-mono {
   stroke-dasharray: 5 5;
 }
 
-/* —— 代码 —— */
 main pre {
   padding: var(--s-4);
   overflow-x: auto;
@@ -514,7 +531,7 @@ main pre {
   background: var(--wash);
   color: var(--ink);
   font-family: var(--font-mono);
-  font-size: var(--t-xs); /* 手机上小一号：一行多放四五个字符，少一些横向滚动 */
+  font-size: var(--t-xs);
   line-height: 1.65;
   tab-size: 4;
 }
@@ -525,12 +542,10 @@ main pre {
   }
 }
 
-/* 浏览器给 <code> 的默认字体是 monospace，会盖掉 <pre> 上设的字体：让它跟着 <pre> 走 */
 main pre code {
   font: inherit;
 }
 
-/* —— 公式：排版之前是 LaTeX 源码 —— */
 .math:not(.zx-math) {
   font-family: var(--font-mono);
   font-size: var(--em-sm);

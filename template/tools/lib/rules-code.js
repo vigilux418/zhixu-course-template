@@ -1,5 +1,5 @@
 'use strict';
-/* 代码：<pre><code> 与行内 <code> 只能有文字；语言、标亮行、逐行讲解、缩进。 */
+/* Validate code blocks, highlighter names, line ranges and attached notes. */
 const fs = require('fs');
 const path = require('path');
 const { TEMPLATE_DIR, loadCjsModule } = require('./files');
@@ -11,7 +11,6 @@ const REPO_HLJS_PATH = path.join(TEMPLATE_DIR, 'vendor', 'highlight', 'highlight
 const REPO_HLJS_BYTES = fs.readFileSync(REPO_HLJS_PATH);
 const hljs = require(REPO_HLJS_PATH);
 
-/** 读取夹具自己的 highlight.min.js；内容与母版一致时复用已载入实例，改动过则即时求值，避免模块缓存滞留。 */
 function loadHighlighter(templateDir) {
   const file = path.join(templateDir, 'vendor', 'highlight', 'highlight.min.js');
   const bytes = fs.readFileSync(file);
@@ -19,7 +18,6 @@ function loadHighlighter(templateDir) {
   return loadCjsModule(file, bytes.toString('utf8'));
 }
 
-// 没有打进 highlight.min.js 的语言，运行时按文件名加载。
 function loadExtraLanguages(templateDir) {
   return new Set(
     fs
@@ -31,20 +29,19 @@ function loadExtraLanguages(templateDir) {
 
 const EXTRA_LANGUAGES = loadExtraLanguages(TEMPLATE_DIR);
 
-/** <code> 里只能有文字。注释也不行：浏览器不会把它显示出来。 */
 function checkTextOnly(code, report) {
   const intruder = firstNonText(code);
   if (intruder) {
-    report.error(intruder, 'code/markup', '<code> 里只能有文字。这里多半是前面的 <code> 漏了结束标签');
+    report.error(intruder, 'code/markup', 'Only text is allowed in <code>. Check for a missing </code> tag.');
   }
 }
 
 function checkLanguage(pre, report, highlighter = hljs, extraLanguages = EXTRA_LANGUAGES) {
   const lang = getAttr(pre, 'data-lang');
   if (!lang) {
-    report.warn(pre, 'code/lang', '<pre> 缺少 data-lang；不需要高亮时写 data-lang="text"');
+    report.warn(pre, 'code/lang', 'Missing data-lang on <pre>. Use data-lang="text" for plain text.');
   } else if (lang.value !== 'text' && !highlighter.getLanguage(lang.value) && !extraLanguages.has(lang.value)) {
-    report.error(lang, 'code/lang', `不认识的语言 data-lang="${lang.value}"`);
+    report.error(lang, 'code/lang', `Unknown language: data-lang="${lang.value}"`);
   }
 }
 
@@ -57,7 +54,6 @@ function isSafeRange(range) {
   );
 }
 
-/** data-mark 的写法是否合法（如 "3,5-7"），且每个行号都落在代码块的安全行号范围内。 */
 function isValidMark(value, range) {
   if (!isSafeRange(range)) return false;
   return value.split(',').every((part) => {
@@ -76,7 +72,11 @@ function checkLineAttributes(pre, report) {
   const range = codeLineRange(pre);
   const safeRange = isSafeRange(range);
   if (lines && (!/^([1-9]\d*)?$/.test(lines.value) || !safeRange)) {
-    report.error(lines, 'code/mark', 'data-lines 要么留空，要么写起始行号（正整数，且末行号不超过安全整数上限）');
+    report.error(
+      lines,
+      'code/mark',
+      'Leave data-lines empty or specify a positive starting line. The last line must be a safe integer.'
+    );
   }
   const mark = getAttr(pre, 'data-mark');
   if (mark && (!safeRange || !isValidMark(mark.value, range))) {
@@ -84,13 +84,12 @@ function checkLineAttributes(pre, report) {
       mark,
       'code/mark',
       safeRange
-        ? `data-mark 要写成 "3,5-7" 这样的行号，并且在 ${range.first}–${range.last} 之间`
-        : 'data-lines 起始行号超出安全整数范围，无法校验 data-mark'
+        ? `Use a line range such as "3,5-7" for data-mark. Valid range: ${range.first}–${range.last}.`
+        : 'Cannot validate data-mark because the first line number exceeds the safe integer range'
     );
   }
 }
 
-/** 缩进被破坏的迹象：大多数缩进行是 4（或 2）的倍数，个别行却不是。 */
 function checkIndent(code, lesson, report) {
   const [text] = code.children;
   if (!text) return;
@@ -101,7 +100,11 @@ function checkIndent(code, lesson, report) {
     const width = line[1].length;
     if (width % unit !== 0) {
       const position = lesson.doc.locate(sourceOffset(text, line.index));
-      report.warn(position, 'code/indent', `这一行缩进了 ${width} 个空格，不是 ${unit} 的倍数：缩进可能被破坏了`);
+      report.warn(
+        position,
+        'code/indent',
+        `Indentation is ${width} spaces, not a multiple of ${unit}. Check the original code.`
+      );
     }
   }
 }
@@ -112,7 +115,7 @@ function checkBlock(pre, lesson, report, highlighter, extraLanguages) {
   if (code) {
     checkTextOnly(code, report);
   } else {
-    report.error(pre, 'code/markup', '<pre> 里只能有一个 <code>，两者之间不能有空白或别的内容');
+    report.error(pre, 'code/markup', 'Use exactly one <code> inside <pre> with no surrounding whitespace or content.');
   }
   checkLanguage(pre, report, highlighter, extraLanguages);
   checkLineAttributes(pre, report);
@@ -122,7 +125,7 @@ function checkBlock(pre, lesson, report, highlighter, extraLanguages) {
 function checkNotes(notes, report) {
   const pre = previousElement(notes);
   if (notes.name !== 'ol' || !pre || pre.name !== 'pre') {
-    report.error(notes, 'code/notes', '代码讲解要写成 <ol class="code-notes">，并且紧跟在 <pre> 后面');
+    report.error(notes, 'code/notes', 'Place <ol class="code-notes"> immediately after <pre>.');
     return;
   }
   const range = codeLineRange(pre);
@@ -146,8 +149,8 @@ function checkNotes(notes, report) {
         item,
         'code/notes',
         safeRange
-          ? `每条讲解都是带 data-line 的 <li>，写单行或连续行段（如 "3" 或 "6-8"），行号在 ${range.first}–${range.last} 之间`
-          : '代码块的起始行号超出安全整数范围，无法匹配讲解行号'
+          ? `Each note requires an <li> with data-line set to a line or contiguous range (e.g. "3" or "6-8") within ${range.first}–${range.last}.`
+          : 'Cannot match code notes because the first line number exceeds the safe integer range'
       );
     }
   }

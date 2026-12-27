@@ -1,4 +1,4 @@
-/* 课程模型：把手写的课程清单与工具生成的目录数据合成一份只读视图。 */
+/* Course metadata shared by the reader and navigation. */
 
 import { dict } from './plain.js';
 
@@ -9,7 +9,6 @@ export const course = source;
 export const terms = data.terms;
 export const searchIndex = data.search;
 
-/** 全部讲次，按阅读顺序排列；number 从 1 开始。目录数据缺失的讲次只有文件名。 */
 export const lessons = source.units
   .flatMap((unit) => unit.lessons.map((file) => ({ file, unit })))
   .map((entry, index) => ({
@@ -25,7 +24,6 @@ export const lessons = source.units
     stale: !data.lessons[entry.file]
   }));
 
-/** 文件名为 file 的那一页：首页，或某一讲（未登记到清单的讲次没有 lesson）。 */
 function viewOf(file) {
   return {
     file,
@@ -34,10 +32,8 @@ function viewOf(file) {
   };
 }
 
-/** 当前页面。单文件里换页时由 showPage 换掉它的内容：对象本身不变，别处拿着的还是同一个。 */
 export const page = viewOf(ZHIXU.file);
 
-/** 换到 file 这一页。 */
 export function showPage(file) {
   Object.assign(page, viewOf(file));
   ZHIXU.file = file;

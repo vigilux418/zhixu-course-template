@@ -13,7 +13,7 @@ function openReaderDatabase(bucket) {
     let blocked = false;
     request.onblocked = () => {
       blocked = true;
-      reject(new Error('批注数据库正由其他页面使用'));
+      reject(new Error('The annotation database is locked by another page'));
     };
     request.onerror = () => reject(request.error);
     request.onupgradeneeded = () => {
@@ -49,7 +49,7 @@ export async function readerTransaction(bucket, mode, requestFor, apply = (rows)
     let result;
     let failure;
     tx.oncomplete = () => resolve(result);
-    tx.onabort = () => reject(failure ?? tx.error ?? new Error('批注事务已取消'));
+    tx.onabort = () => reject(failure ?? tx.error ?? new Error('The annotation transaction was aborted'));
     const request = requestFor(store);
     request.onsuccess = () => {
       try {
@@ -133,7 +133,7 @@ function revisionContent({ id, file, anchor, markdown, baseSourceHash, hashVersi
   return item;
 }
 
-/** 含个人改写时写出 format: 2，避免旧版导入器静默忽略改写；纯批注或显式降级写出兼容旧版的 format: 1。 */
+/* Format 2 includes personal revisions. Annotation-only exports retain the format 1 schema. */
 export function annotationBackup(rows, revisions = [], { pureV1 = false } = {}) {
   const annotations = rows.map(annotationContent);
   if (pureV1 || !revisions.length) {
@@ -168,7 +168,7 @@ function parseAnnotationAnchor(input, allowSection = true) {
     typeof revision !== 'string' ||
     !/^[a-z0-9]+$/.test(revision)
   ) {
-    throw new Error('批注或改写的位置不完整或格式无效');
+    throw new Error('Invalid or incomplete annotation or revision target');
   }
   return { section, kind, block, quote, before, after, duplicated, uniqueContext, index, revision };
 }
@@ -185,16 +185,16 @@ function parseEntryList(list, label, { allowSection = true, allowHash = false } 
       !/^[a-z0-9][a-z0-9-]*\.html$/.test(file) ||
       typeof markdown !== 'string'
     ) {
-      throw new Error(`备份含有重复或格式无效的${label}`);
+      throw new Error(`Duplicate or invalid ${label} in the backup`);
     }
     seen.add(id);
     const parsed = { id, file, anchor: parseAnnotationAnchor(anchor, allowSection), markdown };
     if (allowHash && baseSourceHash !== undefined) {
       if (typeof baseSourceHash !== 'string' || !SOURCE_HASH_RE.test(baseSourceHash)) {
-        throw new Error(`备份含有格式无效的${label}语义指纹`);
+        throw new Error(`Invalid ${label} fingerprint in the backup`);
       }
       if (hashVersion !== undefined && (!Number.isSafeInteger(hashVersion) || hashVersion < 1)) {
-        throw new Error(`备份含有无效的${label}指纹版本`);
+        throw new Error(`Invalid ${label} fingerprint version in the backup`);
       }
       parsed.baseSourceHash = baseSourceHash;
       parsed.hashVersion = hashVersion ?? 1;
@@ -208,24 +208,24 @@ export function parseAnnotationBackup(text) {
   try {
     payload = JSON.parse(text);
   } catch {
-    throw new Error('这不是合法的 JSON 备份文件');
+    throw new Error('Invalid JSON backup');
   }
   if (payload?.app !== 'zhixu-annotations' || !Array.isArray(payload.annotations)) {
-    throw new Error('这不是知序的段落批注备份');
+    throw new Error('Not a Zhixu annotation backup');
   }
   if (payload.format !== 1 && payload.format !== 2) {
-    throw new Error(`不支持的批注备份版本（format: ${String(payload.format)}）`);
+    throw new Error(`Unsupported annotation backup version: ${String(payload.format)}`);
   }
   if (payload.format === 2 && !Array.isArray(payload.revisions)) {
-    throw new Error('format 2 备份缺少有效的 revisions 列表');
+    throw new Error('Format 2 requires a valid revisions array');
   }
-  if (payload.course !== course.id) throw new Error('这份批注备份属于另一门课');
+  if (payload.course !== course.id) throw new Error('This annotation backup belongs to another course');
   return {
     format: payload.format,
-    annotations: parseEntryList(payload.annotations, '批注', { allowSection: true }),
+    annotations: parseEntryList(payload.annotations, 'annotation', { allowSection: true }),
     revisions:
       payload.format === 2
-        ? parseEntryList(payload.revisions, '个人改写', { allowSection: false, allowHash: true })
+        ? parseEntryList(payload.revisions, 'revision', { allowSection: false, allowHash: true })
         : []
   };
 }

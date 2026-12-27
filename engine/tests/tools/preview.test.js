@@ -1,5 +1,5 @@
 'use strict';
-/* preview：静态文件服务、改动后自动重新生成、路径越界、端口占用。 */
+
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
@@ -9,7 +9,6 @@ const { lib, fragmentPage, makeCourse } = require('./helpers');
 
 const { startPreview } = lib('preview');
 
-/** 不经过 URL 规范化，按原样发出请求路径。 */
 function get(port, requestPath) {
   return new Promise((resolve, reject) => {
     const request = http.get({ host: '127.0.0.1', port, path: requestPath, agent: false }, (response) => {
@@ -37,14 +36,13 @@ async function startOn(t, root, firstPort, options) {
   return { port, logs };
 }
 
-/** 改写文件，并把修改时间往后拨，避免文件系统的时间精度影响测试。 */
 function rewrite(file, content, secondsAhead) {
   fs.writeFileSync(file, content);
   const later = new Date(Date.now() + secondsAhead * 1000);
   fs.utimesSync(file, later, later);
 }
 
-test('启动时先生成一次，然后按类型提供文件', async (t) => {
+test('Preview generates once and serves the correct media types', async (t) => {
   const root = makeCourse({
     'lesson.html': fragmentPage('<p>第一版。</p>'),
     'images/a.png': 'png',
@@ -52,7 +50,7 @@ test('启动时先生成一次，然后按类型提供文件', async (t) => {
     'files/data.bin': 'bin'
   });
   const { port, logs } = await startOn(t, root, 0);
-  assert.deepEqual(logs, ['✓ 检查通过（1 讲，0 个 warning）']);
+  assert.deepEqual(logs, ['✓ Validation passed (1 lesson, 0 warnings)']);
 
   const home = await get(port, '/');
   assert.equal(home.status, 200);
@@ -76,7 +74,7 @@ test('启动时先生成一次，然后按类型提供文件', async (t) => {
   assert.equal(logs.length, 1);
 });
 
-test('讲义或清单改动后，下一次请求页面或数据前自动重新生成', async (t) => {
+test('Preview regenerates updated files on demand', async (t) => {
   const root = makeCourse({ 'lesson.html': fragmentPage('<p>第一版。</p>') });
   const { port, logs } = await startOn(t, root, 0);
   assert.match((await get(port, '/course/data.js')).body, /第一版/);
@@ -88,7 +86,7 @@ test('讲义或清单改动后，下一次请求页面或数据前自动重新�
   assert.match(data.body, /第二版/);
   assert.equal(logs.length, 2);
   assert.match(logs[1], /html\/lt/);
-  assert.match(logs[1], /✗ 1 个 error/);
+  assert.match(logs[1], /✗ Validation failed: 1 error/);
 
   await get(port, '/lesson.html');
   assert.equal(logs.length, 2);
@@ -99,7 +97,7 @@ test('讲义或清单改动后，下一次请求页面或数据前自动重新�
   assert.match(logs[2], /course\/unlisted/);
 });
 
-test('不存在的文件、目录和越出课程目录的路径都是 404', async (t) => {
+test('Preview rejects missing files, directories and paths outside the course', async (t) => {
   const root = makeCourse({ 'lesson.html': fragmentPage('<p>正文。</p>'), 'images/a.png': 'png' });
   const secret = path.join(root, '..', `${path.basename(root)}-secret.txt`);
   fs.writeFileSync(secret, 'secret');
@@ -126,7 +124,7 @@ test('不存在的文件、目录和越出课程目录的路径都是 404', asyn
   }
 });
 
-test('端口被占用时换下一个', async (t) => {
+test('Preview tries the next available port', async (t) => {
   const root = makeCourse({ 'lesson.html': fragmentPage('<p>正文。</p>') });
   const first = await startOn(t, root, 0);
   const second = await startOn(t, root, first.port);
@@ -134,7 +132,7 @@ test('端口被占用时换下一个', async (t) => {
   assert.equal((await get(second.port, '/lesson.html')).status, 200);
 });
 
-test('刷新时清单短暂缺失（ENOENT）：返回 503 诊断而不崩进程，恢复后下一次请求正常重新生成', async (t) => {
+test('Preview recovers from a temporarily missing manifest', async (t) => {
   const root = makeCourse({ 'lesson.html': fragmentPage('<p>第一版。</p>') });
   const { port, logs } = await startOn(t, root, 0);
   const courseFile = path.join(root, 'course', 'course.js');
@@ -153,7 +151,7 @@ test('刷新时清单短暂缺失（ENOENT）：返回 503 诊断而不崩进程
   assert.match(recovered.body, /恢复后的第二版/);
 });
 
-test('刷新生成失败（EBUSY）时不提前提交指纹，同一份修改在下一次请求中重试并恢复', async (t) => {
+test('Preview retries generation after a transient write error', async (t) => {
   const { regenerate } = lib('build');
   const root = makeCourse({ 'lesson.html': fragmentPage('<p>第一版。</p>') });
   let calls = 0;
@@ -180,7 +178,6 @@ test('刷新生成失败（EBUSY）时不提前提交指纹，同一份修改在
   assert.match(logs.at(-1), /EBUSY/);
   assert.equal(calls, 2);
 
-  // 文件未再变动（指纹完全相同），下一次请求必须重新尝试生成并成功返回新数据
   const retry = await get(port, '/course/data.js');
   assert.equal(retry.status, 200);
   assert.match(retry.body, /瞬态失败后的新内容/);

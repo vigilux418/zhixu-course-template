@@ -1,6 +1,5 @@
 'use strict';
-/* 构建产物与源码保持同步：改了 engine/src 却忘了重新构建，这里会报出来。
- *   node --test engine/tests/build.test.js */
+
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
@@ -9,49 +8,55 @@ const { execFileSync } = require('child_process');
 
 const ROOT = path.join(__dirname, '..', '..');
 const TEMPLATE = path.join(ROOT, 'template');
-const OUTPUTS = ['zhixu.css', 'zhixu.js', 'app.js'];
-
-test('template/ 里的运行文件就是当前源码的构建结果', () => {
-  const before = OUTPUTS.map((name) => fs.readFileSync(path.join(TEMPLATE, name), 'utf8'));
-  execFileSync('node', [path.join(ROOT, 'engine', 'build.js')]);
-  const after = OUTPUTS.map((name) => fs.readFileSync(path.join(TEMPLATE, name), 'utf8'));
-  OUTPUTS.forEach((name, index) =>
-    assert.strictEqual(before[index], after[index], `${name} 不是最新的，请运行 node engine/build.js`)
-  );
+test('Distribution matches source without mutating the checkout', () => {
+  execFileSync(process.execPath, [path.join(ROOT, 'engine', 'build.js'), '--check']);
+  const zlib = require('node:zlib');
+  for (const [key, paths] of Object.entries({
+    draw: ['template/tools/lib/drawing.js'],
+    ui: ['engine/src/visual/ui.css', 'engine/src/visual/drawing.css']
+  })) {
+    const bundle = fs.readFileSync(path.join(TEMPLATE, 'vendor/visual', key + '.js'), 'utf8');
+    const binary = Buffer.from(bundle.match(/"([A-Za-z0-9+/=]+)"/)[1], 'base64');
+    const actual = zlib.gunzipSync(binary).toString().replace(/\r\n/g, '\n');
+    const expected = paths
+      .map((file) => fs.readFileSync(path.join(ROOT, file), 'utf8').replace(/\r\n/g, '\n'))
+      .join('');
+    assert.equal(actual, expected, `${key} run npm run build:notes`);
+  }
 });
 
-test('运行时是普通脚本：没有 import / export，也不依赖模块加载', () => {
+test('The runtime is a classic script', () => {
   const app = fs.readFileSync(path.join(TEMPLATE, 'app.js'), 'utf8');
   assert.doesNotMatch(app, /^(import|export)\b/m);
 });
 
-test('运行时里没有空的 catch，也没有调试输出', () => {
+test('Runtime contains no empty catch blocks or debugging statements', () => {
   const app = fs.readFileSync(path.join(TEMPLATE, 'app.js'), 'utf8');
   assert.doesNotMatch(app, /catch\s*(\([^)]*\))?\s*\{\s*\}/);
   assert.doesNotMatch(app, /console\.(log|debug)|debugger/);
 });
 
-test('字体文件都在，且样式里引用的字体都存在', () => {
+test('All stylesheet fonts resolve', () => {
   const css = fs.readFileSync(path.join(TEMPLATE, 'zhixu.css'), 'utf8');
   const fonts = [...css.matchAll(/url\(["']?(fonts\/[\w.-]+)["']?\)/g)].map((match) => match[1]);
   assert.ok(fonts.length >= 3);
-  for (const font of fonts) assert.ok(fs.existsSync(path.join(TEMPLATE, font)), `缺少 ${font}`);
+  for (const font of fonts) assert.ok(fs.existsSync(path.join(TEMPLATE, font)), `Missing ${font}`);
 });
 
-test('第三方库已就位', () => {
+test('Required vendor files are present', () => {
   for (const file of ['vendor/katex/katex.min.js', 'vendor/katex/katex.min.css', 'vendor/highlight/highlight.min.js']) {
-    assert.ok(fs.existsSync(path.join(TEMPLATE, file)), `缺少 ${file}`);
+    assert.ok(fs.existsSync(path.join(TEMPLATE, file)), `Missing ${file}`);
   }
 });
 
-test('模板版本文件与引擎包版本保持一致', () => {
+test('Engine and template versions match', () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'engine', 'package.json'), 'utf8'));
   const version = fs.readFileSync(path.join(TEMPLATE, 'VERSION'), 'utf8').trim();
-  assert.ok(/^\d+\.\d+\.\d+/.test(version), `非法版本号：${version}`);
+  assert.ok(/^\d+\.\d+\.\d+/.test(version), `Invalid version: ${version}`);
   assert.strictEqual(version, pkg.version);
 });
 
-test('分发模板的 MIT 许可与仓库根目录一致', () => {
+test('Distributed MIT license matches the repository', () => {
   const license = fs.readFileSync(path.join(ROOT, 'LICENSE'), 'utf8');
   assert.strictEqual(fs.readFileSync(path.join(TEMPLATE, 'LICENSE'), 'utf8'), license);
 });

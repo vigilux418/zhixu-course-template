@@ -1,4 +1,4 @@
-/* 外壳：页眉、课程目录（宽屏为侧栏，窄屏为抽屉）、阅读进度。 */
+/* Persistent header, lesson navigation, section tracking and scroll progress. */
 
 import { $, $$, h, icon, root, tool, wideScreen } from './dom.js';
 import { course, lessons, page } from './course.js';
@@ -6,7 +6,6 @@ import { panel, show } from './dialogs.js';
 import { onClear, pageSignal } from './boot.js';
 import { record, setPref } from './store.js';
 
-/** 页眉。actions: { search, settings, notes? }；首页没有目录按钮、书眉和打印。每一页都重做一遍。 */
 export function buildHeader(actions) {
   const find = h(
     'button.zx-tool.zx-find',
@@ -35,10 +34,9 @@ export function buildHeader(actions) {
       tool('type', '外观与设置', actions.settings)
     )
   );
-  const main = $('main') ?? $('.zx-home'); // 首页的正文不是 <main> 而是 .zx-home
-  main.id ||= 'zx-main'; // “跳到正文”要有个落点；作者给 <main> 写了 id 就用作者的
-  // 它不走地址（单文件里 # 后面写的是“哪一页”，不是页内的 id）：点它，焦点直接交给正文，
-  // 接着按 Tab 就从正文里的第一个控件开始。落点到点的时候再找：首页的正文是后来才建的
+  const main = $('main') ?? $('.zx-home');
+  main.id ||= 'zx-main';
+
   const skip = h('a.zx-skip', { href: `#${main.id}` }, '跳到正文');
   skip.addEventListener('click', (event) => {
     event.preventDefault();
@@ -46,14 +44,13 @@ export function buildHeader(actions) {
     target.tabIndex = -1;
     target.focus();
   });
-  // 单文件里换页时整组换掉：上一页的目录按钮、书眉、打印都是上一页的
+
   $('.zx-skip')?.remove();
   $('.zx-header')?.remove();
   $('.zx-progress')?.remove();
   document.body.prepend(skip, header, h('div.zx-progress', { 'aria-hidden': 'true' }));
 }
 
-/** 课程目录树。当前这一讲展开，列出本讲小节。 */
 function navTree(sections) {
   const done = record().done;
   const groups = course.units.map((unit) => {
@@ -67,17 +64,19 @@ function navTree(sections) {
           h('span.zx-nav-n', null, String(lesson.number)),
           h('span', null, lesson.title)
         );
-        const toc = sections.map((section) =>
-          h(
-            'li',
-            null,
+        const toc =
+          current &&
+          sections.map((section) =>
             h(
-              'a',
-              { href: ZHIXU.url(page.file, section.id), 'data-section': section.id },
-              `${section.number} ${section.title}`.trim()
+              'li',
+              null,
+              h(
+                'a',
+                { href: ZHIXU.url(page.file, section.id), 'data-section': section.id },
+                `${section.number} ${section.title}`.trim()
+              )
             )
-          )
-        );
+          );
         return h('li', null, link, current && h('ol.zx-toc', null, toc));
       });
     return [unit.title && h('p.zx-nav-unit', null, unit.title), h('ol', null, items)];
@@ -86,14 +85,18 @@ function navTree(sections) {
 }
 
 let drawer;
-let outline = []; // 当前这一讲的小节；抽屉第一次打开时用它建目录
-let activeId; // 正在阅读的小节
+let outline = [];
+let activeId;
 
 function paintActive() {
-  for (const link of $$('[data-section]')) link.classList.toggle('is-active', link.dataset.section === activeId);
+  for (const link of $$('[data-section]')) {
+    const selected = link.dataset.section === activeId;
+    link.classList.toggle('is-active', selected);
+    if (selected) link.setAttribute('aria-current', 'location');
+    else link.removeAttribute('aria-current');
+  }
 }
 
-/** 目录按钮：宽屏收起或展开侧栏，窄屏打开抽屉。 */
 function toggleNav() {
   if (wideScreen.matches) {
     const on = root.dataset.side !== 'on';
@@ -107,7 +110,7 @@ function toggleNav() {
       if (event.target.closest('a')) drawer.close();
     });
     paintActive();
-    // 抽屉里的目录是这一页的（展开的是这一讲的小节）：单文件里换页时收掉，下一页要用再建
+
     onClear(() => {
       drawer.remove();
       drawer = undefined;
@@ -117,7 +120,6 @@ function toggleNav() {
   revealCurrent($('.zx-dialog-body', drawer));
 }
 
-/** 把当前这一讲滚到目录里看得见的地方（离顶部三分之一处）。没有登记到课程里的页面，目录里没有它。 */
 function revealCurrent(scroller) {
   const current = $('[aria-current="page"]', scroller);
   if (!current) return;
@@ -125,22 +127,19 @@ function revealCurrent(scroller) {
   scroller.scrollTop += offset - scroller.clientHeight / 3;
 }
 
-/** 在正文左侧放上目录栏，并把当前这一讲滚到栏内可见处。 */
 export function buildSidebar(main, sections) {
   outline = sections;
   const side = h('nav.zx-side', { 'aria-label': '课程目录' }, navTree(sections));
   main.before(side);
   root.dataset.side = ZHIXU.prefs().side ? 'on' : 'off';
-  onClear(() => delete root.dataset.side); // 首页没有目录栏：留着它，首页的版面会按有目录栏来排
+  onClear(() => delete root.dataset.side);
   revealCurrent(side);
 }
 
-/** 读完或取消读完后，同步目录里的小印。 */
 export function markDone(file, done) {
   for (const link of $$(`.zx-nav-link[data-file="${file}"]`)) link.classList.toggle('is-done', done);
 }
 
-/** 滚动时更新进度线、收放页眉，并报告当前所在的小节（标题之前为 undefined）。 */
 export function trackReading(sections, onSection) {
   const headerHeight = parseFloat(getComputedStyle(root).getPropertyValue('--header-h'));
   const head = $('.zx-head');
@@ -154,14 +153,14 @@ export function trackReading(sections, onSection) {
     queued = false;
     const y = scrollY;
     const span = root.scrollHeight - innerHeight;
-    // 直接写在进度线上。写成根元素上的变量的话，每滚一帧整页的样式都要重算一遍（实测 7 到 29 毫秒）
+
     progress.style.scale = `${span > 0 ? Math.min(1, y / span) : 0} 1`;
     root.classList.toggle('zx-past', head.getBoundingClientRect().bottom < headerHeight);
     if (Math.abs(y - lastY) > 6) {
       root.classList.toggle('zx-away', y > lastY && y > 240);
       lastY = y;
     }
-    // 滚到页面底部时，最后一节就是当前这一节：它可能很短，标题永远到不了视口上沿
+
     const atEnd = span > 0 && y >= span - 1;
     const index = atEnd
       ? marks.length - 1
@@ -182,7 +181,7 @@ export function trackReading(sections, onSection) {
     },
     { passive: true, signal: pageSignal() }
   );
-  onClear(() => root.classList.remove('zx-past', 'zx-away')); // 下一页从顶上开始：页眉露出来，书眉藏起来
+  onClear(() => root.classList.remove('zx-past', 'zx-away'));
   measure();
 }
 

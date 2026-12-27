@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>自动机如何记住奇偶性</title>
+    <link rel="stylesheet" href="zx:ui" />
+    <script src="zx:draw"></script>
+    <style>
+      main {
+        max-width: 690px;
+        margin: auto;
+      }
+      .zxv-head {
+        border: none;
+      }
+      .zxv-head h2 {
+        font-size: 17px;
+      }
+      #graph {
+        margin: auto;
+        width: 100%;
+      }
+      header p {
+        margin: 0;
+        color: var(--visual-muted);
+      }
+      .zxv-bar {
+        justify-content: center;
+      }
+      #word {
+        font-size: 18px;
+        letter-spacing: 0.1em;
+        overflow-wrap: anywhere;
+      }
+      .trace {
+        text-align: center;
+      }
+      #limit {
+        font-size: 12px;
+        color: var(--visual-muted);
+        white-space: nowrap;
+      }
+      #answer {
+        font-weight: 650;
+      }
+      #result {
+        padding: 10px 0;
+        border-block-start: 1px solid var(--visual-rule);
+      }
+      #explain {
+        margin: 4px 0;
+      }
+      button {
+        flex: 1;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="zxv">
+      <header class="zxv-head">
+        <h2 class="zxv-title">两个状态怎样判断奇偶？</h2>
+        <p>双圈表示接受，蓝底表示当前状态。</p>
+      </header>
+      <div id="graph"></div>
+      <div class="trace">已读入　<output id="word"></output> <span id="limit"></span></div>
+      <div class="zxv-bar">
+        <button class="zxv-btn" id="zero">读 0</button>
+        <button class="zxv-btn zxv-btn--primary" id="one">读 1</button>
+        <button class="zxv-btn" id="back">退一步</button>
+        <button class="zxv-btn" id="reset">清空</button>
+      </div>
+      <div id="result" role="status">
+        <span id="answer"></span>
+        <p id="explain"></p>
+      </div>
+    </main>
+    <script>
+      const $ = (id) => document.getElementById(id);
+      const states = ['偶', '奇'];
+      const edges = [
+        { from: '偶', to: '奇', label: '1' },
+        { from: '奇', to: '偶', label: '1' },
+        { from: '偶', to: '偶', label: '0' },
+        { from: '奇', to: '奇', label: '0' }
+      ];
+      let word = '';
+      function update() {
+        let state = '偶',
+          last;
+        for (const symbol of word) {
+          last = edges.find((edge) => edge.from === state && edge.label === symbol);
+          state = last.to;
+        }
+        const count = word.split('1').length - 1;
+        const expected = count % 2 === 0;
+        const accepted = state === '偶';
+        $('graph').innerHTML = ZXDraw.svg(
+          {
+            kind: 'machine',
+            alt: `当前位置为${state}，${accepted ? '接受' : '拒绝'}`,
+            states,
+            edges: edges.map((e) => ({ ...e, active: e === last })),
+            accept: ['偶'],
+            active: [state]
+          },
+          Math.max(230, $('graph').clientWidth)
+        );
+        $('word').textContent = word || 'ε';
+        $('limit').textContent = word.length === 16 ? '已达 16 位上限，可退一步或清空' : `${word.length} / 16 位`;
+        $('answer').textContent = `${count} 个 1，${accepted ? '接受' : '拒绝'}`;
+        $('explain').textContent =
+          accepted !== expected
+            ? '路径与计数不一致。'
+            : !last
+              ? '空串里有零个 1。先读一个 0，观察蓝底是否移动。'
+              : last.label === '0'
+                ? '读 0 走自环，1 的个数不变。'
+                : `读 1 从“${last.from}”走到“${state}”，奇偶性改变。`;
+        $('back').disabled = $('reset').disabled = !word;
+        $('one').disabled = $('zero').disabled = word.length >= 16;
+      }
+      $('zero').onclick = () => {
+        word += '0';
+        update();
+      };
+      $('one').onclick = () => {
+        word += '1';
+        update();
+      };
+      $('back').onclick = () => {
+        word = word.slice(0, -1);
+        update();
+      };
+      $('reset').onclick = () => {
+        word = '';
+        update();
+      };
+      let width;
+      new ResizeObserver(() => {
+        if (width !== $('graph').clientWidth) {
+          width = $('graph').clientWidth;
+          update();
+        }
+      }).observe($('graph'));
+      update();
+    </script>
+  </body>
+</html>

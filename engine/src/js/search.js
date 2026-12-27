@@ -1,4 +1,4 @@
-/* 全文搜索的浮层。怎么匹配、摘哪一段，在 matching.js 里。 */
+/* Keyboard navigation and result selection for course search. */
 
 import { $, $$, composing, h, icon } from './dom.js';
 import { lessonByFile, lessonName, searchIndex } from './course.js';
@@ -6,11 +6,9 @@ import { dialog, show } from './dialogs.js';
 import { arrive, carryFind } from './find.js';
 import { excerptOf, searchHits, splitHits, wordsOf } from './matching.js';
 
-/** 建好搜索浮层，返回“打开搜索”的函数。 */
 export function setupSearch() {
-  // 输入框和结果列表是一个“组合框”：焦点留在输入框里，方向键换的是 aria-activedescendant 指着的那一条
   const input = h('input', {
-    type: 'text', // 不用 type="search"：它会先用 Esc 清空文字，而读者按 Esc 是想关掉浮层
+    type: 'text',
     role: 'combobox',
     'aria-controls': 'zx-results',
     'aria-expanded': 'false',
@@ -58,8 +56,6 @@ export function setupSearch() {
     select(items[(index + step + items.length) % items.length]);
   });
 
-  // 结果在本页时页面不会重新加载，浮层要自己关。地址变了，会由 hashchange 落到命中处；
-  // 地址正好没变（搜到的就是当前这一节），浏览器什么也不做，这里自己落过去
   results.addEventListener('click', (event) => {
     const link = event.target.closest('a');
     if (!link) return;
@@ -79,14 +75,13 @@ function resultLink(entry, words, id) {
     h('b', null, highlight(entry.title, words)),
     h('span', null, where, '　', highlight(excerptOf(entry.text, words), words))
   );
-  // 按住 Ctrl 或 Command 点，是让它在新的标签页里打开：这一页不换页，就不必把词带过去
+
   link.addEventListener('click', (event) => {
     if (!event.ctrlKey && !event.metaKey && !event.shiftKey) carryFind(words, entry.file, entry.id);
   });
   return link;
 }
 
-/** 把命中的词包进 <mark>；全程只创建文本节点，不拼 HTML。 */
 function highlight(text, words) {
   return splitHits(text, words).map(([piece, hit]) => (hit ? h('mark', null, piece) : piece));
 }

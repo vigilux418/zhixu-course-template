@@ -1,10 +1,7 @@
 'use strict';
-/* 不碰页面也不碰文件的小工具：运行时 engine/src/js/plain.js 里有同样的算法，工具这边要独立算一遍。 */
+/* Keep these helpers in sync with engine/src/js/plain.js. */
 
-/**
- * 稳定的短哈希（FNV-1a）。运行时用它给没有 id 的小测和任务生成键，工具生成 data.js 里的题目清单时算的是同一个；
- * 算法一改，读者答过的题、勾过的任务就都对不上了。agree.e2e.js 核对两边的结果。
- */
+/* Stable FNV-1a keys must match the reader to preserve saved progress. */
 function hash(text) {
   let value = 0x811c9dc5;
   for (let index = 0; index < text.length; index += 1) {

@@ -22,7 +22,7 @@ import {
 const parser = unified().use(remarkParse).use(remarkGfm).use(remarkMath);
 export const markdownTree = (source) => parser.parse(source);
 
-/** 与 micromark-util-normalize-identifier 保持逐字符一致的标识归一化规则（含 Unicode 大小写折叠）。 */
+/* Normalize identifiers using the same case folding as micromark. */
 function normalizeMdId(value) {
   return String(value ?? '')
     .replace(/[\t\n\r ]+/g, ' ')
@@ -125,11 +125,7 @@ function wrapAsFencedMarkdown(markdown) {
   return `${wrapper}markdown\n${markdown}\n${wrapper}`;
 }
 
-/**
- * CommonMark §4.6 边界探测：在末尾追加标题与段落哨兵，按 AST 实际字符偏移判断是否被
- * 未闭合 HTML 块（第 1–5 类：`<!--`、`<pre>`/`<script>`/`<style>`/`<textarea>`、`<?`、`<!A`、`<![CDATA[`）
- * 或未闭合围栏吞并；即使正文恰好包含同名哨兵文本也不会误判。
- */
+/* Probe CommonMark block boundaries before appending the next note. */
 function wrapsAcrossBoundary(markdown) {
   const sep = '\n\n';
   const head = '## zx-iso-sentinel-h';
@@ -153,7 +149,7 @@ function wrapsAcrossBoundary(markdown) {
   );
 }
 
-/** 按 CommonMark 0.31.2 §2.2（4 列制表位）消费最多 maxCols 列空白，保留被拆开的制表符剩余列数。 */
+/* Count indentation in columns using four-column tab stops. */
 function consumeSpaces(line, state, maxCols) {
   let { idx, col, carry } = state;
   let eaten = 0;
@@ -181,7 +177,7 @@ function consumeSpaces(line, state, maxCols) {
   return { idx, col, carry, eaten };
 }
 
-/** 沿祖先容器栈推进续行前缀（CommonMark §5.1 blockquote、§5.2 listItem、GFM footnoteDefinition）；遇惰性续行即停。 */
+/* Advance through list and quote prefixes in ancestor order. */
 function advanceContainers(line, containers, openingLineStart = -1) {
   let state = { idx: 0, col: 0, carry: 0, matched: 0 };
   for (const c of containers) {
@@ -201,7 +197,7 @@ function advanceContainers(line, containers, openingLineStart = -1) {
   return state;
 }
 
-/** 将行内 footnoteDefinition 首行 `:` 之后容器前缀中的制表符按原 4 列制表位展开为空格，避免追加 `-scopeId` 改变同行容器宽度；进入缩进代码块（`>=5` 列）即停，不改写代码正文中的字面制表符。 */
+/* Normalize tabs after the colon of an inline footnote definition. */
 function collectFootnoteOpeningTabEdits(markdown, lineStart, afterColon, lineEnd, bucket) {
   let col = 0;
   for (let i = lineStart; i < afterColon; i += 1) col += markdown[i] === '\t' ? 4 - (col % 4) : 1;
@@ -240,7 +236,7 @@ function collectFootnoteOpeningTabEdits(markdown, lineStart, afterColon, lineEnd
   }
 }
 
-/** 递归收集 Setext 标题内的反斜杠硬换行（CommonMark §6.7），折叠为单行 ATX 时去除尾随转义反斜杠而不误伤行内代码。 */
+/* Preserve hard breaks when collapsing a multiline Setext heading. */
 function collectHardBreakSlashEdits(markdown, node, bucket) {
   if (node.type === 'break') {
     const bStart = node.position?.start?.offset;
@@ -300,7 +296,7 @@ function nextContainersFor(markdown, node, containers) {
   return next ? [...containers, next] : containers;
 }
 
-/** 按精确祖先容器栈剥除续行前缀，保留缩进超界或超出深度的字面 `>`。 */
+/* Strip only prefixes owned by the current container stack. */
 function stripContainerContinuation(line, containers) {
   const { idx } = advanceContainers(line, containers);
   return line.slice(idx).replace(/^[ \t]+/, '');
@@ -314,7 +310,7 @@ function collapseContainerLines(raw, containers) {
   return lines.join(' ');
 }
 
-/** 回退跳过闭合 `]` 前的空白以及仅含外层容器前缀的续行，确保 `-scopeId` 紧贴标签最后一个非空白字符。 */
+/* Skip continuation prefixes before adding the scoped reference suffix. */
 function findLabelInsertAt(source, minOffset, closeOffset, containers) {
   let pos = closeOffset;
   while (pos > minOffset) {
@@ -331,7 +327,7 @@ function findLabelInsertAt(source, minOffset, closeOffset, containers) {
   return pos;
 }
 
-/** 基于 remark-parse + remark-gfm + remark-math AST 的合集条目隔离（C5）。 */
+/* Scope headings and references per note without touching code spans or fences. */
 export function isolateMarkdownAst(raw, baseDepth = 2, scopeId = '') {
   const markdown = String(raw ?? '').replace(/\r\n?/g, '\n');
   if (hasUnclosedFence(markdown) || wrapsAcrossBoundary(markdown)) {
@@ -417,8 +413,8 @@ export function isolateMarkdownAst(raw, baseDepth = 2, scopeId = '') {
         const rawInner = applySourceEdits(markdown.slice(innerStart, innerEnd), innerEdits, innerStart);
         let singleLine = collapseContainerLines(rawInner, containers).trim();
         singleLine = singleLine.replace(/(^|[ \t])(#+)$/, (_, space, hashes) => `${space}\\${hashes}`);
-        // remark-parse@11 在 definition 无空行紧接 Setext 标题时会把 heading.position.start 落在首个前置 definition 上；
-        // 按首子节点所在行重算真实替换起点，保留前置 definition 且维持外层容器前缀与 <=3 格缩进。
+        // A definition directly before a Setext heading can shift the parser's reported start.
+        // Recompute the start from the first child to keep the preceding definition intact.
         const hLineStart = markdown.lastIndexOf('\n', innerStart - 1) + 1;
         const hLineEndRaw = markdown.indexOf('\n', innerStart);
         const hLine = markdown.slice(hLineStart, hLineEndRaw === -1 ? markdown.length : hLineEndRaw);
@@ -652,7 +648,7 @@ function mdastText(node) {
   return (node.children ?? []).map(mdastText).join('');
 }
 
-/** 仅用于只读预览的 \(...\) / \[...\] 展开，与 protectTyporaSource 共用判定规则。 */
+/* Expand backslash-delimited math for display without modifying source. */
 function expandBackslashMathForPreview(source) {
   const text = String(source ?? '');
   if (!text.includes('\\(') && !text.includes('\\[')) return text;
@@ -672,15 +668,7 @@ function expandBackslashMathForPreview(source) {
   return applySourceEdits(text, edits);
 }
 
-/**
- * Typora 扩展往返保护：
- * - 不全局关闭 remark-gfm singleTilde，保留旧笔记 ~删除线~ 为 <del>；
- * - 将下标形态 ~sub~（如 H~2~O、~2~）保护为纯文本供即时排版装饰为 <sub>，序列化时还原为 ~sub~；
- * - 将 \(...\) / \[...\] 映射为 KaTeX 行内/块级公式实时排版，序列化时按原分隔符精确还原；
- * - 将安全 <br/> 映射为硬换行供即时排版渲染 <br>，序列化时还原为原 <br/>；
- * - 记录 GitHub Alert `> [!NOTE]` 标记，防止 remark-stringify 转义为 `> \[!NOTE\]`；
- * - 同时产出按文档顺序排列的逐实例事件表供 ProseMirror 文档标记/节点属性播种（原生参与撤销/重做）。
- */
+/* Preserve Typora extensions around the standard GFM parser. Do not reinterpret literal escapes as syntax. */
 export function protectTyporaSource(source) {
   const text = String(source ?? '');
   const tree = parser.parse(text);
@@ -865,7 +853,7 @@ export function protectTyporaSource(source) {
   };
 }
 
-/** 按给定候选字面公式集合，从文本中找出按先后顺序排列的不重叠出现位置。 */
+/* Find non-overlapping literal math occurrences in source order. */
 export function findLiteralMathOccurrences(text, needles) {
   if (!needles.length || !text) return [];
   const hits = [];
@@ -888,11 +876,7 @@ export function findLiteralMathOccurrences(text, needles) {
   return hits;
 }
 
-/**
- * 严格按 ProseMirror 实时文档标记/节点属性（liveProvenance）逐实例还原 Typora 定界符与转义。
- * 若任一实例数量或内容失配，返回 `{ ok: false, markdown: serialized, reason }`，供外层暂停自动保存并保留现稿。
- * 未传入 `liveProvenance` 时回退到旧 2 参队列接口以兼容纯 AST 单元测试。
- */
+/* Recover syntax using live per-instance provenance. Stop automatic saves on ambiguity. */
 export function restoreTyporaSourceChecked(serialized, state, liveProvenance = null) {
   if (!state && !liveProvenance) return { ok: true, markdown: serialized };
   if (liveProvenance) {
@@ -1159,7 +1143,7 @@ export function restoreTyporaSource(serialized, state, liveProvenance = null) {
   return restoreTyporaSourceChecked(serialized, state, liveProvenance).markdown;
 }
 
-/** 渲染个人段落改写：支持单段（inline）与 H-04 多段/列表/引用/表格/代码/公式/Mermaid 块级改写（blocks）。 */
+/* Render a personal revision as inline content or a fragment of blocks. */
 export function previewRevision(source) {
   const tree = markdownTree(source);
   if (!tree.children.length || !richTree(tree)) return null;
@@ -1235,7 +1219,7 @@ function appendTextWithExtensions(container, text) {
   if (cursor < text.length) container.append(text.slice(cursor));
 }
 
-/** 参照 markdown-it-mark postProcess：在已渲染的块级容器中配对跨行内元素的 `==**重点**==` / `==`a`==`。 */
+/* Pair highlight delimiters across inline nodes after rendering. */
 function wrapCrossNodeMarks(container) {
   const tokens = [];
   for (const child of [...container.childNodes]) {
@@ -1314,7 +1298,67 @@ export function renderLegacyDiagramPreview(language, value, host, { debounce = 0
 export function previewMarkdown(parent, source) {
   const expanded = expandBackslashMathForPreview(source);
 
+  const tree = markdownTree(expanded);
+  const definitions = new Map();
+  const footnotes = new Map();
+  const references = new Map();
+  const headings = [];
+  const contents = [];
+  function collect(node) {
+    if (node.type === 'definition' || node.type === 'footnoteDefinition') {
+      const index = node.type === 'definition' ? definitions : footnotes;
+      if (!index.has(node.identifier)) index.set(node.identifier, node);
+    }
+    node.children?.forEach(collect);
+  }
+  collect(tree);
+  function jumpButton(text, target, description) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'zx-note-jump';
+    button.textContent = text;
+    if (description) button.setAttribute('aria-label', description);
+    button.addEventListener('click', () => {
+      target.focus({ preventScroll: true });
+      target.scrollIntoView({ block: 'nearest' });
+    });
+    return button;
+  }
+
   function append(container, node, table, colIndex = 0) {
+    if (node.type === 'definition' || node.type === 'footnoteDefinition') return;
+    if (node.type === 'linkReference' && definitions.has(node.identifier)) {
+      const { url, title } = definitions.get(node.identifier);
+      append(container, { ...node, type: 'link', url, title }, table);
+      return;
+    }
+    if (node.type === 'footnoteReference' && footnotes.has(node.identifier)) {
+      let item = references.get(node.identifier);
+      if (!item) {
+        item = { target: document.createElement('li'), number: references.size + 1, links: [] };
+        item.target.tabIndex = -1;
+        references.set(node.identifier, item);
+      }
+      const sup = document.createElement('sup');
+      const link = jumpButton(String(item.number), item.target, `查看脚注 ${item.number}`);
+      item.links.push(link);
+      sup.append(link);
+      container.append(sup);
+      return;
+    }
+    if (
+      node.type === 'paragraph' &&
+      node.children.length === 1 &&
+      node.children[0].type === 'text' &&
+      /^\[toc\]$/i.test(expanded.slice(node.position.start.offset, node.position.end.offset).trim())
+    ) {
+      const nav = document.createElement('nav');
+      nav.setAttribute('aria-label', '笔记目录');
+      nav.className = 'zx-note-toc';
+      contents.push(nav);
+      container.append(nav);
+      return;
+    }
     if (node.type === 'text') {
       appendTextWithExtensions(container, node.value);
       return;
@@ -1401,6 +1445,7 @@ export function previewMarkdown(parent, source) {
       }
     }
     const el = document.createElement(tag);
+    if (node.type === 'heading') headings.push(el);
     if (tag === 'a') {
       if (courseNoteLink(node.url)) {
         const packed = PACKED_COURSE_LINK.exec(node.url);
@@ -1413,7 +1458,7 @@ export function previewMarkdown(parent, source) {
       }
       if (node.title) el.title = node.title;
     }
-    if (tag === 'ol' && node.start && node.start !== 1) el.start = node.start;
+    if (tag === 'ol' && node.start !== undefined && node.start !== null && node.start !== 1) el.start = node.start;
     if (node.type === 'tableCell') {
       const align = table?.align?.[colIndex];
       if (align === 'left' || align === 'center' || align === 'right') el.dataset.align = align;
@@ -1455,6 +1500,39 @@ export function previewMarkdown(parent, source) {
   }
 
   const fragment = document.createDocumentFragment();
-  append(fragment, markdownTree(expanded));
+  append(fragment, tree);
+  if (references.size) {
+    const list = document.createElement('ol');
+    list.className = 'zx-note-footnotes';
+    list.setAttribute('aria-label', '脚注');
+    for (const [key, item] of references) {
+      footnotes.get(key).children.forEach((child) => append(item.target, child));
+      list.append(item.target);
+    }
+    for (const item of references.values()) {
+      item.links.forEach((link, i) =>
+        item.target.append(jumpButton('↩', link, `返回脚注 ${item.number} 的第 ${i + 1} 处引用`))
+      );
+    }
+    fragment.append(list);
+  }
+  for (const nav of contents) {
+    if (!headings.length) nav.textContent = '还没有标题';
+    for (const heading of headings) {
+      heading.tabIndex = -1;
+      const button = jumpButton(heading.textContent, heading);
+      button.style.paddingInlineStart = `${Number(heading.localName[1]) - 1}em`;
+      nav.append(button);
+    }
+  }
+  for (const table of fragment.querySelectorAll('table')) {
+    const wrap = document.createElement('div');
+    wrap.className = 'zx-note-table';
+    wrap.tabIndex = 0;
+    wrap.setAttribute('role', 'region');
+    wrap.setAttribute('aria-label', '笔记表格');
+    table.replaceWith(wrap);
+    wrap.append(table);
+  }
   parent.replaceChildren(fragment);
 }

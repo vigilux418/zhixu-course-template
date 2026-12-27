@@ -1,0 +1,82 @@
+/* The same drawing styles resolve to host tokens or the iframe's visual tokens. */
+svg[data-drawing] {
+  display: block;
+  margin: auto;
+  color: var(--visual-ink, var(--ink));
+  font-family: 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', 'Noto Sans CJK SC', sans-serif;
+  font-variant-numeric: tabular-nums;
+  text-rendering: geometricPrecision;
+  print-color-adjust: exact;
+}
+svg[data-drawing] text[data-type] {
+  fill: currentColor;
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+svg[data-drawing] [data-type='axis'] {
+  fill: var(--visual-muted, var(--muted));
+  font-size: 14px;
+  font-weight: 400;
+}
+svg[data-drawing] [data-type='label'] {
+  paint-order: stroke;
+  stroke: var(--visual-paper, var(--paper));
+  stroke-width: 4px;
+  stroke-linejoin: round;
+  font-weight: 650;
+}
+svg[data-drawing] [data-tone='accent'] {
+  color: var(--visual-accent, var(--accent));
+}
+svg[data-drawing] [data-tone='mark'] {
+  color: var(--visual-mark, var(--mark));
+}
+svg[data-drawing] [data-tone='good'] {
+  color: var(--visual-good, var(--good));
+}
+svg[data-drawing] [data-tone='bad'] {
+  color: var(--visual-bad, var(--bad));
+}
+svg[data-drawing] [data-tone='muted'] {
+  color: var(--visual-muted, var(--muted));
+}
+svg[data-drawing] path {
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+svg[data-drawing] [data-line='grid'] {
+  stroke: var(--visual-rule, var(--rule));
+}
+svg[data-drawing] [data-line='axis'] {
+  stroke: var(--visual-muted, var(--muted));
+}
+svg[data-drawing] [data-line='leader'] {
+  stroke-opacity: 0.65;
+}
+svg[data-drawing] [data-line='curve'] {
+  stroke-width: 2.6;
+}
+svg[data-drawing] [data-line='edge'],
+svg[data-drawing] [data-ring] {
+  stroke-width: 1.6;
+}
+svg[data-drawing] [data-ring='node'] {
+  fill: var(--visual-paper, var(--paper));
+}
+/* Only accepting states have two circles. Fill encodes the current state. */
+svg[data-drawing] [data-ring='active'] {
+  fill: var(--visual-accent, var(--accent));
+  stroke: var(--visual-accent, var(--accent));
+}
+svg[data-drawing] [data-ring='active'] ~ [data-ring='accept'] {
+  stroke: var(--visual-on-accent, var(--on-accent));
+}
+svg[data-drawing] [data-ring='active'] ~ text[data-type='state'] {
+  fill: var(--visual-on-accent, var(--on-accent));
+  font-weight: 700;
+}
+svg[data-drawing] [data-tone='accent'] [data-line='edge'] {
+  stroke-width: 3;
+}

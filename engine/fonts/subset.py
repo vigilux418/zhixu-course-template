@@ -1,13 +1,8 @@
-"""取内置字体的子集，写到 template/fonts/。
+"""Subset the pinned source fonts and write WOFF files to template/fonts/.
 
-    python engine/fonts/subset.py <放着三款源字体的目录>
-
-三款源字体的出处、版本和校验和见同目录的 README.md；校验和对不上就不做，免得悄悄换了版本。
-要取哪些字：
-  正文（serif）、楷体（wenkai）：《通用规范汉字表》的 8105 字（hanzi-8105.txt），
-    加上以前就有、字表之外的 125 个字（hanzi-kept.txt，多是部首），再加各自的符号（symbols-*.txt）；
-  等宽（jbm）：symbols-jbm.txt 里的字符，加上希腊字母和方块元素；不带编程连字。
-正文字体只保留 400 到 700 的字重范围。
+Usage: python engine/fonts/subset.py <source-font-directory>
+Keep the standard Han inventory, legacy glyphs and per-family symbol sets.
+Verify source hashes before changing any distributed font.
 """
 import hashlib
 import io
@@ -26,11 +21,7 @@ SOURCES = {
     "wenkai": ("LXGWWenKaiScreen.ttf", "abd13364163e3cd84372b333f2fdcee9efb848634668f1c0ce5788dcd059ee61"),
     "jbm": ("JetBrainsMono-wght.ttf", "3cfafa86e28b87184d592fef82846e8c10cb48653c62efcda34f082da225ec34"),
 }
-# 等宽字体只留这两项字形特性（组合附加符号、本地化字形）。源字体里别的特性都不要，
-# 尤其是把 <= 画成 ≤、把 == 连成一条长线的编程连字：教学代码要一个字符一个字符地认得出来。
 KEPT_FEATURES = {"jbm": ["ccmp", "locl"]}
-# 容器用 WOFF（zlib），不用压得更小的 WOFF2：课程是从本地磁盘打开的，字体不走网络，省下的字节换不来时间；
-# 解码却是每翻一页都要做一遍，WOFF2 解一遍要多花一倍的时间。实测见 README.md。
 FLAVOR = "woff"
 GREEK = range(0x0370, 0x0400)
 BLOCK_ELEMENTS = range(0x2580, 0x25A0)
@@ -76,12 +67,10 @@ def load(source_dir, name):
     path = source_dir / file
     actual = hashlib.sha256(path.read_bytes()).hexdigest()
     if actual != expected:
-        sys.exit("%s 的校验和对不上：要的是 README.md 里写的那个版本" % file)
+        sys.exit("Checksum mismatch for %s. Use the version in README.md." % file)
     font = TTFont(str(path), recalcTimestamp=False)
     if name == "serif":
-        # 正文只用 400（常规）到 700（加粗）之间的字重，别的不带
         instancer.instantiateVariableFont(font, {"wght": (400, 700)}, inplace=True)
-        # 存一遍再读回来：改过字重范围的字体要重新编码之后，取子集的工具才认
         buffer = io.BytesIO()
         font.save(buffer)
         buffer.seek(0)
@@ -109,7 +98,7 @@ def make(source_dir, name):
     font.flavor = FLAVOR
     font.save(str(target))
     final = set(TTFont(str(target)).getBestCmap())
-    print("%-7s %5d 个字符  %.2f MB" % (name, len(final), target.stat().st_size / 1048576))
+    print("%-7s %5d characters  %.2f MB" % (name, len(final), target.stat().st_size / 1048576))
     return final
 
 
@@ -118,8 +107,7 @@ def main():
     covered = {name: make(source_dir, name) for name in SOURCES}
     missing = hanzi() - covered["serif"]
     if missing:
-        sys.exit("正文字体缺这些字：" + "".join(chr(cp) for cp in sorted(missing)))
-    # 检查器用它提示“这个字内置字体里没有”
+        sys.exit("Body font missing glyphs: " + "".join(chr(cp) for cp in sorted(missing)))
     (OUT / "serif.ranges.txt").write_text(to_ranges(covered["serif"]) + "\n", encoding="utf-8", newline="\n")
 
 

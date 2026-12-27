@@ -11,7 +11,7 @@ const SKIP_INLINE_WRAP = 'code, pre, .katex, a, dfn, mark, .zx-ref, .zx-note, .z
 const SKIP_NOTE_ANCHOR = '.zx-ref, .zx-note, .zx-note-unplaced, button, .katex-mathml';
 const UNSAFE_NOTE_HOST = 'a, code, pre, button, .katex, dfn, mark';
 
-/** 判定改写相对当前作者正文的状态：applied / stale / unverified / orphan。 */
+/* Keep the original lesson available while displaying private revisions. */
 export function classifyRevision(row, match) {
   if (!match) return 'orphan';
   if (typeof row.baseSourceHash !== 'string' || !row.baseSourceHash) return 'unverified';
@@ -57,7 +57,6 @@ function wrapFirstPhrase(container, phrase, createNode) {
   }
 }
 
-/** 保留作者原段落里的 <dfn> 术语弹窗与 <mark> 荧光标记（仅对改写后仍出现的精确短语恢复）。 */
 function restoreInlineSemantics(original, changed) {
   const seenTerms = new Set();
   for (const dfn of original.querySelectorAll('dfn')) {
@@ -192,7 +191,6 @@ function insertNodesAtOffset(target, index, normOffset, nodes) {
   }
 }
 
-/** 收集作者原段落里的行内旁注（.zx-ref 与对应 .zx-note），记住原注释槽位与前后文锚点以便无损往返迁移。 */
 function collectMarginNotes(original) {
   const refs = [...original.querySelectorAll('sup.zx-ref')];
   const refSet = new Set(refs);

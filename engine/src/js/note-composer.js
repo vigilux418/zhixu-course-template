@@ -34,8 +34,8 @@ export function noteTheme(value, changed) {
 
 export function createNoteComposer({ change, mismatch, message, composition, flush, save, editorPrefs }) {
   const richButton = noteButton('即时排版', { 'aria-pressed': 'true' });
-  const sourceButton = noteButton('Markdown', { 'aria-pressed': 'false' });
-  const previewButton = noteButton('预览', { 'aria-pressed': 'false', hidden: true });
+  const sourceButton = noteButton('Markdown', { 'aria-pressed': 'false', title: '源码 · Ctrl+/' });
+  const previewButton = noteButton('预览', { 'aria-pressed': 'false', title: '只读预览 · Ctrl+Alt+P' });
   const area = h('textarea.zx-notes', {
     'aria-label': '笔记 Markdown 源码',
     placeholder: '写下要点、疑问或推导。'
@@ -47,6 +47,16 @@ export function createNoteComposer({ change, mismatch, message, composition, flu
 
   let source = '';
   let mode = 'rich';
+  let editingMode = 'rich';
+  const scrollPositions = { rich: 0, preview: 0 };
+  const surface = h('div.zx-note-surface', null, area, cmHost, rich, preview, pending);
+  const tabs = h(
+    'div.zx-note-modes',
+    { role: 'group', 'aria-label': '笔记显示模式' },
+    richButton,
+    sourceButton,
+    previewButton
+  );
   let active = false;
   let composingInput = false;
   let currentEditor;
@@ -81,17 +91,53 @@ export function createNoteComposer({ change, mismatch, message, composition, flu
   const el = h(
     'div.zx-note-composer',
     null,
-    h('div.zx-note-tools', null, richButton, sourceButton, previewButton, inserts.choices),
+    h('div.zx-note-tools', null, tabs, inserts.choices),
     inserts.linkForm,
-    h('div.zx-note-surface', null, area, cmHost, rich, preview, pending)
+    h('div.zx-note-frame', null, surface)
   );
+
+  let splitTimer;
+  const splitObserver = new ResizeObserver(syncSplit);
+  function followSource() {
+    if (!surface.hasAttribute('data-split')) return;
+    const code = cmHost.querySelector('.cm-scroller');
+    if (!code) return;
+    const extent = code.scrollHeight - code.clientHeight;
+    if (extent > 0) preview.scrollTop = (code.scrollTop / extent) * (preview.scrollHeight - preview.clientHeight);
+  }
+  cmHost.addEventListener('scroll', followSource, true);
+
+  // The same composer serves lesson notes, annotations and private revisions.
+  function syncSplit() {
+    const enabled = active && mode === 'source' && Boolean(currentSourceEditor) && surface.clientWidth >= 720;
+    if (surface.hasAttribute('data-split') === enabled) return;
+    surface.toggleAttribute('data-split', enabled);
+    clearTimeout(splitTimer);
+    if (enabled) refreshSplit();
+    else if (mode !== 'preview') preview.hidden = true;
+  }
+  function refreshSplit() {
+    if (!surface.hasAttribute('data-split') || composingInput) return;
+    try {
+      renderPreview();
+      followSource();
+    } catch {
+      preview.replaceChildren(h('p.zx-preview-empty', null, '暂时无法预览，仍可继续编辑。'));
+    }
+  }
+  function queueSplit() {
+    if (!surface.hasAttribute('data-split') || composingInput) return;
+    clearTimeout(splitTimer);
+    splitTimer = setTimeout(refreshSplit, 140);
+  }
 
   function controls() {
     richButton.setAttribute('aria-pressed', String(mode === 'rich'));
     sourceButton.setAttribute('aria-pressed', String(mode === 'source'));
-    previewButton.hidden = mode === 'rich';
+    surface.dataset.mode = mode;
     inserts.choices.hidden = mode === 'preview';
     previewButton.setAttribute('aria-pressed', String(mode === 'preview'));
+    syncSplit();
   }
 
   function paintTextareaFallback() {
@@ -121,6 +167,7 @@ export function createNoteComposer({ change, mismatch, message, composition, flu
         });
         sourceCaret = undefined;
         currentSourceEditor = cm;
+        syncSplit();
         if (needsFocus) cm.focus();
         return;
       } catch {
@@ -133,12 +180,15 @@ export function createNoteComposer({ change, mismatch, message, composition, flu
   function paint() {
     const serial = ++renderSerial;
     const current = () => active && serial === renderSerial;
-    controls();
+    clearTimeout(splitTimer);
+    surface.removeAttribute('data-split');
     area.hidden = cmHost.hidden = rich.hidden = preview.hidden = pending.hidden = true;
+    surface.scrollTop = 0;
     const oldEditor = currentEditor;
     const oldSource = currentSourceEditor;
     currentEditor = undefined;
     currentSourceEditor = undefined;
+    controls();
     editorWork = editorWork
       .then(() => {
         oldSource?.destroy();
@@ -163,8 +213,7 @@ export function createNoteComposer({ change, mismatch, message, composition, flu
         if (!current()) return;
         pending.hidden = true;
         if (mode === 'preview') {
-          ZHIXU.noteEditor.preview(preview, source);
-          preview.hidden = false;
+          renderPreview();
           if (needsFocus) preview.focus({ preventScroll: true });
           return;
         }
@@ -221,6 +270,7 @@ export function createNoteComposer({ change, mismatch, message, composition, flu
         }
         currentEditor = editor;
         if (needsFocus) editor.focus();
+        surface.scrollTop = scrollPositions.rich;
       })
       .catch(() => {
         if (!current()) return;
@@ -239,6 +289,7 @@ export function createNoteComposer({ change, mismatch, message, composition, flu
   function changeText(text) {
     if (source === text) return;
     source = text;
+    queueSplit();
     if (mismatchPaused) {
       mismatch?.(text, 'source-edit-pending-confirm');
       return;
@@ -246,14 +297,57 @@ export function createNoteComposer({ change, mismatch, message, composition, flu
     change(text);
   }
 
+  function renderPreview() {
+    if (!source.trim()) preview.replaceChildren(h('p.zx-preview-empty', null, '写下内容后，就能在这里看到排版。'));
+    else ZHIXU.noteEditor.preview(preview, source);
+    preview.hidden = false;
+    surface.scrollTop = scrollPositions.preview;
+  }
+
+  function switchPreview(next) {
+    if (next === 'preview' && (currentEditor || currentSourceEditor)) {
+      try {
+        renderPreview();
+      } catch {
+        preview.hidden = true;
+        message('预览失败，原文已保留。');
+        return true;
+      }
+      rich.hidden = cmHost.hidden = true;
+      mode = next;
+      controls();
+      surface.scrollTop = scrollPositions.preview;
+      focusActiveEditor();
+      return true;
+    }
+    if (mode === 'preview' && next === editingMode && (currentEditor || currentSourceEditor)) {
+      mode = next;
+      preview.hidden = true;
+      rich.hidden = mode !== 'rich';
+      cmHost.hidden = mode !== 'source';
+      controls();
+      currentSourceEditor?.retheme();
+      focusActiveEditor();
+      surface.scrollTop = mode === 'rich' ? scrollPositions.rich : 0;
+      return true;
+    }
+    return false;
+  }
+
   function selectMode(next) {
     if (composingInput) {
       message('请先完成当前输入');
       return;
     }
-    if (mode === next) return;
+    if (mode === next) {
+      focusActiveEditor();
+      return;
+    }
     inserts.clear();
     if (!mismatchPaused) flush();
+    if (mode !== 'source') scrollPositions[mode] = surface.scrollTop;
+    if (mode !== 'preview') editingMode = mode;
+    if (switchPreview(next)) return;
     mode = next;
     needsFocus = true;
     paint();
@@ -268,16 +362,20 @@ export function createNoteComposer({ change, mismatch, message, composition, flu
     mismatchPaused = Boolean(blocked);
     active = true;
     mode = preferredMode;
+    editingMode = mode === 'preview' ? 'source' : mode;
+    scrollPositions.rich = scrollPositions.preview = 0;
     needsFocus = focus;
     inlineOnly = singleParagraph;
     inserts.inlineOnly(singleParagraph);
     inserts.clear();
     el.hidden = false;
+    splitObserver.observe(surface);
     paint();
   }
 
   function stop() {
     active = false;
+    splitObserver.disconnect();
     el.hidden = true;
     composingInput = false;
     inserts.clear();
@@ -291,7 +389,7 @@ export function createNoteComposer({ change, mismatch, message, composition, flu
         const { value, from, to } = currentSourceEditor.selection();
         const edit = computeSourceEdit(value, from, to, command, address);
         if (!edit) return false;
-        currentSourceEditor.replace(edit.from, edit.to, edit.replacement);
+        currentSourceEditor.replace(edit);
         return true;
       }
       return insertSourceCommand(area, command, address);
@@ -301,7 +399,8 @@ export function createNoteComposer({ change, mismatch, message, composition, flu
 
   function runCommand(command) {
     if (composingInput) return message('请先完成当前输入');
-    if (command === 'mode') return selectMode(mode === 'rich' ? 'source' : 'rich');
+    if (command === 'preview') return selectMode(mode === 'preview' ? editingMode : 'preview');
+    if (command === 'mode') return selectMode(mode === 'rich' ? 'source' : mode === 'preview' ? editingMode : 'rich');
     if (command === 'save') return save();
     if (mode === 'preview') return;
     if (command === 'link') return inserts.openLink();
@@ -309,7 +408,6 @@ export function createNoteComposer({ change, mismatch, message, composition, flu
     if (!applyCommand(command)) message('此处无法插入，请把光标移到正文');
   }
 
-  /** 分层关闭编辑器内部浮层，返回 true 表示本次 Esc 已被内层消费，外层笔记框保持打开。 */
   function dismissLayer() {
     if (inserts.closeLink(true)) return true;
     if (inserts.closeChoices(true)) return true;
@@ -369,24 +467,25 @@ export function createNoteComposer({ change, mismatch, message, composition, flu
     (event) => {
       if (composingInput) return;
       const inLinkForm = inserts.linkForm.contains(event.target);
-      if (inLinkForm) return;
+      if (inLinkForm || event.target.closest('.zx-note-rich input, .zx-note-rich textarea')) return;
       const inToolbar = Boolean(event.target.closest('.zx-note-tools'));
       const fromEditor =
         event.target === area ||
         cmHost.contains(event.target) ||
         rich.contains(event.target) ||
-        event.target === preview;
+        preview.contains(event.target);
       if (!fromEditor && !inToolbar) return;
       const command = noteShortcut(event);
+      if (preview.contains(event.target) && !['preview', 'mode', 'save'].includes(command)) return;
       if (!command) return;
-      if (mode === 'preview' && !['mode', 'save'].includes(command)) return;
-      if (inToolbar && !['link', 'mode', 'save'].includes(command)) return;
+      if (mode === 'preview' && !['mode', 'save', 'preview'].includes(command)) return;
+      if (inToolbar && !['link', 'mode', 'save', 'preview'].includes(command)) return;
       // Rich mode's nested CodeMirror owns ordinary edits inside a fenced code block.
       if (
         mode === 'rich' &&
         event.target.closest('.zx-note-rich') &&
         event.target.closest('.cm-editor') &&
-        !['mode', 'save'].includes(command)
+        !['mode', 'save', 'preview'].includes(command)
       ) {
         return;
       }
@@ -415,13 +514,14 @@ export function createNoteComposer({ change, mismatch, message, composition, flu
         if (serial !== renderSerial) return;
         composingInput = false;
         composition(false);
+        queueSplit();
       }, 0);
     },
     true
   );
   richButton.addEventListener('click', () => selectMode('rich'));
   sourceButton.addEventListener('click', () => selectMode('source'));
-  previewButton.addEventListener('click', () => selectMode(mode === 'preview' ? 'source' : 'preview'));
+  previewButton.addEventListener('click', () => runCommand('preview'));
 
   return {
     el,

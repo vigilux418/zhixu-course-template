@@ -5,7 +5,7 @@ const test = require('node:test');
 globalThis.window = { ZHIXU_COURSE: { id: 'note-tests', units: [] }, ZHIXU_DATA: {} };
 globalThis.ZHIXU = { read: () => null, write: () => true };
 
-test('撤销回底稿也会等完较早的异步保存，再用新版本令牌写回底稿', async () => {
+test('Undo waits for pending writes before restoring the baseline', async () => {
   const { createNoteSave } = await import('../src/js/note-save.js');
   const state = createNoteSave(() => undefined);
   const target = { type: 'annotation', id: 'a' };
@@ -21,7 +21,7 @@ test('撤销回底稿也会等完较早的异步保存，再用新版本令牌�
   const first = state.save();
   state.edit('原稿', false);
   assert.equal(state.dirty(), true);
-  assert.strictEqual(state.save(), first, '守卫等待已开始的写入');
+  assert.strictEqual(state.save(), first, 'Wait for the in-flight write');
   complete({ status: 'saved', base: 'rev1' });
   await first;
   assert.equal(state.dirty(), true);
@@ -35,7 +35,7 @@ test('撤销回底稿也会等完较早的异步保存，再用新版本令牌�
   ]);
 });
 
-test('跨讲合并导出把未闭合的数学围栏放回源码块，原有缩进照写', async () => {
+test('Collection export preserves indentation in unclosed math fences', async () => {
   const { noteMarkdownDocument } = await import('../src/js/note-drafts.js');
   const markdown = noteMarkdownDocument('笔记', [
     { label: '旧讲', markdown: '$$$\nx^2' },
@@ -44,7 +44,7 @@ test('跨讲合并导出把未闭合的数学围栏放回源码块，原有缩�
   assert.match(markdown, /~~~markdown\n\$\$\$\nx\^2\n~~~\n\n## 新讲\n\n    保持缩进/);
 });
 
-test('C5 隔离正文：ATX/Setext 标题降级封顶 H6，引用链接与脚注跨条目消歧，围栏与行内代码不动', async () => {
+test('Collection export scopes headings, references and footnotes without modifying code', async () => {
   const { isolateMarkdownBody } = await import('../src/js/note-drafts.js');
   const sample = [
     '# 一级标题',
@@ -106,7 +106,7 @@ test('C5 隔离正文：ATX/Setext 标题降级封顶 H6，引用链接与脚注
   assert.match(isolateMarkdownBody('$$x^2$$ and $$y^2\n# Heading', 2, 'm3'), /^~~~markdown/m);
 });
 
-test('同文异位置的恢复草稿仍属原批注目标', async () => {
+test('Recovered drafts retain their original annotation targets', async () => {
   const { createNoteSave } = await import('../src/js/note-save.js');
   const { keepNoteDraft, dropNoteDraft } = await import('../src/js/note-drafts.js');
   const old = { type: 'annotation', id: 'b', file: 'a.html', anchor: { block: 'first' } };
@@ -115,14 +115,16 @@ test('同文异位置的恢复草稿仍属原批注目标', async () => {
   const states = [];
   const editor = createNoteSave((state) => states.push(state));
   keepNoteDraft({ key, target: old, base: 'rev0', markdown: '相同的笔记' });
-  editor.select(key, moved, { base: 'rev1', markdown: '相同的笔记' }, () => assert.fail('打开时不写入'));
+  editor.select(key, moved, { base: 'rev1', markdown: '相同的笔记' }, () =>
+    assert.fail('Opening a draft must not write')
+  );
   assert.equal(states.at(-1), 'conflict');
   assert.equal(editor.dirty(), true);
   assert.strictEqual(editor.get().target, old);
   dropNoteDraft(key);
 });
 
-test('C4 备份格式：纯批注写出 format 1，含个人改写写出 format 2 且兼容回读 format 1 与 format 2', async () => {
+test('Annotation-only and revision backups round-trip across formats', async () => {
   const { annotationBackup, parseAnnotationBackup, planRevisionImport } = await import('../src/js/annotation-store.js');
   const anchor = {
     section: 'intro',
@@ -181,22 +183,22 @@ test('C4 备份格式：纯批注写出 format 1，含个人改写写出 format 
   assert.throws(
     () =>
       parseAnnotationBackup(JSON.stringify({ ...v2, revisions: [{ ...v2.revisions[0], baseSourceHash: 'bad-hash' }] })),
-    /语义指纹/
+    /fingerprint/
   );
   assert.throws(
     () =>
       parseAnnotationBackup(
         JSON.stringify({ ...v2, revisions: [{ ...v2.revisions[0], anchor: { ...anchor, kind: 'section' } }] })
       ),
-    /位置不完整/
+    /Invalid or incomplete annotation or revision target/
   );
-  assert.throws(() => parseAnnotationBackup(JSON.stringify({ ...v2, format: 9 })), /不支持/);
+  assert.throws(() => parseAnnotationBackup(JSON.stringify({ ...v2, format: 9 })), /Unsupported/);
 
   const plan = planRevisionImport(parsedV2.revisions, [rev]);
   assert.equal(plan[0].status, 'same');
 });
 
-test('M-01 / M-03 源码快捷键：标题升降级方向与 Typora 一致，内链校验放行课程锚点', async () => {
+test('Heading shortcuts follow Typora conventions and accept lesson anchors', async () => {
   globalThis.document = { documentElement: { style: {} } };
   globalThis.matchMedia = () => ({ matches: false, addEventListener: () => {} });
   globalThis.ResizeObserver = class {
@@ -228,7 +230,7 @@ test('M-01 / M-03 源码快捷键：标题升降级方向与 Typora 一致，内
   assert.equal(isAllowedNoteLink('https://a.com/ b'), false);
 });
 
-test('M-02 Mermaid 预检：放行 if x < a 与安全 YAML title，拒绝危险指令与 HTML/XSS', async () => {
+test('Mermaid accepts safe titles and rejects unsafe markup', async () => {
   const { isSafeMermaidSource, isMermaidLanguage } = await import('../src/editor/diagrams.mjs');
   assert.equal(isMermaidLanguage('mermaid'), true);
   assert.equal(isMermaidLanguage('mmd'), true);
@@ -254,7 +256,7 @@ test('M-02 Mermaid 预检：放行 if x < a 与安全 YAML title，拒绝危险�
   assert.equal(isSafeMermaidSource('flowchart LR\n  A["<div onstart=alert(1)>x</div>"] --> B'), false);
 });
 
-test('C5 AST 与回退隔离一致：多行 Setext 合并为单标题，脚注按 Unicode 大小写折叠消歧', async () => {
+test('AST and fallback export agree on Setext headings and footnotes', async () => {
   const { isolateMarkdownBody } = await import('../src/js/note-drafts.js');
   const { isolateMarkdownAst, markdownTree } = await import('../src/editor/markdown.mjs');
   const sample = [
@@ -285,17 +287,16 @@ test('C5 AST 与回退隔离一致：多行 Setext 合并为单标题，脚注�
   }
 });
 
-test('Typora 扩展往返保护与社区规则：下标/上标/高亮/警告框/反斜杠公式/安全 br/旧版 sequence 与 flow', async () => {
+test('Extended Markdown syntax survives editing and preview', async () => {
   const { markdownTree, protectTyporaSource, restoreTyporaSource, richTree } =
     await import('../src/editor/markdown.mjs');
   const { convertLegacyDiagram, findInlineExtensionSpans, isTyporaSubscript } =
     await import('../src/editor/typora-ext.mjs');
 
-  // 保留 singleTilde，旧笔记 ~删除线~ 仍为 delete，词内与短公式下标映射为纯文本装饰
   const subSrc = '水是 H~2~O；单独的下标：~2~；旧~删除线~与~~双波浪~~。';
   const legacyAst = markdownTree(subSrc);
   const delNodes = legacyAst.children[0].children.filter((n) => n.type === 'delete');
-  assert.equal(delNodes.length, 4, '不应全局关闭 singleTilde，旧 ~删除线~ 仍解析为 delete');
+  assert.equal(delNodes.length, 4, 'Keep single-tilde deletion enabled for legacy notes');
   assert.equal(isTyporaSubscript(subSrc, 4, 7, '2'), true);
   assert.equal(isTyporaSubscript(subSrc, 20, 25, '删除线'), false);
   assert.equal(isTyporaSubscript('x~a\\ b~', 1, 7, 'a\\ b'), true);
@@ -309,14 +310,12 @@ test('Typora 扩展往返保护与社区规则：下标/上标/高亮/警告框/
   );
   assert.equal(afterSub, '水是 H~2~O；单独的下标：~2~；旧~删除线~与~~双波浪~~。 补记。\n');
 
-  // 原本显式转义的 \~2\~ 必须保持转义，不被误还原
   const escapedState = protectTyporaSource('字面量 H\\~2\\~O 与下标 H~2~O。');
   assert.equal(
     restoreTyporaSource('字面量 H\\~2\\~O 与下标 H\\~2\\~O。', escapedState),
     '字面量 H\\~2\\~O 与下标 H~2~O。'
   );
 
-  // \(...\) 映射为 $...$ 供 KaTeX 实时排版，序列化后精确还原；紧跟数字 \(x\)2 走字面量守卫
   const inlineSrc = String.raw`公式 \(x^2+1\) 与行内代码 ` + '`\\(keep\\)` 继续。';
   const inlineState = protectTyporaSource(inlineSrc);
   assert.equal(inlineState.text, '公式 $x^2+1$ 与行内代码 `\\(keep\\)` 继续。');
@@ -325,7 +324,6 @@ test('Typora 扩展往返保护与社区规则：下标/上标/高亮/警告框/
   const digitGuard = protectTyporaSource(String.raw`系数 \(x\)2 项`);
   assert.doesNotMatch(digitGuard.text, /\$x\$/);
 
-  // 独立 \[...\] 映射为 $$...$$ 供 KaTeX 块级实时排版，序列化后精确还原
   const blockSrc = '\\[\n\\frac{1}{2}\n\\]';
   const blockState = protectTyporaSource(blockSrc);
   assert.equal(blockState.text, '$$\n\\frac{1}{2}\n$$');
@@ -334,18 +332,15 @@ test('Typora 扩展往返保护与社区规则：下标/上标/高亮/警告框/
     '\\[\n\\frac{1}{2}\n\\]\n\n补记。\n'
   );
 
-  // 安全 <br/> 允许进入即时排版并原样还原，带属性或其它 HTML 仍拒绝
   assert.equal(richTree(markdownTree('第一行<br/>第二行')), true);
   assert.equal(richTree(markdownTree('第一行<br onclick="x"/>第二行')), false);
   const brState = protectTyporaSource('第一行<br/>第二行');
   assert.equal(brState.text, '第一行  \n第二行');
   assert.equal(restoreTyporaSource('第一行  \n第二行 补记。', brState), '第一行<br/>第二行 补记。');
 
-  // GitHub Alerts [!NOTE] 不被 remark-stringify 转义为 \[!NOTE\]
   const alertState = protectTyporaSource('> [!NOTE]\n> 正文。');
   assert.equal(restoreTyporaSource('> \\[!NOTE\\]\n> 正文。', alertState), '> [!NOTE]\n> 正文。');
 
-  // 行内 ^sup^ / ==mark==（含转义空格、奇数 === run、排除 [^fn] 与嵌套）
   const spans = findInlineExtensionSpans('X^a\\ b^ ===key=== [^fn] ==H~2~O==', { includeSub: true, flat: true });
   assert.deepEqual(
     spans.map((s) => [s.type, s.value]),
@@ -357,7 +352,6 @@ test('Typora 扩展往返保护与社区规则：下标/上标/高亮/警告框/
     ]
   );
 
-  // Legacy sequence / flow -> Mermaid（含带引号参与者、Note over A,B、input/output 与剥离 :> 外链）
   const seq = convertLegacyDiagram(
     'sequence',
     'title: 握手\n"Client A"->Server: SYN\nNote over "Client A",Server: RTT\nServer-->"Client A": ACK'
@@ -376,7 +370,7 @@ test('Typora 扩展往返保护与社区规则：下标/上标/高亮/警告框/
   assert.equal(convertLegacyDiagram('flow', 'st@>e({"stroke":"Red"})'), null);
 });
 
-test('C4 同段异 ID 个人改写导入判定为冲突，相同正文判定为 same，备份内重复目标也报冲突', async () => {
+test('Revision imports distinguish identical content from target conflicts', async () => {
   const { planRevisionImport } = await import('../src/js/annotation-store.js');
   const anchor = {
     section: 's1',
@@ -414,7 +408,6 @@ test('C4 同段异 ID 个人改写导入判定为冲突，相同正文判定为 
   assert.equal(intraPlan[1].status, 'conflict');
   assert.equal(intraPlan[1].replaceId, existing.id);
 
-  // A3: 备份内含两条冲突 ID 且本地已有同段改写时，replaceIds 覆盖全部被替代行与 expectedRevs
   const thirdIncoming = { ...existing, id: '4'.repeat(32), markdown: '设备丙独立改写。' };
   const multiPlan = planRevisionImport([diffIncoming, thirdIncoming], [existing]);
   assert.equal(multiPlan[0].status, 'conflict');
@@ -423,7 +416,7 @@ test('C4 同段异 ID 个人改写导入判定为冲突，相同正文判定为 
   assert.deepEqual(multiPlan[1].replaceIds.sort(), [existing.id, diffIncoming.id].sort());
 });
 
-test('C2 Mermaid 许可归档覆盖源码映射内嵌版本与关键版权署名', () => {
+test('Mermaid notices cover bundled versions and copyright attribution', () => {
   const fs = require('node:fs');
   const path = require('node:path');
   const root = path.resolve(__dirname, '../..');
@@ -449,7 +442,7 @@ test('C2 Mermaid 许可归档覆盖源码映射内嵌版本与关键版权署名
   assert.match(notice, /e088a8fff74cc363b6897c0843631fff76484908/);
 });
 
-test('R3 P1-1 / P1-2 合集隔离：转义方括号引用与 CommonMark §4.6 第 1–5 类未闭合 HTML 块（含同名哨兵对抗）', async () => {
+test('Collection export isolates escaped references and unclosed HTML blocks', async () => {
   const { isolateMarkdownAst, markdownTree } = await import('../src/editor/markdown.mjs');
   const prevZhixu = globalThis.ZHIXU;
   globalThis.ZHIXU = { read: () => null, write: () => true };
@@ -518,7 +511,6 @@ test('R3 P1-1 / P1-2 合集隔离：转义方括号引用与 CommonMark §4.6 �
     assert.doesNotMatch(fn('<!-- 已闭合 -->\n\n正文', 2, 'n1'), /^~{3,}markdown\n/);
   }
 
-  // 嵌套转义图片引用与同名哨兵对抗（AST 偏移判定）
   const nested =
     String.raw`[![img\]1]][A\]B]` +
     '\n\n' +
@@ -543,7 +535,7 @@ test('R3 P1-1 / P1-2 合集隔离：转义方括号引用与 CommonMark §4.6 �
   assert.match(literalSentinel, /^#### zx-iso-sentinel-h/m);
 });
 
-test('R3 P1-3 与 6 组顺修：逐实例还原、失配暂停保存、共用公式判定、5 等号 run、sequence 早退与 flow 边标签转义', async () => {
+test('Source recovery handles individual spans and pauses on mismatches', async () => {
   const { protectTyporaSource, restoreTyporaSourceChecked } = await import('../src/editor/markdown.mjs');
   const { canMapBlockBackslashMath, canMapInlineBackslashMath, convertLegacyDiagram, scanMarkPairs } =
     await import('../src/editor/typora-ext.mjs');
@@ -578,12 +570,10 @@ test('R3 P1-3 与 6 组顺修：逐实例还原、失配暂停保存、共用公
   assert.equal(badRes.reason, 'sub-mismatch');
   assert.equal(badRes.markdown, serialized);
 
-  // 转义警告框 > \[!NOTE\] 不应被误判为块级反斜杠公式
   const escAlert = protectTyporaSource('> \\[!NOTE\\]\n> 字面正文。');
   assert.equal(escAlert.literalMathEvents.length, 0);
   assert.deepEqual(escAlert.alertEvents, [{ marker: '[!NOTE]', escaped: true }]);
 
-  // createNoteSave.hold 暂停自动保存、拒绝 commit、保留现稿，并在恢复编辑后解除拦截
   const prevZhixu = globalThis.ZHIXU;
   globalThis.ZHIXU = { read: () => null, write: () => true };
   try {
@@ -600,7 +590,7 @@ test('R3 P1-3 与 6 组顺修：逐实例还原、失配暂停保存、共用公
     assert.equal(saves.get().markdown, '未落盘现稿');
     assert.equal(saves.save(), false);
     assert.equal(commits, 0);
-    // 暂停态下继续 edit（含改回原文）仍更新待确认稿并保持 blocked，直至显式 confirm
+
     saves.edit('待核对修改稿', false);
     assert.equal(saves.get().markdown, '待核对修改稿');
     assert.equal(saves.get().blocked, true);
@@ -618,7 +608,6 @@ test('R3 P1-3 与 6 组顺修：逐实例还原、失配暂停保存、共用公
     assert.equal(saves.save(), true);
     assert.equal(commits, 1);
 
-    // R8 P1: save({ force: true, commit }) 在未修改时仍可提交，提交期间的续写与暂停态在完成后保留并更新 base/baseline
     const savedBag = new Map();
     globalThis.ZHIXU = {
       read: (k) => savedBag.get(k) ?? null,
@@ -656,7 +645,6 @@ test('R3 P1-3 与 6 组顺修：逐实例还原、失配暂停保存、共用公
     assert.equal(revSaves.dirty(), true);
     assert.equal(revStatuses.at(-1), 'draft');
 
-    // 提交期间触发失配暂停：完成后保留 blocked: true 与续写内容，基线同步到 r2
     let releaseHoldCommit;
     const pendingHold = revSaves.save({
       force: true,
@@ -674,7 +662,6 @@ test('R3 P1-3 与 6 组顺修：逐实例还原、失配暂停保存、共用公
     assert.equal(revSaves.get().markdown, '旧改写。排队时续写。失配。');
     assert.equal(revStatuses.at(-1), 'paused');
 
-    // 未修改强制提交遇到同步异常/拒绝/冲突：不抛未捕获异常，也不凭空写入脏草稿
     revSaves.confirm();
     revSaves.select('revision:a.html:clean', revTarget, { base: 'r2', markdown: '干净稿。' }, () => {
       throw new Error('sync-boom');
@@ -690,7 +677,6 @@ test('R3 P1-3 与 6 组顺修：逐实例还原、失配暂停保存、共用公
       false
     );
 
-    // R8b Minor-1 & pending 去重：已有持久化草稿 B，排队提交期间改回精确基线 A 且提交失败，旧草稿 B 必须清理不得重开复活
     let releaseFail;
     revSaves.select('revision:a.html:revert-fail', revTarget, { base: 'r2', markdown: '基线A。' }, () => ({
       status: 'unavailable'
@@ -716,14 +702,12 @@ test('R3 P1-3 与 6 组顺修：逐实例还原、失配暂停保存、共用公
     globalThis.ZHIXU = prevZhixu;
   }
 
-  // 共用公式映射判定
   assert.equal(canMapInlineBackslashMath('x^2', ' '), true);
   assert.equal(canMapInlineBackslashMath('x^2', '1'), false);
   assert.equal(canMapInlineBackslashMath('x$y', ''), false);
   assert.equal(canMapBlockBackslashMath('\\frac{1}{2}', true), true);
   assert.equal(canMapBlockBackslashMath('\\frac{1}{2}', false), false);
 
-  // 5 等号奇数 run（a=====key=====b）
   const oddPairs = scanMarkPairs('a=====key=====b');
   assert.ok(
     oddPairs.some((p) => p.rawValue === 'key'),
@@ -734,13 +718,11 @@ test('R3 P1-3 与 6 组顺修：逐实例还原、失配暂停保存、共用公
     false
   );
 
-  // sequence > 20,000 字符早退与无冒号长行防回溯
   assert.equal(convertLegacyDiagram('sequence', 'A->B: hi\n'.repeat(2500)), null);
   const t0 = Date.now();
   assert.equal(convertLegacyDiagram('sequence', 'a->'.repeat(6000)), null);
   assert.ok(Date.now() - t0 < 200, 'sequence no-colon fast reject should finish under 200ms');
 
-  // flow 边标签转义保留 | 与 ; 字面含义
   const flowEsc = convertLegacyDiagram(
     'flow',
     'st=>start: Start\nc=>condition: Check\ne=>end: End\nst->c\nc(yes|ok;1)->e'
@@ -749,7 +731,7 @@ test('R3 P1-3 与 6 组顺修：逐实例还原、失配暂停保存、共用公
   assert.equal(isSafeMermaidSource(flowEsc), true);
 });
 
-test('R4 P1 回归：嵌套引用块多行定义/Setext 标题隔离，以及暂停草稿 blocked 持久化重开恢复', async () => {
+test('Nested references and blocked drafts survive reopening', async () => {
   const { isolateMarkdownAst, markdownTree } = await import('../src/editor/markdown.mjs');
   const collect = (node, kind) =>
     (node.type === kind ? [node] : []).concat((node.children ?? []).flatMap((child) => collect(child, kind)));
@@ -771,7 +753,7 @@ test('R4 P1 回归：嵌套引用块多行定义/Setext 标题隔离，以及暂
     ['> > [a > b] 与 [a > b][]。\n> >\n> > [a\n> >     > b]: https://example.invalid/gt', 2],
     ['> > [A\\]B C\\[D] 与 [A\\]B C\\[D][]。\n> >\n> > [A\\]B\n> > C\\[D]: https://example.invalid/esc', 2],
     ['> > [前提 条件] 与 [前提 条件][]。\n> >\n> > [前提\n条件]: https://example.invalid/lazy', 2],
-    // M-01: GFM footnoteDefinition（4 空格 / Tab 缩进）内嵌 blockquote 多行定义与独占行 `]:`
+
     [
       '正文[^fn]\n\n[^fn]:\n    > 见 [前提]、[前提][] 与 [说明][前提]。\n    >\n    > [前提\n    > ]: https://example.invalid/fn-own',
       3
@@ -781,7 +763,7 @@ test('R4 P1 回归：嵌套引用块多行定义/Setext 标题隔离，以及暂
       '> 正文[^1]\n>\n> [^1]:\n>     > [前提]、[前提][]\n>     >\n>     > [前提\n>     > ]: https://example.invalid/bq-fn',
       2
     ],
-    // m-02: 列表项精确内容缩进宽度与 CommonMark §2.2 4 列制表位，保留超界字面 `>`
+
     ['- > [前提 >] 与 [前提 >][]。\n  >\n  > [前提\n      > ]: https://example.invalid/li-lit', 2],
     ['   > > [前提 >] 与 [前提 >][]。\n   > >\n   > > [前提\n   >\t > ]: https://example.invalid/tab-lit', 2],
     ['- - > [前提] 与 [前提][]。\n    >\n    > [前提\n    > ]: https://example.invalid/nested-li', 2]
@@ -814,7 +796,7 @@ test('R4 P1 回归：嵌套引用块多行定义/Setext 标题隔离，以及暂
     isolateMarkdownAst('   > > 第一句\n   >\t > 第二句\n   > > ====', 2, 'n1'),
     '   > > ### 第一句 > 第二句'
   );
-  // M-02: remark-parse@11 中 definition 无空行紧接 Setext 标题时位置重叠，不得吞删定义或错位拼接下划线
+
   assert.equal(
     isolateMarkdownAst('[k]: https://example.invalid/k\nTitle\n====\n\n见 [k]。', 2, 'n1'),
     '[k-n1]: https://example.invalid/k\n### Title\n\n见 [k][k-n1]。'
@@ -847,11 +829,11 @@ test('R4 P1 回归：嵌套引用块多行定义/Setext 标题隔离，以及暂
     isolateMarkdownAst('[k]: https://example.invalid/k\n    Title\n====\n\n[k]', 2, 'n1'),
     '[k-n1]: https://example.invalid/k\n### Title\n\n[k][k-n1]'
   );
-  // m-04: Setext 反斜杠硬换行（仅 AST break 节点）去尾斜杠，不误伤行内代码与转义双斜杠
+
   assert.equal(isolateMarkdownAst('> Line1\\\n> Line2\n> ====', 2, 'n1'), '> ### Line1 Line2');
   assert.equal(isolateMarkdownAst('> Line1\\\\\\\n> Line2\n> ====', 2, 'n1'), '> ### Line1\\\\ Line2');
   assert.equal(isolateMarkdownAst('> `Line1\\\n> Line2`\n> ====', 2, 'n1'), '> ### `Line1\\ Line2`');
-  // m-05: 行内 footnoteDefinition 同行容器前缀 Tab 展开，追加 -scopeId 不改变制表位与代码正文
+
   const tabFnIso = isolateMarkdownAst('[^fn]: -\t> A\n        > B\n        > ====\n\nx[^fn]', 2, 'n1');
   assert.equal(collect(markdownTree(tabFnIso), 'heading').length, 0, tabFnIso);
   const tabFnCodeIso = isolateMarkdownAst('[^fn]: -     \tcode\n\nx[^fn]', 2, 'n1');
@@ -860,7 +842,6 @@ test('R4 P1 回归：嵌套引用块多行定义/Setext 标题隔离，以及暂
     ['\tcode']
   );
 
-  // P1-B: hold 写入 blocked: true；重开（含跨会话重新水合 sessionStorage）仍保持 paused 且拒绝 save，直至显式 confirm
   const prevZhixu = globalThis.ZHIXU;
   const storage = new Map();
   globalThis.ZHIXU = {
@@ -887,7 +868,6 @@ test('R4 P1 回归：嵌套引用块多行定义/Setext 标题隔离，以及暂
     assert.equal(s1.remember(), true);
     assert.equal(writes, 0);
 
-    // 同一 sessionDrafts 重开
     const statuses2 = [];
     const s2 = createNoteSave((st) => statuses2.push(st));
     const reopened = s2.select('r4-hold', target, { base: 'v0', markdown: '原先保存的笔记。' }, commit);
@@ -898,12 +878,10 @@ test('R4 P1 回归：嵌套引用块多行定义/Setext 标题隔离，以及暂
     assert.equal(writes, 0);
     assert.equal(s2.remember(), true);
 
-    // 模拟刷新页面后从 sessionStorage 重新加载 drafts
     const persisted = [...storage.values()].map((raw) => JSON.parse(raw)).flat();
     const row = persisted.find(([k]) => k === 'r4-hold')?.[1];
     assert.equal(row?.blocked, true);
 
-    // 即使在途异步保存迟到完成，也不得把 paused 冲回 draft 或触发补存
     let resolveAsync;
     const asyncStatuses = [];
     const s3 = createNoteSave((st) => asyncStatuses.push(st));
@@ -921,7 +899,6 @@ test('R4 P1 回归：嵌套引用块多行定义/Setext 标题隔离，以及暂
     assert.equal(s3.get().blocked, true);
     assert.equal(asyncStatuses.at(-1), 'paused');
 
-    // R5 P1: 暂停态下源码编辑更新待确认草稿但保持 blocked 与 paused，不触发自动保存，直至显式 confirm
     s2.edit('待人工核对的现稿。稍后再核对。', false);
     assert.equal(s2.get().markdown, '待人工核对的现稿。稍后再核对。');
     assert.equal(s2.get().blocked, true);
@@ -936,7 +913,6 @@ test('R4 P1 回归：嵌套引用块多行定义/Setext 标题隔离，以及暂
     assert.equal(updatedRow?.markdown, '待人工核对的现稿。稍后再核对。');
     assert.equal(updatedRow?.blocked, true);
 
-    // 显式 confirm 后才解除拦截并允许保存
     s2.confirm();
     assert.equal(s2.get().blocked, false);
     assert.equal(statuses2.at(-1), 'draft');
@@ -945,4 +921,16 @@ test('R4 P1 回归：嵌套引用块多行定义/Setext 标题隔离，以及暂
   } finally {
     globalThis.ZHIXU = prevZhixu;
   }
+});
+
+test('Source shortcuts toggle full lines and preserve composition', async () => {
+  const { computeSourceEdit: edit, noteShortcut } = await import('../src/js/note-commands.js');
+  const first = edit('甲乙', 1, 1, 'bold');
+  assert.deepEqual([first.replacement, first.anchor, first.head], ['****', 2, 2]);
+  assert.equal(edit('甲**乙**', 3, 4, 'bold').replacement, '乙');
+  assert.equal(edit('甲\n乙\n丙', 0, 4, 'ordered').replacement, '1. 甲\n2. 乙');
+  assert.equal(edit('a_b * 4', 0, 7, 'clear-format').replacement, 'a_b * 4');
+  assert.equal(edit('x`y', 0, 3, 'inline-code').replacement, '``x`y``');
+  assert.equal(noteShortcut({ key: 'b', ctrlKey: true, isComposing: true }), undefined);
+  assert.equal(noteShortcut({ key: '2', code: 'Digit2', ctrlKey: true, altKey: true }), 'heading-2');
 });

@@ -2,7 +2,7 @@ import { $$, h, root } from './dom.js';
 import { pageSignal } from './boot.js';
 
 const VISUAL_MAX_BYTES = 2 * 1024 * 1024;
-const VISUAL_ALLOWED_LIBS = new Set(['d3', 'dagre', 'katex', 'ui']);
+const VISUAL_ALLOWED_LIBS = new Set(['d3', 'dagre', 'katex', 'ui', 'draw']);
 const VISUAL_RUNTIME_CSP =
   "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'";
 const visualLibCache = new Map();
@@ -18,7 +18,7 @@ async function visualGunzipBase64(b64) {
     total += value.byteLength;
     if (total > VISUAL_MAX_BYTES) {
       await reader.cancel();
-      throw new Error('图件超过 2 MiB 上限');
+      throw new Error('Visual exceeds 2 MiB');
     }
     chunks.push(value);
   }
@@ -26,7 +26,7 @@ async function visualGunzipBase64(b64) {
 }
 
 async function visualLoadLib(id) {
-  if (!VISUAL_ALLOWED_LIBS.has(id)) throw new Error(`未知共享图件库：${id}`);
+  if (!VISUAL_ALLOWED_LIBS.has(id)) throw new Error(`Unknown shared visual library: ${id}`);
   if (visualLibCache.has(id)) return visualLibCache.get(id);
   const promise = (async () => {
     if (id === 'katex' && ZHIXU.packed && ZHIXU.readFile) {
@@ -36,7 +36,7 @@ async function visualLoadLib(id) {
     }
     await ZHIXU.load(`vendor/visual/${id}.js`);
     const entry = ZHIXU.visualLibs?.[id];
-    if (!entry) throw new Error(`共享图件库未就绪：${id}`);
+    if (!entry) throw new Error(`Shared visual library failed to load: ${id}`);
     if (id === 'katex') {
       const [css, js] = await Promise.all([visualGunzipBase64(entry.css), visualGunzipBase64(entry.js)]);
       return { css, js };
@@ -60,7 +60,7 @@ function visualSafeStyle(text) {
 }
 
 const XHTML_NS = 'http://www.w3.org/1999/xhtml';
-const RUNTIME_SHARED_LIBS = new Set(['d3', 'dagre', 'katex', 'ui']);
+const RUNTIME_SHARED_LIBS = VISUAL_ALLOWED_LIBS;
 const RUNTIME_FORBIDDEN_ATTRS = new Set(['srcset', 'imagesrcset', 'imagesizes', 'ping', 'formaction', 'background']);
 const RUNTIME_RESOURCE_ATTRS = new Set(['action', 'poster', 'data']);
 const SAFE_RUNTIME_CSS_URL =
@@ -153,7 +153,7 @@ function readRuntimeBalancedParen(text, open) {
 }
 
 function validateRuntimeCss(css) {
-  if (/<\/style/i.test(css)) throw new Error('图件样式含结束标记 </style');
+  if (/<\/style/i.test(css)) throw new Error('Unexpected </style sequence in visual stylesheet');
   const pre = String(css ?? '')
     .replace(/\r\n?/g, '\n')
     .replace(/\f/g, '\n')
@@ -190,7 +190,7 @@ function validateRuntimeCss(css) {
     stripped += ch;
     i += 1;
   }
-  if (/<\/style/i.test(stripped)) throw new Error('图件样式含结束标记 </style');
+  if (/<\/style/i.test(stripped)) throw new Error('Unexpected </style sequence in visual stylesheet');
   let unquoted = '';
   for (let i = 0; i < stripped.length;) {
     if (stripped[i] === "'" || stripped[i] === '"') {
@@ -204,44 +204,45 @@ function validateRuntimeCss(css) {
     unquoted += stripped[i];
     i += 1;
   }
-  if (/@import(?![a-z0-9_-])/i.test(unquoted)) throw new Error('图件样式不支持 @import');
+  if (/@import(?![a-z0-9_-])/i.test(unquoted)) throw new Error('@import is not supported in visual stylesheets');
   for (const match of unquoted.matchAll(/(?<![a-z0-9_-])(?:url|src)\s*\(/gi)) {
     let i = match.index + match[0].length;
     while (i < stripped.length && /\s/.test(stripped[i])) i += 1;
     let target;
     if (stripped[i] === "'" || stripped[i] === '"') {
       const q = readRuntimeCssQuoted(stripped, i);
-      if (!q) throw new Error('图件样式含未闭合的 url() 引号');
+      if (!q) throw new Error('Unterminated quoted URL in visual stylesheet');
       target = q.value.trim();
       let rest = q.end;
       while (rest < stripped.length && /\s/.test(stripped[rest])) rest += 1;
-      if (stripped[rest] !== ')') throw new Error('图件样式 url() 不允许修饰符或缺少右括号');
+      if (stripped[rest] !== ')')
+        throw new Error('Unexpected URL modifier or missing closing parenthesis in visual stylesheet');
     } else {
       const close = stripped.indexOf(')', i);
-      if (close === -1) throw new Error('图件样式含未闭合的 url()');
+      if (close === -1) throw new Error('Unterminated url() in visual stylesheet');
       target = stripped.slice(i, close).trim();
-      if (/['"(\s]/.test(target)) throw new Error('图件样式 url() 语法非法');
+      if (/['"(\s]/.test(target)) throw new Error('Invalid url() in visual stylesheet');
     }
     if (!target || target.startsWith('#') || SAFE_RUNTIME_CSS_URL.test(target)) continue;
-    throw new Error('图件样式不允许外部地址');
+    throw new Error('External URLs are not permitted in visual stylesheets');
   }
   for (const match of unquoted.matchAll(/(?<![a-z0-9_-])(?:-webkit-)?image-set\s*\(/gi)) {
     const open = match.index + match[0].length - 1;
     const close = readRuntimeBalancedParen(stripped, open);
-    if (close === -1) throw new Error('图件样式含未闭合的 image-set()');
+    if (close === -1) throw new Error('Unterminated image-set() in visual stylesheet');
     const body = stripped.slice(open + 1, close);
     for (let i = 0; i < body.length;) {
       if (/^type\s*\(/i.test(body.slice(i)) && (i === 0 || !/[a-z0-9_-]/i.test(body[i - 1]))) {
         const tOpen = body.indexOf('(', i);
         const tClose = readRuntimeBalancedParen(body, tOpen);
-        if (tClose === -1) throw new Error('图件样式 image-set() 含未闭合 type()');
+        if (tClose === -1) throw new Error('Unterminated type() in image-set()');
         i = tClose + 1;
         continue;
       }
       if (body[i] === "'" || body[i] === '"') {
         const q = readRuntimeCssQuoted(body, i);
         if (!q || !SAFE_RUNTIME_IMAGE.test(q.value.trim())) {
-          throw new Error('图件样式 image-set() 只允许 data:image/ 地址');
+          throw new Error('Only data:image/ URLs are allowed in image-set()');
         }
         i = q.end;
         continue;
@@ -256,7 +257,7 @@ function inspectVisualDoc(doc, stripComments, declaredLibs) {
   const head = doc.head;
   const body = doc.body;
   if (!htmlEl || !head || !body || head.parentElement !== htmlEl || body.parentElement !== htmlEl) {
-    throw new Error('图件缺少完整的 html > head 或 html > body');
+    throw new Error('Visual requires head and body as direct children of html');
   }
   if (stripComments) {
     const comments = [];
@@ -267,45 +268,45 @@ function inspectVisualDoc(doc, stripComments, declaredLibs) {
   for (const el of doc.querySelectorAll('*')) {
     const tag = el.localName.toLowerCase();
     const isHtml = el.namespaceURI === XHTML_NS;
-    if (RUNTIME_FORBIDDEN_TAGS.has(tag)) throw new Error(`图件不允许包含 <${tag}>`);
-    if (!isHtml && tag === 'textarea') throw new Error('图件不允许在 SVG/MathML 中使用 <textarea>');
+    if (RUNTIME_FORBIDDEN_TAGS.has(tag)) throw new Error(`Element <${tag}> is not allowed in a visual`);
+    if (!isHtml && tag === 'textarea') throw new Error('A textarea is not allowed in SVG or MathML');
     if (!isHtml && (tag === 'title' || tag === 'style') && el.children.length > 0) {
-      throw new Error(`图件不允许在外来命名空间 <${tag}> 中嵌套标签`);
+      throw new Error(`Nested elements are not allowed in foreign-namespace <${tag}>`);
     }
-    if (tag === 'head' && el !== head) throw new Error('图件不允许重复 <head>');
-    if (tag === 'body' && el !== body) throw new Error('图件不允许重复 <body>');
+    if (tag === 'head' && el !== head) throw new Error('Duplicate head element in visual');
+    if (tag === 'body' && el !== body) throw new Error('Duplicate body element in visual');
     if (el.parentElement === head && (!isHtml || !RUNTIME_HEAD_ALLOWED.has(tag))) {
-      throw new Error(`图件 <head> 不允许包含 <${tag}>`);
+      throw new Error(`Disallowed element <${tag}> in visual head`);
     }
     if (tag === 'style') {
       const lib = el.getAttribute('data-zx-lib');
       if (lib) {
         const base = lib === 'katex-css' ? 'katex' : lib;
         if (!RUNTIME_SHARED_LIBS.has(base) || (declaredLibs && !declaredLibs.has(base))) {
-          throw new Error(`图件含未声明的共享样式库 ${lib}`);
+          throw new Error(`Undeclared shared visual stylesheet: ${lib}`);
         }
       }
       validateRuntimeCss(el.textContent || '');
     }
     if (tag === 'script') {
-      if (!isHtml) throw new Error('图件不允许在 SVG/MathML 中使用 <script>');
+      if (!isHtml) throw new Error('Scripts are not allowed in SVG or MathML');
       const lib = el.getAttribute('data-zx-lib');
       if (lib && (!RUNTIME_SHARED_LIBS.has(lib) || (declaredLibs && !declaredLibs.has(lib)))) {
-        throw new Error(`图件含未声明的共享脚本库 ${lib}`);
+        throw new Error(`Undeclared shared visual script: ${lib}`);
       }
       if (/<!--[\s\S]*?<\s*script\b/i.test(el.textContent || '')) {
-        throw new Error('图件脚本含不安全的注释与 <script 嵌套序列');
+        throw new Error('Unsafe comment or script delimiter in visual');
       }
     }
     for (const item of el.attributes) {
       const key = item.name.toLowerCase();
       const local = (item.localName || key).toLowerCase();
       const val = item.value.trim();
-      if (RUNTIME_FORBIDDEN_ATTRS.has(key)) throw new Error(`图件不允许属性 ${item.name}`);
+      if (RUNTIME_FORBIDDEN_ATTRS.has(key)) throw new Error(`Disallowed visual attribute: ${item.name}`);
       if (key === 'style') validateRuntimeCss(item.value);
       if (key === 'http-equiv') {
         if (!isHtml || tag !== 'meta' || el.parentElement !== head || val.toLowerCase() !== 'content-security-policy') {
-          throw new Error('图件不允许非 CSP 或位置非法的 http-equiv');
+          throw new Error('Only a CSP meta tag in the document head may set http-equiv');
         }
       }
       if (tag === 'script') {
@@ -318,31 +319,31 @@ function inspectVisualDoc(doc, stripComments, declaredLibs) {
           local === 'href' ||
           key.endsWith(':href')
         ) {
-          throw new Error(`图件脚本不允许属性 ${item.name}`);
+          throw new Error(`Disallowed script attribute: ${item.name}`);
         }
         continue;
       }
       if (key === 'src') {
         if (tag === 'img') {
-          if (!SAFE_RUNTIME_IMAGE.test(val)) throw new Error('图件 <img> 必须使用 data:image/ 地址');
+          if (!SAFE_RUNTIME_IMAGE.test(val)) throw new Error('Visual images require data:image/ URLs');
         } else {
-          throw new Error(`图件 <${tag}> 不允许带外部 src`);
+          throw new Error(`External src on <${tag}> is not allowed`);
         }
       } else if (local === 'href' || key.endsWith(':href') || RUNTIME_RESOURCE_ATTRS.has(key)) {
-        if (val && !val.startsWith('#')) throw new Error(`图件不允许外部资源属性 ${item.name}`);
+        if (val && !val.startsWith('#')) throw new Error(`Disallowed external resource attribute: ${item.name}`);
       }
     }
   }
   return { htmlEl, head };
 }
 
-/** 运行时纵深防御：与静态 validateVisualHtml 对齐全部资源/CSS 校验，经 DOMParser 双次解析不动点校验并在 html > head 首位注入严格离线 CSP。 */
+/* Recheck resource restrictions at runtime before creating the sandboxed document. */
 function visualEnforcePolicy(html, rawLibs) {
   if (typeof html !== 'string' || !/<head[\s>]/i.test(html) || !/<body[\s>]/i.test(html)) {
-    throw new Error('图件缺少完整的 head 或 body');
+    throw new Error('Missing head or body in visual');
   }
   if (/<!-->|<!--->|--!>/.test(html)) {
-    throw new Error('图件含有不规范的 HTML 注释结束符');
+    throw new Error('Invalid HTML comment terminator in visual');
   }
   const declaredLibs = new Set(
     (rawLibs || '')
@@ -351,7 +352,7 @@ function visualEnforcePolicy(html, rawLibs) {
       .filter(Boolean)
   );
   for (const name of declaredLibs) {
-    if (!RUNTIME_SHARED_LIBS.has(name)) throw new Error(`未知共享库：${name}`);
+    if (!RUNTIME_SHARED_LIBS.has(name)) throw new Error(`Unknown shared library: ${name}`);
   }
   const parser = new DOMParser();
   const doc1 = parser.parseFromString(html, 'text/html');
@@ -374,7 +375,7 @@ function visualEnforcePolicy(html, rawLibs) {
     firstMeta.getAttribute('content') !== VISUAL_RUNTIME_CSP ||
     second.htmlEl.outerHTML !== serialized
   ) {
-    throw new Error('图件 HTML 重解析不稳定，已拒绝加载');
+    throw new Error('Rejected visual because its DOM changed on a second parse');
   }
   return out;
 }

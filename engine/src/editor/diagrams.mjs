@@ -12,7 +12,7 @@ const DANGEROUS_HTML_TAG =
 const DANGEROUS_ATTR =
   /\bon(?:abort|afterprint|animation[a-z]+|auxclick|before[a-z]+|begin|blur|cancel|canplay[a-z]*|change|click|close|command|contentvisibilityautostatechange|contextmenu|copy|cuechange|cut|dblclick|drag[a-z]*|durationchange|emptied|end|ended|error|focus[a-z]*|formdata|fullscreen[a-z]*|gotpointercapture|hashchange|input|invalid|key[a-z]+|load[a-z]*|lostpointercapture|message[a-z]*|mouse[a-z]+|offline|online|page[a-z]*|paste|pause|play[a-z]*|pointer[a-z]+|popstate|progress|ratechange|repeat|reset|resize|scroll[a-z]*|search|securitypolicyviolation|seek[a-z]*|select[a-z]*|slotchange|stalled|start|storage|submit|suspend|timeupdate|toggle|touch[a-z]+|transition[a-z]+|unload|volumechange|waiting|webkit[a-z]+|wheel)\s*=|(?:javascript|vbscript)\s*:|data\s*:\s*text\/html/iu;
 
-/** 仅放行纯展示型 YAML frontmatter（title/accTitle/accDescr/displayMode），拒绝 config/securityLevel 等指令。 */
+/* Permit only presentational metadata in Mermaid front matter. */
 function validateFrontmatter(source) {
   const match = /^\s*---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/.exec(source);
   if (!match) return !/^\s*---[ \t]*(?:\r?\n|$)/.test(source);
@@ -310,7 +310,8 @@ function worker() {
       const markup = document.createElement('template');
       markup.innerHTML = svg;
       const element = markup.content.firstElementChild;
-      if (!element || element.localName?.toLowerCase() !== 'svg') throw new Error('未生成有效 SVG');
+      if (!element || element.localName?.toLowerCase() !== 'svg')
+        throw new Error('The renderer did not produce a valid SVG');
       sanitizeSvg(element, dark);
       const [, , width, height] =
         element
@@ -338,7 +339,7 @@ function resetDiagramFrame(frame) {
 
 async function startDiagramFrame() {
   await ZHIXU.load('vendor/notes/mermaid.js');
-  if (!ZHIXU.mermaidPayload) throw new Error('Mermaid 离线引擎未加载');
+  if (!ZHIXU.mermaidPayload) throw new Error('The offline Mermaid engine is unavailable');
   const zip = Uint8Array.from(atob(ZHIXU.mermaidPayload), (byte) => byte.charCodeAt(0));
   const file = new Blob([zip]).stream().pipeThrough(new DecompressionStream('gzip'));
   const code = (await new Response(file).text()).replace(/<\/script/gi, '<\\/script');
@@ -346,12 +347,12 @@ async function startDiagramFrame() {
   frame.className = 'zx-diagram-runtime';
   frame.sandbox = 'allow-scripts';
   frame.referrerPolicy = 'no-referrer';
-  frame.title = 'Mermaid 渲染';
+  frame.title = 'Mermaid rendering';
   frame.tabIndex = -1;
   frame.setAttribute('aria-hidden', 'true');
   frame.srcdoc = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'"><body><script>${code}\n</script><script>(${worker})();</script>`;
   const ready = new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('Mermaid 渲染环境启动超时')), 8000);
+    const timer = setTimeout(() => reject(new Error('Timed out while starting the Mermaid renderer')), 8000);
     frame.addEventListener(
       'load',
       () => {
@@ -395,7 +396,7 @@ function requestDiagram(frame, value, dark) {
     const timeout = setTimeout(() => {
       removeEventListener('message', receive);
       resetDiagramFrame(frame);
-      reject(new Error('渲染超时'));
+      reject(new Error('Rendering timed out'));
     }, 6000);
     addEventListener('message', receive);
     frame.contentWindow.postMessage({ kind: 'zx-mermaid-render', id, value, dark }, '*');
@@ -422,7 +423,8 @@ function enqueueRender(box, id, value, area) {
     })
     .catch((error) => {
       const current = mounted();
-      if (current?.dataset.diagramPreview === id) current.textContent = `图表未能显示。${error.message}`;
+      if (current?.dataset.diagramPreview === id)
+        current.textContent = `Could not render the diagram. ${error.message}`;
     });
 }
 

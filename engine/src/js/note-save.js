@@ -104,7 +104,7 @@ export function createNoteSave(onStatus, onSaved) {
     }
   }
 
-  /** 序列化来源失配时暂停自动保存：保留当前现稿供继续编辑/切源码/导出，不覆盖已存记录。 */
+  /* Serially commit edits using the latest accepted revision token. */
   function hold(markdown) {
     if (!state) return;
     state.markdown = markdown;
@@ -115,7 +115,6 @@ export function createNoteSave(onStatus, onSaved) {
     onStatus('paused');
   }
 
-  /** 用户在 Markdown 源码中核对并显式确认后解除暂停标记，不改写现稿内容。 */
   function confirm() {
     if (!state?.blocked) return;
     state.blocked = false;

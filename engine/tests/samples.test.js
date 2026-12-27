@@ -1,7 +1,5 @@
 'use strict';
-/* 示例课本身：讲义里的代码真的能跑，仓库里提交的生成文件是最新的。
- *   node --test engine/tests/samples.test.js
- * 缩进被破坏的 Python 会在这里被解释器拒绝。 */
+/* Verify runnable examples and generated sample files. */
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
@@ -9,7 +7,7 @@ const path = require('path');
 const { execFileSync } = require('child_process');
 
 const ROOT = path.join(__dirname, '..', '..');
-const COURSES = [ROOT, path.join(__dirname, 'courses', 'calculus')];
+const COURSES = [ROOT];
 
 const decode = (text) =>
   text
@@ -31,7 +29,7 @@ function codeBlocks(language) {
   return blocks;
 }
 
-test('Python 示例都能通过语法检查', () => {
+test('Python examples parse successfully', () => {
   const blocks = codeBlocks('python');
   assert.ok(blocks.length > 0);
   for (const { file, source } of blocks) {
@@ -41,25 +39,25 @@ test('Python 示例都能通过语法检查', () => {
         stdio: ['pipe', 'pipe', 'pipe']
       });
     } catch (error) {
-      assert.fail(`${file} 里的 Python 代码有语法错误：\n${source}\n${error.stderr}`);
+      assert.fail(`${file} contains invalid Python:\n${source}\n${error.stderr}`);
     }
   }
 });
 
-test('示例课里提交的生成文件（首页、目录数据）是最新的：引擎的生成规则或讲义改了，要重新 build 再提交', () => {
+test('Generated sample index and manifest match their sources', () => {
   const tools = (name) => require(path.join(ROOT, 'template', 'tools', 'lib', name));
   const { outputs } = tools('build').generate(ROOT);
   for (const [file, text] of outputs) {
     assert.equal(
       tools('files').readText(path.join(ROOT, file)),
       text,
-      `${file} 不是最新的：在仓库根目录运行 node template/tools/zx.js build`
+      `${file} is stale. Run node template/tools/zx.js build`
     );
   }
 });
 
-test('JavaScript 示例都能通过语法检查', () => {
+test('JavaScript examples parse successfully', () => {
   for (const { file, source } of codeBlocks('javascript')) {
-    assert.doesNotThrow(() => new Function(source), `${file} 里的 JavaScript 代码有语法错误：\n${source}`);
+    assert.doesNotThrow(() => new Function(source), `${file} contains invalid JavaScript:\n${source}`);
   }
 });

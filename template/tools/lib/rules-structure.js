@@ -1,38 +1,39 @@
 'use strict';
-/* 页面结构：唯一的 <main> 与 <h1>、导语、学习目标、小节、小结，以及 id。 */
+/* Check headings, section structure and identifier uniqueness. */
 const { getAttr, hasClass, childElements, significantChildren } = require('./dom');
 const { isEngineId, isRecap, sectionHeading } = require('./anatomy');
 const { FILE_START } = require('./report');
 
 const ID_FORMAT = /^[a-z][a-z0-9-]*$/;
-// 只能出现在第一个小节之前的两个部分：类名、标签、规则、称呼。
+
 const INTRO_PARTS = [
-  ['lead', 'p', 'lead/position', '导语'],
-  ['goals', 'ul', 'goals/position', '学习目标']
+  ['lead', 'p', 'lead/position', 'Introduction'],
+  ['goals', 'ul', 'goals/position', 'Learning objectives']
 ];
 
 function checkMain(lesson, report) {
   const { body, main } = lesson;
   if (!main) {
-    report.error(body || FILE_START, 'main/one', '缺少 <main>：正文要放在 <body> 直属的 <main> 里');
+    report.error(body || FILE_START, 'main/one', 'Missing <main>. Place it directly under <body>.');
     return;
   }
   for (const element of lesson.elements) {
     if (element.name === 'main' && (element !== main || element.parent !== body)) {
-      report.error(element, 'main/one', '全页只能有一个 <main>，并且直接放在 <body> 里');
+      report.error(element, 'main/one', 'Use exactly one <main> as a direct child of <body>');
     }
   }
   for (const node of body ? significantChildren(body) : []) {
-    if (node.name !== 'main') report.error(node, 'main/one', '<body> 里只能有 <main>，其他内容请移到 <main> 里面');
+    if (node.name !== 'main')
+      report.error(node, 'main/one', 'Move all lesson content into <main>, the only child of <body>');
   }
 }
 
 function checkHeading(lesson, report) {
   const headings = lesson.elements.filter((element) => element.name === 'h1');
   const [first] = childElements(lesson.main);
-  if (headings.length === 0) report.error(lesson.main, 'main/h1', '<main> 的第一个元素必须是 <h1>');
+  if (headings.length === 0) report.error(lesson.main, 'main/h1', 'The first element in <main> must be <h1>');
   for (const heading of headings) {
-    if (heading !== first) report.error(heading, 'main/h1', '全页只能有一个 <h1>，并且是 <main> 的第一个元素');
+    if (heading !== first) report.error(heading, 'main/h1', 'Use exactly one <h1> as the first element in <main>');
   }
 }
 
@@ -48,7 +49,7 @@ function checkIntroParts(lesson, report) {
         report.error(
           element,
           rule,
-          `${label}最多一个，写成 <${tag} class="${className}">，直接放在 <main> 里、第一个小节之前`
+          `${label}: use at most one <${tag} class="${className}"> directly under <main> before the first section`
         );
       }
     });
@@ -60,11 +61,7 @@ function checkRecap(lesson, report) {
   const recaps = lesson.elements.filter((element) => hasClass(element, 'recap'));
   recaps.forEach((element, index) => {
     if (index > 0 || element.name !== 'section' || element !== last) {
-      report.error(
-        element,
-        'recap/position',
-        '小结最多一个，写成 <section class="recap">，并且是 <main> 的最后一个元素'
-      );
+      report.error(element, 'recap/position', 'Use at most one <section class="recap"> as the last element of <main>');
     }
   });
 }
@@ -73,17 +70,21 @@ function checkSections(lesson, report) {
   const { main, sections } = lesson;
   for (const section of sections) {
     if (!isRecap(section) && getAttr(section, 'id') === undefined) {
-      report.error(section, 'section/id', '小节必须有 id，如 <section id="idea">');
+      report.error(section, 'section/id', 'Each section needs an ID, e.g. <section id="idea">');
     }
-    if (!sectionHeading(section)) report.error(section, 'section/h2', '小节必须以 <h2> 开头');
+    if (!sectionHeading(section)) report.error(section, 'section/h2', 'Start each section with <h2>');
   }
   for (const element of lesson.elements) {
     const isHeading = sections.includes(element.parent) && sectionHeading(element.parent) === element;
     if (element.name === 'h2' && !isHeading) {
-      report.error(element, 'section/h2', '<h2> 只用作小节的标题，每个小节开头一个；小节内部的小标题用 <h3>');
+      report.error(element, 'section/h2', 'Use <h2> only at the start of a section. Use <h3> for subsections.');
     }
     if (element.name === 'section' && element.parent !== main) {
-      report.error(element, 'section/nested', '<section> 只能直接放在 <main> 里，不能嵌套或放在别处');
+      report.error(
+        element,
+        'section/nested',
+        'Place each <section> directly under <main>. Nested sections are not supported.'
+      );
     }
   }
 }
@@ -94,12 +95,16 @@ function checkIds(lesson, report) {
     if (!id) continue;
     const first = lesson.ids.get(id.value);
     if (!ID_FORMAT.test(id.value)) {
-      report.error(id, 'id/format', `id="${id.value}" 不合规：要以小写字母开头，只用小写字母、数字和连字符`);
+      report.error(
+        id,
+        'id/format',
+        `Invalid id="${id.value}". Start with a lowercase letter and use only lowercase letters, digits and hyphens.`
+      );
     } else if (isEngineId(id.value)) {
-      report.error(id, 'id/reserved', `id="${id.value}" 不可用：zx- 开头的 id 留给引擎`);
+      report.error(id, 'id/reserved', `Reserved id="${id.value}". The zx- prefix belongs to the reader.`);
     }
     if (first !== element) {
-      report.error(id, 'id/duplicate', `id="${id.value}" 重复：第 ${first.line} 行已经用过`);
+      report.error(id, 'id/duplicate', `Duplicate id="${id.value}", first used on line ${first.line}`);
     }
   }
 }

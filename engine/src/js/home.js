@@ -1,4 +1,4 @@
-/* 首页：左页封面（课程名、进度、继续阅读），右页目录、错题回顾与术语表。 */
+/* Assemble the cover, course outline, review list and glossary. */
 
 import { $, h } from './dom.js';
 import { course, lessonByFile, lessonName, lessons, minutesText, page, terms } from './course.js';
@@ -9,9 +9,8 @@ import { stairPlan } from './stairs.js';
 import { arrive, carryFind } from './find.js';
 import { pageSignal } from './boot.js';
 
-const REVIEW_ID = 'zx-review'; // “错题回顾”这一栏的锚点，封面上的入口指向它
+const REVIEW_ID = 'zx-review';
 
-/** 把首页建好，返回“就位”的函数：页面放行之后调用它。 */
 export function renderHome() {
   const state = record();
   const isDone = (lesson) => Boolean(state.done[lesson.file]);
@@ -20,7 +19,7 @@ export function renderHome() {
   const last = lessonByFile(state.last);
   const target = allDone ? lessons[0] : last && !isDone(last) ? last : lessons.find((lesson) => !isDone(lesson));
   const started = doneCount > 0 || Boolean(last);
-  // 按钮上的字分成一两截：一行放不下时从两截中间断开
+
   const goLabel = allDone
     ? ['从头重温']
     : started
@@ -46,7 +45,7 @@ export function renderHome() {
       { href: ZHIXU.url(target.file) },
       goLabel.map((part) => h('span', null, part))
     ),
-    // 错题回顾排在目录后面，课长了要滚很久才看得到：封面上留一个入口
+
     wrong.length > 0 &&
       h('a.zx-cover-review', { href: ZHIXU.url(page.file, REVIEW_ID) }, `${wrong.length} 道错题待回顾`),
     allDone && h('div.zx-cover-seal', null, seal('全书读毕')),
@@ -87,7 +86,6 @@ export function renderHome() {
   );
   $('main').replaceWith(home);
 
-  // 地址里带着锚点（封面上的错题入口，或者从别处直接点过来）：这一页是现建的，要自己滚过去
   return () => {
     arrive();
     addEventListener('hashchange', arrive, { signal: pageSignal() });
@@ -96,11 +94,7 @@ export function renderHome() {
 
 const part = (title, ...children) => h('section.zx-part', null, h('h2', null, title), children);
 
-/**
- * 阶梯：每讲一级，点一级就进那一讲。读完的台阶是朱砂色（和印章同色），接下来要读的那一级上立着它的编号；
- * 一个单元的最后一级是个长一点的平台。分几段、每级多高、哪一级是平台，在 stairs.js 里算。
- * 它和旁边的目录是同一组链接，所以对读屏软件和键盘隐藏：同样的入口不必听两遍、多按一轮 Tab。
- */
+/* The staircase duplicates the outline links, so it should not add a second set of keyboard stops. */
 function stairs(isDone, target) {
   const plan = stairPlan(lessons.map((lesson) => lesson.unit));
   const steps = lessons.map((lesson, index) => {
@@ -126,7 +120,6 @@ function stairs(isDone, target) {
   return map;
 }
 
-/** 第一次没答对的小测：[{ lesson, entry }]，按讲次排列。只算这一版的课里现在还写着的题。 */
 function wrongAnswers(state) {
   return lessons.flatMap((lesson) =>
     answersOf(state, lesson.file, lesson.quizKeys)
@@ -135,7 +128,6 @@ function wrongAnswers(state) {
   );
 }
 
-/** 错题回顾：点开回到原题重做。没有错题就没有这一栏。 */
 function review(wrong) {
   if (wrong.length === 0) return null;
   const items = wrong.map(({ lesson, entry }) =>
@@ -159,7 +151,6 @@ function glossary() {
   const entries = [...terms]
     .sort((a, b) => a.term.localeCompare(b.term, 'zh-Hans-CN'))
     .map((entry) => {
-      // 链到定义所在的那一小节，并把术语带过去，落地时标出来
       const link = h('a', { href: ZHIXU.url(entry.file, entry.id) }, entry.term);
       link.addEventListener('click', () => carryFind([entry.term.toLowerCase()], entry.file, entry.id));
       return h('div', null, h('dt', null, link), h('dd', null, entry.def));

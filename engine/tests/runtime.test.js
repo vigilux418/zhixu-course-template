@@ -1,5 +1,5 @@
 'use strict';
-/* 运行时里与页面无关的逻辑，直接在 Node 里测。源码是 ES 模块，用 import() 载入。 */
+
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('path');
@@ -7,7 +7,7 @@ const { pathToFileURL } = require('url');
 
 const load = (name) => import(pathToFileURL(path.join(__dirname, '..', 'src', 'js', `${name}.js`)));
 
-test('判分：题型由“有没有选项、答案里有没有逗号、有没有答案”决定', async () => {
+test('Question structure determines the grading strategy', async () => {
   const { kindOf } = await load('grading');
   assert.equal(kindOf(true, 'b'), 'choice');
   assert.equal(kindOf(true, 'a,c'), 'multi');
@@ -15,21 +15,20 @@ test('判分：题型由“有没有选项、答案里有没有逗号、有没�
   assert.equal(kindOf(false, ''), 'self');
 });
 
-/** 不带提示的题，答一次：对就是 right，错就是 wrong。 */
 async function judge(kind, answer, given) {
   const { phaseAfter } = await load('grading');
   return phaseAfter({ kind, answer, hasHint: false }, 1, given);
 }
 
-test('判分：选择题要和答案完全一致', async () => {
+test('Multiple choice requires an exact answer set', async () => {
   assert.equal(await judge('choice', 'b', 'b'), 'right');
   assert.equal(await judge('choice', 'b', 'a'), 'wrong');
   assert.equal(await judge('multi', 'a,c', 'a,c'), 'right');
-  assert.equal(await judge('multi', 'a,c', 'a'), 'wrong', '少选不算对');
-  assert.equal(await judge('multi', 'a,c', 'a,b,c'), 'wrong', '多选不算对');
+  assert.equal(await judge('multi', 'a,c', 'a'), 'wrong', 'Reject incomplete selections');
+  assert.equal(await judge('multi', 'a,c', 'a,b,c'), 'wrong', 'Reject extra selections');
 });
 
-test('判分：填空题不计大小写、全角半角和首尾空格，任何一种写法都算对', async () => {
+test('Fill-in answers normalize case, width and whitespace', async () => {
   const answer = '3.14|π|Pi';
   for (const given of ['3.14', ' 3.14 ', '３．１４', 'π', 'pi', 'PI', '　Pi　']) {
     assert.equal(await judge('fill', answer, given), 'right', given);
@@ -37,7 +36,7 @@ test('判分：填空题不计大小写、全角半角和首尾空格，任何�
   for (const given of ['3.15', '3.1 4', 'p', '']) assert.equal(await judge('fill', answer, given), 'wrong', given);
 });
 
-test('判分：第一次答错而题目带提示，先给提示再试一次；否则直接揭晓', async () => {
+test('An incorrect first attempt reveals a hint before the solution', async () => {
   const { phaseAfter } = await load('grading');
   const withHint = { kind: 'choice', answer: 'b', hasHint: true };
   const plain = { kind: 'choice', answer: 'b', hasHint: false };
@@ -48,16 +47,16 @@ test('判分：第一次答错而题目带提示，先给提示再试一次；�
   assert.equal(phaseAfter(plain, 1, 'b'), 'right');
 });
 
-test('判分：给读者看的正确答案', async () => {
+test('Correct answers are readable', async () => {
   const { answerText } = await load('grading');
   assert.equal(answerText('choice', 'b'), 'B');
   assert.equal(answerText('multi', 'a,c'), 'A、C');
   assert.equal(answerText('fill', '3.14|π'), '3.14');
 });
 
-test('键：没有 id 的小测和任务，键是文字的哈希；算法不能变，变了读者的记录就对不上', async () => {
+test('Stable hashes preserve quiz and task records', async () => {
   const { hash } = await load('plain');
-  // 这几个值是现在的算法给出的。改了算法这条会红：那意味着每一位读者答过的题、勾过的任务都要重来
+
   assert.deepEqual(['', 'a', '二分查找每比较一次，排除多少候选？', '先读题，再动手', '😀 表情也算'].map(hash), [
     'ztntfp',
     '1r9wi7g',
@@ -65,7 +64,7 @@ test('键：没有 id 的小测和任务，键是文字的哈希；算法不能�
     'x7m0re',
     'mzkot1'
   ]);
-  assert.notEqual(hash('先读题，再动手'), hash('先读题，再动手。'), '差一个标点就是另一把键');
+  assert.notEqual(hash('先读题，再动手'), hash('先读题，再动手。'), 'Punctuation contributes to identity');
 });
 
 const INDEX = [
@@ -80,19 +79,19 @@ const INDEX = [
   { file: '03.html', id: '', title: '时间复杂度', text: '顺序查找要看 n 次，二分查找只要 log n 次。' }
 ];
 
-test('搜索：每个词都要出现在标题或正文里；标题里命中的排在前面，其余按索引里的先后', async () => {
+test('Search requires every term and prioritizes title matches', async () => {
   const { searchHits, wordsOf } = await load('matching');
   const found = (query) => searchHits(INDEX, wordsOf(query)).map((entry) => entry.id || entry.file);
-  assert.deepEqual(found('二分查找'), ['idea', 'code', '03.html'], '标题命中的在前，正文命中的按原来的先后');
-  assert.deepEqual(found('二分查找 区间'), ['code'], '两个词都要有');
-  assert.deepEqual(found('区间 二分查找'), ['code'], '词的先后不要紧');
-  assert.deepEqual(found('binary SEARCH'), ['01.html'], '不分大小写');
+  assert.deepEqual(found('二分查找'), ['idea', 'code', '03.html'], 'Prioritize titles and preserve body order');
+  assert.deepEqual(found('二分查找 区间'), ['code'], 'Require both terms');
+  assert.deepEqual(found('区间 二分查找'), ['code'], 'Ignore term order');
+  assert.deepEqual(found('binary SEARCH'), ['01.html'], 'Match case-insensitively');
   assert.deepEqual(found('没有这个词'), []);
-  assert.deepEqual(found('   '), [], '只有空白：什么都不找');
+  assert.deepEqual(found('   '), [], 'Ignore whitespace-only queries');
   assert.deepEqual(wordsOf('  二分   Left\t查找 '), ['二分', 'left', '查找']);
 });
 
-test('搜索：最多给 30 条', async () => {
+test('Search limits results to 30', async () => {
   const { searchHits } = await load('matching');
   const many = Array.from({ length: 50 }, (unused, n) => ({
     file: `${n}.html`,
@@ -105,20 +104,24 @@ test('搜索：最多给 30 条', async () => {
   assert.equal(hits[0].file, '0.html');
 });
 
-test('搜索：摘录取第一个命中词前后的一段，前面截掉了就加省略号；词只在标题里时取正文的开头', async () => {
+test('Excerpts include the first match and mark truncated text', async () => {
   const { excerptOf } = await load('matching');
   const text = `${'前'.repeat(40)}命中的词${'后'.repeat(80)}`;
   assert.equal(excerptOf(text, ['命中']), `…${'前'.repeat(16)}命中的词${'后'.repeat(52)}`);
-  assert.equal(excerptOf('开头就命中，后面还有字。', ['开头']), '开头就命中，后面还有字。', '命中处靠前：不加省略号');
+  assert.equal(
+    excerptOf('开头就命中，后面还有字。', ['开头']),
+    '开头就命中，后面还有字。',
+    'Omit the ellipsis for early matches'
+  );
   assert.equal(excerptOf('正文里没有那个词。', ['标题里的词']), '正文里没有那个词。');
-  assert.equal(excerptOf('先出现乙，后出现甲。', ['甲', '乙']), '先出现乙，后出现甲。', '按最先出现的那个词取');
+  assert.equal(excerptOf('先出现乙，后出现甲。', ['甲', '乙']), '先出现乙，后出现甲。', 'Use the first occurrence');
   assert.equal(
     excerptOf('计算才开始“倒着”发生：￼，￼。这种结构', ['倒着']),
     '计算才开始“倒着”发生：[公式]，[公式]。这种结构'
   );
 });
 
-test('搜索：把一段文字按命中的词切开，各段连起来就是原文', async () => {
+test('Joining highlight segments recovers the exact source', async () => {
   const { splitHits } = await load('matching');
   assert.deepEqual(splitHits('发生：￼。', ['发生']), [
     ['发生', true],
@@ -144,7 +147,7 @@ test('搜索：把一段文字按命中的词切开，各段连起来就是原�
   assert.equal(joined, text);
 });
 
-test('阶梯：十六讲以内一段；再多就平分成几段；每级的高度由一段的总高平分，夹在 4 到 24 之间', async () => {
+test('Long courses distribute steps across balanced flights', async () => {
   const { stairPlan } = await load('stairs');
   const plan = (count) => {
     const { flights, size, rise, steps } = stairPlan(Array(count).fill('同一个单元'));
@@ -158,23 +161,23 @@ test('阶梯：十六讲以内一段；再多就平分成几段；每级的高�
   assert.deepEqual([plan(40).flights, plan(40).size, plan(40).rise], [3, 14, 6]);
 });
 
-test('阶梯：一个单元的最后一级是平台；一段的最后一级、全课的最后一级不是', async () => {
+test('Unit boundaries extend the corresponding steps', async () => {
   const { stairPlan } = await load('stairs');
   const landings = (units) =>
     stairPlan([...units])
       .steps.map((step, index) => (step.landing ? index + 1 : null))
       .filter(Boolean);
-  assert.deepEqual(landings('甲甲乙乙'), [2], '四讲两个单元：第 2 讲是平台，第 4 讲不是');
+  assert.deepEqual(landings('甲甲乙乙'), [2], 'Only the first unit boundary has a landing');
   assert.deepEqual(landings('甲乙丙'), [1, 2]);
   assert.deepEqual(landings('甲甲甲'), []);
-  // 26 讲、每个单元两讲，分成两段各 13 级：平台在每个单元的末尾
+
   const pairs = Array.from({ length: 26 }, (unused, n) => Math.floor(n / 2));
   assert.deepEqual(landings(pairs), [2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24]);
-  // 单元正好在一段的末尾换：那一级后面没有台阶，不算平台
+
   assert.deepEqual(landings([...Array(13).fill('上'), ...Array(13).fill('下')]), []);
 });
 
-test('学习记录：缺的字段补成空的；不认识的旧字段（包括原来存在记录里的 quizKeys）不带走', async () => {
+test('Reading records fill missing fields and drop retired ones', async () => {
   const { filled } = await load('record-shape');
   const blank = filled(null);
   assert.deepEqual(Object.keys(blank).sort(), ['done', 'last', 'notes', 'place', 'quiz', 'tabs', 'tasks']);
@@ -184,20 +187,20 @@ test('学习记录：缺的字段补成空的；不认识的旧字段（包括�
     [partial.done['a.html'], partial.old, partial.quizKeys, partial.tabs],
     ['2026-11-16', undefined, undefined, []]
   );
-  assert.notEqual(filled(null).done, filled(null).done, '每次都是新的空记录，不共用');
+  assert.notEqual(filled(null).done, filled(null).done, 'Return an independent empty record');
 });
 
-test('键是数据里来的时候只认对象自己的：constructor、toString 这些名字不会撞上原型', async () => {
+test('User keys cannot resolve inherited properties', async () => {
   const { own } = await load('plain');
   const parsed = JSON.parse('{"q1": {"ok": true}}');
   assert.deepEqual(
     [own(parsed, 'q1'), own(parsed, 'constructor'), own(parsed, 'toString')],
     [{ ok: true }, undefined, undefined]
   );
-  assert.equal(own(JSON.parse('{"constructor": 1}'), 'constructor'), 1, '作者真写了这个名字，就是它');
+  assert.equal(own(JSON.parse('{"constructor": 1}'), 'constructor'), 1, 'Preserve the explicit name');
 });
 
-test('学习记录：备份文件合不合格——字段都认识，值的形状都对', async () => {
+test('Backup validation checks field shapes', async () => {
   const { isRecord, filled } = await load('record-shape');
   const answer = { ok: false, at: '2026-11-16', stem: '题干', id: 'q1' };
   const good = {
@@ -209,11 +212,15 @@ test('学习记录：备份文件合不合格——字段都认识，值的形�
     tabs: ['Python'],
     last: 'a.html'
   };
-  assert.equal(isRecord(good), true, '小测的键可以叫 constructor：作者写的 id 就是它');
-  assert.equal(isRecord({}), true, '空的备份合格（恢复它等于清空）');
+  assert.equal(isRecord(good), true, 'Allow an explicit quiz ID of constructor');
+  assert.equal(isRecord({}), true, 'An empty backup is valid');
   assert.equal(isRecord(filled(null)), true);
-  assert.equal(isRecord({ notes: { 'a.html': '只有笔记' } }), true, '只带一部分字段也合格');
-  assert.equal(isRecord({ quizKeys: { 'a.html': ['q1'] } }), true, '旧版本的备份里有 quizKeys：认得，恢复时丢掉');
+  assert.equal(isRecord({ notes: { 'a.html': '只有笔记' } }), true, 'Accept partial records');
+  assert.equal(
+    isRecord({ quizKeys: { 'a.html': ['q1'] } }),
+    true,
+    'Accept legacy quizKeys and discard them on restore'
+  );
   const bad = [
     null,
     [],
@@ -234,14 +241,14 @@ test('学习记录：备份文件合不合格——字段都认识，值的形�
   );
 });
 
-test('学习记录：备份里不认识的字段不报错、不改原记录——字段名撞上原型（constructor、__proto__）也一样', async () => {
+test('Unknown backup keys never mutate existing records', async () => {
   const { isRecord } = await load('record-shape');
   for (const text of ['{"constructor":{}}', '{"__proto__":{}}', '{"toString":1}', '{"unknown":1}']) {
     assert.doesNotThrow(() => isRecord(JSON.parse(text)), text);
   }
 });
 
-test('学习记录：只算这一讲现在还有的题；不知道这一版有哪些题（目录数据还没更新）时全算', async () => {
+test('Progress counts only quizzes present in the current edition', async () => {
   const { answersOf, filled } = await load('record-shape');
   const answer = (stem) => ({ ok: false, at: '2026-11-16', stem, id: 'q' });
   const data = filled({

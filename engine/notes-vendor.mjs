@@ -22,7 +22,7 @@ const { outputFiles, metafile } = await build({
   outdir,
   format: 'iife',
   bundle: true,
-  target: ['chrome120', 'firefox140', 'safari17.4'],
+  target: 'chrome120',
   supported: { 'template-literal': false },
   minify: true,
   write: false,
@@ -359,7 +359,12 @@ writeFileSync(
   `(ZHIXU.visualLibs = ZHIXU.visualLibs || {}).dagre = "${b64gz(dagreBytes)}";\n`
 );
 
-const uiBytes = readFileSync(join(here, 'src', 'visual', 'ui.css'));
+const drawBytes = readFileSync(join(templateDir, 'tools', 'lib', 'drawing.js'));
+writeFileSync(
+  join(visualOut, 'draw.js'),
+  `(ZHIXU.visualLibs = ZHIXU.visualLibs || {}).draw = "${b64gz(drawBytes)}";\n`
+);
+const uiBytes = Buffer.concat(['ui.css', 'drawing.css'].map((name) => readFileSync(join(here, 'src', 'visual', name))));
 writeFileSync(join(visualOut, 'ui.css'), uiBytes);
 writeFileSync(join(visualOut, 'ui.js'), `(ZHIXU.visualLibs = ZHIXU.visualLibs || {}).ui = "${b64gz(uiBytes)}";\n`);
 
@@ -380,7 +385,7 @@ writeFileSync(
 
 console.log(
   [
-    `笔记编辑器与 ${packages.size} 个依赖许可已更新`,
+    `Updated the notebook editor and license notices for ${packages.size} dependencies.`,
     `editor.js: ${editorRawBytes} B → ${editorWrappedBytes} B (b64gz)`,
     `mermaid.js (${mermaidPkg.version}): ${mermaidBytes.length} B → ${Buffer.byteLength(mermaidPayload)} B (b64gz)`,
     `visual libs: d3=${d3Bytes.length} B, dagre=${dagreBytes.length} B, ui=${uiBytes.length} B, katex-inline.css=${Buffer.byteLength(katexCssInlined)} B`

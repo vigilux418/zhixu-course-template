@@ -1,5 +1,5 @@
 'use strict';
-/* 正文文字：误写的 Markdown，以及内置字体没有覆盖的字符。 */
+/* Detect accidental Markdown and unsupported body glyphs. */
 const fs = require('fs');
 const path = require('path');
 const { TEMPLATE_DIR } = require('./files');
@@ -7,11 +7,12 @@ const { sourceOffset } = require('./html');
 const { hasClass, isText } = require('./dom');
 
 const MARKDOWN = [
-  [/\*\*[^\s*][^*]*\*\*/, '**…** 是 Markdown 写法，在 HTML 里不会加粗；请用 <strong>'],
-  [/`[^`\n]+`/, '反引号是 Markdown 写法，在 HTML 里不会生效；行内代码请用 <code>'],
-  [/\$[^$\n]*[\\^_][^$\n]*\$/, '$…$ 不会被排版成公式；请用 <span class="math">']
+  [/\*\*[^\s*][^*]*\*\*/, 'Use <strong> instead of Markdown emphasis (**…**) in HTML'],
+  [/`[^`\n]+`/, 'Use <code> instead of Markdown backticks for inline code in HTML'],
+  [/\$[^$\n]*[\\^_][^$\n]*\$/, 'Use <span class="math"> instead of $…$ in HTML']
 ];
-const NOT_PROSE = new Set(['pre', 'code', 'script', 'style']);
+
+const NOT_PROSE = new Set(['pre', 'code', 'script', 'style', 'svg']);
 const MAX_LISTED = 20;
 
 const REPO_COVERAGE_PATH = path.join(TEMPLATE_DIR, 'fonts', 'serif.ranges.txt');
@@ -31,14 +32,12 @@ function parseCoverage(text) {
 
 const COVERED = parseCoverage(REPO_COVERAGE_BYTES.toString('utf8'));
 
-/** 内置正文字体覆盖的码位，来自 fonts/serif.ranges.txt（形如 "20-7E,A0-17F"）。 */
 function loadCoverage(templateDir = TEMPLATE_DIR) {
   const bytes = fs.readFileSync(path.join(templateDir, 'fonts', 'serif.ranges.txt'));
   if (bytes.equals(REPO_COVERAGE_BYTES)) return COVERED;
   return parseCoverage(bytes.toString('utf8'));
 }
 
-/** 不必由正文字体显示的字符：空白与控制符、变体选择符、零宽连接符、表情符号。 */
 function isExempt(char) {
   const codePoint = char.codePointAt(0);
   return (
@@ -49,7 +48,6 @@ function isExempt(char) {
   );
 }
 
-/** 正文里的文字节点：跳过代码、公式和脚本。 */
 function* proseTexts(node) {
   for (const child of node.children) {
     if (isText(child)) {
@@ -60,7 +58,6 @@ function* proseTexts(node) {
   }
 }
 
-/** 文字节点里字体没有覆盖的字符，以及各自在节点文字中的下标。 */
 function* uncovered(text, covered = COVERED) {
   let index = 0;
   for (const char of text.value) {
@@ -88,8 +85,12 @@ function checkText(lesson, report, site) {
   }
   if (missing.size > 0) {
     const listed = [...missing].slice(0, MAX_LISTED).join(' ');
-    const total = missing.size > MAX_LISTED ? `（共 ${missing.size} 个，只列出前 ${MAX_LISTED} 个）` : '';
-    report.warn(firstMissing, 'font/coverage', `内置正文字体没有这些字符，显示时会回退到系统字体：${listed}${total}`);
+    const total = missing.size > MAX_LISTED ? ` (showing the first ${MAX_LISTED} of ${missing.size})` : '';
+    report.warn(
+      firstMissing,
+      'font/coverage',
+      `The bundled body font lacks these characters. System fonts will be used: ${listed}${total}`
+    );
   }
 }
 

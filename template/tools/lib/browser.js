@@ -1,5 +1,5 @@
 'use strict';
-/* 驱动本机的 Chrome 或 Edge：无头启动，经调试协议的管道收发消息。不依赖任何第三方包。 */
+/* Launch local Chromium over a private CDP pipe without a server or a third-party dependency. */
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -19,7 +19,7 @@ const CANDIDATES = {
       path.join(dir, `${name}.app`, 'Contents', 'MacOS', name)
     )
   ),
-  // 其他系统：到 PATH 里按名字找
+
   default: (process.env.PATH || '')
     .split(path.delimiter)
     .flatMap((dir) =>
@@ -29,14 +29,11 @@ const CANDIDATES = {
     )
 };
 
-/** 本机的 Chrome 或 Edge；环境变量 ZX_BROWSER 可以直接指定。找不到时说明怎么办。 */
 function findBrowser() {
   const candidates = [process.env.ZX_BROWSER, ...(CANDIDATES[process.platform] || CANDIDATES.default)];
   const found = candidates.find((candidate) => candidate && fs.existsSync(candidate));
   if (!found) {
-    throw new UsageError(
-      '找不到 Chrome 或 Edge，没法做渲染检查。装一个，或者用环境变量 ZX_BROWSER 指定浏览器可执行文件的路径'
-    );
+    throw new UsageError('Chromium not found. Install Chrome or Edge, or set ZX_BROWSER to the executable path.');
   }
   return found;
 }
@@ -45,10 +42,9 @@ const NAV_TIMEOUT = 15000;
 const COMMAND_TIMEOUT = 30000;
 const CLOSE_TIMEOUT = 3000;
 
-/* 调试协议走管道：每条消息是一段 JSON，以 \0 结尾。往 fd 3 写，从 fd 4 读。 */
 function connect(child) {
   const [, , , input, output] = child.stdio;
-  const waiting = new Map(); // 消息编号 → { resolve, reject, method, timer }
+  const waiting = new Map();
   const listeners = new Set();
   const closeListeners = new Set();
   let lastId = 0;
@@ -60,17 +56,17 @@ function connect(child) {
     closedError = error;
     for (const call of waiting.values()) {
       clearTimeout(call.timer);
-      call.reject(new Error(`${call.method}：${error.message}`));
+      call.reject(new Error(`${call.method}: ${error.message}`));
     }
     waiting.clear();
     for (const onClose of [...closeListeners]) onClose(error);
     closeListeners.clear();
   };
 
-  child.once('error', (error) => failAll(new Error(`浏览器启动失败：${error.message}`)));
-  child.once('exit', (code, signal) => failAll(new Error(`浏览器已退出（code=${code}, signal=${signal}）`)));
-  input.on('error', (error) => failAll(new Error(`浏览器调试管道写入失败：${error.message}`)));
-  output.once('close', () => failAll(new Error('浏览器调试管道已关闭')));
+  child.once('error', (error) => failAll(new Error(`Failed to launch the browser: ${error.message}`)));
+  child.once('exit', (code, signal) => failAll(new Error(`Browser exited (code=${code}, signal=${signal})`)));
+  input.on('error', (error) => failAll(new Error(`Failed to write to the browser debugging pipe: ${error.message}`)));
+  output.once('close', () => failAll(new Error('The browser debugging pipe closed unexpectedly')));
 
   output.setEncoding('utf8');
   output.on('data', (chunk) => {
@@ -86,7 +82,7 @@ function connect(child) {
       if (!call) continue;
       waiting.delete(message.id);
       clearTimeout(call.timer);
-      if (message.error) call.reject(new Error(`${call.method}：${message.error.message}`));
+      if (message.error) call.reject(new Error(`${call.method}: ${message.error.message}`));
       else call.resolve(message.result);
     }
   });
@@ -101,12 +97,12 @@ function connect(child) {
       return () => closeListeners.delete(listener);
     },
     send(method, params, sessionId, timeoutMs = COMMAND_TIMEOUT) {
-      if (closedError) return Promise.reject(new Error(`${method}：${closedError.message}`));
+      if (closedError) return Promise.reject(new Error(`${method}: ${closedError.message}`));
       const id = ++lastId;
       return new Promise((resolve, reject) => {
         const timer = setTimeout(() => {
           waiting.delete(id);
-          reject(new Error(`${method}：调试命令超时（${timeoutMs} ms）`));
+          reject(new Error(`${method}: CDP command timed out after ${timeoutMs} ms`));
         }, timeoutMs);
         waiting.set(id, { resolve, reject, method, timer });
         try {
@@ -114,17 +110,15 @@ function connect(child) {
         } catch (error) {
           waiting.delete(id);
           clearTimeout(timer);
-          reject(new Error(`${method}：${error.message}`));
+          reject(new Error(`${method}: ${error.message}`));
         }
       });
     }
   };
 }
 
-/** 把一个函数连同参数写成能在页面里求值的表达式。 */
 const callOf = (fn, args) => `(${fn})(${args.map((arg) => JSON.stringify(arg)).join(', ')})`;
 
-/** 一个标签页。errors 里是这一页自上次 goto 以来的报错。 */
 async function openPage(cdp) {
   const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
   const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
@@ -158,22 +152,22 @@ async function openPage(cdp) {
       await send('Network.enable');
       await send('Network.setBlockedURLs', { urls: ['http://*', 'https://*', 'ws://*', 'wss://*', 'file://*'] });
     },
-    /** 视口大小；media 为 'print' 时按打印样式排版。 */
+
     async setView({ width, height, media = '' }) {
       await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
       await send('Emulation.setEmulatedMedia', { media });
     },
-    /** 打开一个地址，等它的 load 事件；导航报错、超时或浏览器退出时立即失败。 */
+
     async goto(url, timeoutMs = NAV_TIMEOUT) {
       errors.length = 0;
       let timer;
       const loaded = new Promise((resolve, reject) => {
         onLoad = resolve;
         onFail = reject;
-        timer = setTimeout(() => reject(new Error(`页面导航超时（${timeoutMs} ms）：${url}`)), timeoutMs);
+        timer = setTimeout(() => reject(new Error(`Navigation timed out after ${timeoutMs} ms: ${url}`)), timeoutMs);
       });
       const navigate = send('Page.navigate', { url }, timeoutMs).then((reply) => {
-        if (reply?.errorText) throw new Error(`页面导航失败（${reply.errorText}）：${url}`);
+        if (reply?.errorText) throw new Error(`Navigation failed (${reply.errorText}): ${url}`);
       });
       try {
         await Promise.all([navigate, loaded]);
@@ -183,7 +177,7 @@ async function openPage(cdp) {
         onFail = null;
       }
     },
-    /** 在页面里调用 fn(...args)，返回它的结果；fn 返回 Promise 时等它完成。 */
+
     async evaluate(fn, ...args) {
       const reply = await send('Runtime.evaluate', {
         expression: callOf(fn, args),
@@ -195,7 +189,7 @@ async function openPage(cdp) {
       }
       return reply.result.value;
     },
-    /** 匹配 selector 的元素里，直属的文字实际是用哪些字体画的：[{ family, custom, glyphs }]。 */
+
     async fontsUsed(selector) {
       const { root } = await send('DOM.getDocument');
       const { nodeIds } = await send('DOM.querySelectorAll', { nodeId: root.nodeId, selector });
@@ -210,12 +204,12 @@ async function openPage(cdp) {
       }
       return [...used.values()];
     },
-    /** 整页的高度（CSS 像素）。 */
+
     async contentHeight() {
       const { cssContentSize } = await send('Page.getLayoutMetrics');
       return cssContentSize.height;
     },
-    /** 派发可信的浏览器级按键（Enter / Space 可直接激活原生 button 等控件）。 */
+
     async dispatchKey(rawKey) {
       const special = {
         Enter: { key: 'Enter', code: 'Enter', keyCode: 13, text: '\r' },
@@ -255,7 +249,7 @@ async function openPage(cdp) {
       });
       await send('Input.dispatchKeyEvent', { ...base, type: 'keyUp' });
     },
-    /** 截下页面上的一块，返回 JPEG 的字节。clip 是 { x, y, width, height, scale }。 */
+
     async screenshot(clip) {
       const { data } = await send('Page.captureScreenshot', {
         format: 'jpeg',
@@ -268,7 +262,6 @@ async function openPage(cdp) {
   };
 }
 
-/** 启动浏览器，返回 { name, newPage(), close() }。 */
 async function launchBrowser(exe = findBrowser(), start = spawn) {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'zx-look-'));
   const flags = [
@@ -310,15 +303,14 @@ async function launchBrowser(exe = findBrowser(), start = spawn) {
     async close() {
       try {
         if (exitedFlag) return;
-        // 以进程实际退出为准，浏览器可以在回复命令之前关闭调试管道。
+
         cdp.send('Browser.close', undefined, undefined, CLOSE_TIMEOUT).catch(() => null);
         if ((await waitForExit()) || exitedFlag) return;
         const signalSent = child.kill('SIGKILL');
         if (!signalSent || !(await waitForExit())) {
-          throw new Error(`浏览器未退出，临时配置保留在 ${profile}`);
+          throw new Error(`Browser did not exit. Temporary profile retained at ${profile}`);
         }
       } finally {
-        // Windows 上浏览器退出后文件还会被占用一小会儿
         if (exitedFlag) fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
       }
     }

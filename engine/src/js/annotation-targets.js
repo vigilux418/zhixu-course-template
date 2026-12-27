@@ -7,7 +7,7 @@ const skippedSemanticBlocks = 'figure, table, pre, nav, .answer, .quiz, .code-no
 const PACKED_COURSE_HREF = /^#([a-z0-9][a-z0-9-]*\.html)(?:\/([a-z][a-z0-9-]*))?$/;
 const normalizeQuote = (text) => text.replace(/\s+/g, ' ').trim();
 
-/** 把单文件已路由的 #lesson.html/id 还原为规范的相对课程链接，确保双形态语义指纹与改写路由幂等一致。 */
+/* Convert packed routes back to stable relative lesson links. */
 export function normalizeCourseHref(raw, currentFile = page.file) {
   const trimmed = (raw || '').trim();
   const packed = PACKED_COURSE_HREF.exec(trimmed);
@@ -17,7 +17,7 @@ export function normalizeCourseHref(raw, currentFile = page.file) {
   return anchor ? `${targetFile}#${anchor}` : targetFile;
 }
 
-/** 语义指纹：在自动编号与公式渲染前计算，对链接目标、行内旁注、公式源码与术语标记敏感，对图/节编号漂移不敏感。 */
+/* Capture links, sidenotes, raw formulas and terms before numbering and rendering change the DOM. */
 function semanticSourceHash(element) {
   function encode(node) {
     if (node.nodeType === Node.TEXT_NODE) return `t:${node.nodeValue.replace(/\s+/g, ' ')}`;
@@ -79,7 +79,7 @@ function revisionSource(element) {
     .replace(/^([-+*]\s)/, '\\$1');
 }
 
-/** 自动编号填完空引用链接之后、旁注与公式增强之前调用，让个人改写初始稿直接带出“图 1-1 / 2.1 节”等可读标签。 */
+/* Resolve empty links after numbering but before math and sidenote enhancement. */
 export function refreshRevisionSources(groups) {
   for (const group of groups) {
     for (const item of group.items) item.source = revisionSource(item.element);

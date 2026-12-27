@@ -1,5 +1,5 @@
 'use strict';
-/* 解析器：位置、字符引用、原始文字元素、外来内容（SVG）、严格闭合。 */
+
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { lib, pad } = require('./helpers');
@@ -11,7 +11,7 @@ const rules = (doc) => doc.problems.map((problem) => problem.rule);
 const find = (doc, name) => [...descendants(doc.root)].find((element) => element.name === name);
 const place = (node) => [node.line, node.col];
 
-test('元素、属性和文字都带行列与偏移', () => {
+test('Nodes and attributes retain offsets, lines and columns', () => {
   const source = ['<div id="a"', `${pad(2)}class="b">`, '<p>你好 <b>世界</b></p>', '</div>'].join('\n');
   const doc = parse(source);
   const div = find(doc, 'div');
@@ -34,7 +34,7 @@ test('元素、属性和文字都带行列与偏移', () => {
   assert.deepEqual(doc.locate(source.length - 1), { line: 4, col: 6 });
 });
 
-test('doctype、注释和文字各成节点', () => {
+test('Doctypes, comments and text use distinct nodes', () => {
   const doc = parse('<!DOCTYPE html><!-- 注释 <p> --><p>文字</p>');
   assert.deepEqual(
     doc.root.children.map((node) => node.type),
@@ -44,7 +44,7 @@ test('doctype、注释和文字各成节点', () => {
   assert.deepEqual(doc.problems, []);
 });
 
-test('属性：双引号、单引号、无引号、无值', () => {
+test('Attributes support quoted, unquoted and boolean values', () => {
   const doc = parse('<input type="text" name=\'n\' size=4 disabled data-x = "1">');
   const values = find(doc, 'input').attrs.map((attr) => [attr.name, attr.value]);
   assert.deepEqual(values, [
@@ -57,14 +57,14 @@ test('属性：双引号、单引号、无引号、无值', () => {
   assert.deepEqual(doc.problems, []);
 });
 
-test('标签名与属性名在 HTML 里转成小写', () => {
+test('HTML element and attribute names use lowercase', () => {
   const doc = parse('<DIV CLASS="a"><P>x</P></DIV>');
   assert.equal(find(doc, 'div').attrs[0].name, 'class');
   assert.equal(find(doc, 'p').parent.name, 'div');
   assert.deepEqual(doc.problems, []);
 });
 
-test('重复的属性报告 html/dup-attr，保留第一个', () => {
+test('Duplicate attributes preserve the first value', () => {
   const doc = parse('<p id="a" ID="b">x</p>');
   assert.deepEqual(rules(doc), ['html/dup-attr']);
   assert.deepEqual(
@@ -73,7 +73,7 @@ test('重复的属性报告 html/dup-attr，保留第一个', () => {
   );
 });
 
-test('空元素不需要闭合，写成 <br/> 也可以', () => {
+test('Void elements need no end tag', () => {
   const doc = parse('<p>a<br>b<br/>c<img src="x.png" alt="图"><hr></p>');
   assert.deepEqual(doc.problems, []);
   assert.deepEqual(
@@ -82,7 +82,7 @@ test('空元素不需要闭合，写成 <br/> 也可以', () => {
   );
 });
 
-test('字符引用：命名、十进制、十六进制都被解码', () => {
+test('Decode named, decimal and hexadecimal references', () => {
   const doc = parse('<p title="a &amp; b">&lt;x&gt; &copy; &#169; &#xA9; &nbsp;&hellip;&lbrace;</p>');
   assert.deepEqual(doc.problems, []);
   assert.equal(find(doc, 'p').attrs[0].value, 'a & b');
@@ -91,7 +91,7 @@ test('字符引用：命名、十进制、十六进制都被解码', () => {
   assert.equal(textOf(find(doc, 'p')), expected);
 });
 
-test('无效的 & 报告 html/amp，并按字面保留', () => {
+test('Invalid ampersands remain literal', () => {
   for (const text of ['R&D', 'a && b', '&unknown;', '&amp', '&#0;', '&#xD800;', '&#x110000;', '&#128;']) {
     const doc = parse(`<p>${text}</p>`);
     assert.ok(rules(doc).every((rule) => rule === 'html/amp') && doc.problems.length > 0, text);
@@ -102,7 +102,7 @@ test('无效的 & 报告 html/amp，并按字面保留', () => {
   assert.deepEqual(place(inAttribute.problems[0]), [1, 14]);
 });
 
-test('文字里不成标签的 < 报告 html/lt', () => {
+test('Literal angle brackets trigger html/lt', () => {
   for (const text of ['a < b', '1<2', 'x <= y', '#include <stdio.h>', 'i<n; i++', '</>', '<?xml?>', '<!x>']) {
     const doc = parse(`<p>${text}</p>`);
     assert.deepEqual(rules(doc), ['html/lt'], text);
@@ -111,21 +111,21 @@ test('文字里不成标签的 < 报告 html/lt', () => {
   assert.deepEqual(parse('<p>a &lt; b > c</p>').problems, []);
 });
 
-test('script 与 style 的内容是原始文字', () => {
+test('Scripts and styles preserve raw text', () => {
   const doc = parse('<script>if (a < b && c) x = "<p>&amp;";</script><style>a > b { color: red }</style>');
   assert.deepEqual(doc.problems, []);
   assert.equal(textOf(find(doc, 'script')), 'if (a < b && c) x = "<p>&amp;";');
   assert.equal(childElements(find(doc, 'script')).length, 0);
 });
 
-test('title 与 textarea 只有文字，但字符引用照常解码', () => {
+test('Title and textarea decode character references', () => {
   const doc = parse('<title>a &amp; b <i>不是标签</i></title><textarea><p>x</textarea>');
   assert.deepEqual(doc.problems, []);
   assert.equal(textOf(find(doc, 'title')), 'a & b <i>不是标签</i>');
   assert.equal(textOf(find(doc, 'textarea')), '<p>x');
 });
 
-test('SVG 里保留大小写，允许自闭合', () => {
+test('SVG preserves case and self-closing tags', () => {
   const doc = parse('<svg viewBox="0 0 10 10"><linearGradient id="g"/><rect width="1"/><text>字</text></svg>');
   const svg = find(doc, 'svg');
   assert.deepEqual(doc.problems, []);
@@ -137,26 +137,26 @@ test('SVG 里保留大小写，允许自闭合', () => {
   assert.ok(childElements(svg).every((element) => element.foreign));
 });
 
-test('foreignObject 里回到 HTML 的规则', () => {
+test('foreignObject resumes HTML parsing', () => {
   const doc = parse('<svg viewBox="0 0 1 1"><foreignObject><p>a<br>b</p><span/></foreignObject></svg>');
   assert.deepEqual(rules(doc), ['html/self-closing']);
   assert.equal(find(doc, 'p').foreign, false);
 });
 
-test('HTML 里非空元素不能自闭合', () => {
+test('Non-void HTML elements cannot self-close', () => {
   const doc = parse('<div/><p>x</p>');
   assert.deepEqual(rules(doc), ['html/self-closing']);
   assert.equal(find(doc, 'p').parent, doc.root);
 });
 
-test('每个非空元素都必须显式闭合', () => {
+test('Non-void elements require explicit closing tags', () => {
   for (const name of ['p', 'li', 'td', 'tr', 'dt', 'dd', 'thead', 'tbody', 'div', 'span', 'html', 'body']) {
     const doc = parse(`<${name}>内容`);
     assert.deepEqual(rules(doc), ['html/unclosed'], name);
   }
 });
 
-test('没闭合的 div 报告在它开始的那一行', () => {
+test('Unclosed elements point to the opening line', () => {
   const source = ['<main>', '<section>', '<div class="a">', '<p>内容</p>', '</section>', '</main>'].join('\n');
   const doc = parse(source);
   assert.deepEqual(
@@ -167,28 +167,28 @@ test('没闭合的 div 报告在它开始的那一行', () => {
   assert.equal(find(doc, 'p').parent.name, 'div');
 });
 
-test('多余的结束标签报告 html/stray-end', () => {
+test('Unexpected closing tags trigger html/stray-end', () => {
   const doc = parse('<p>x</p></div></br>');
   assert.deepEqual(rules(doc), ['html/stray-end', 'html/stray-end']);
 });
 
-test('代码里没转义的 vector<int> 会被当成没闭合的标签', () => {
+test('Unescaped C++ templates parse as tags', () => {
   const doc = parse('<pre><code>vector<int> v;</code></pre>');
   assert.deepEqual(rules(doc), ['html/unclosed']);
   assert.deepEqual(place(doc.problems[0]), [1, 18]);
 });
 
-test('没写完的注释、标签和属性值报告 html/unclosed', () => {
+test('Unterminated comments, tags and attributes trigger html/unclosed', () => {
   assert.deepEqual(rules(parse('<p>x</p><!-- 没有结束')), ['html/unclosed']);
   assert.deepEqual(rules(parse('<p>x</p><div class="a"')), ['html/unclosed']);
   assert.ok(rules(parse('<p class="a>x</p>')).includes('html/unclosed'));
 });
 
-test('标签里的 < 报告 html/lt', () => {
+test('Invalid characters inside tags trigger html/lt', () => {
   assert.ok(rules(parse('<div class="a" <p>x</p></div>')).includes('html/lt'));
 });
 
-test('sourceOffset 把解码后的下标换算回源码位置', () => {
+test('sourceOffset maps decoded indices to source positions', () => {
   const source = '<p>a &lt; b &amp;&amp; c</p>';
   const doc = parse(source);
   const [text] = find(doc, 'p').children;
@@ -197,7 +197,7 @@ test('sourceOffset 把解码后的下标换算回源码位置', () => {
   assert.equal(source.slice(sourceOffset(text, 2), sourceOffset(text, 3)), '&lt;');
 });
 
-test('MathML 也是外来内容：保留大小写，允许自闭合', () => {
+test('MathML preserves case and self-closing tags', () => {
   const doc = parse(
     '<p><math display="block"><mi>x</mi><mspace width="1em"/><annotation-xml encoding="x"/></math></p>'
   );

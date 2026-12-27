@@ -1,5 +1,5 @@
 'use strict';
-/* 契约文档里的每个 HTML 示例都必须通过检查：0 个 error，0 个 warning。 */
+
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
@@ -28,12 +28,12 @@ files['02-binary-search.html'] = stub('idea');
 files['03-time-complexity.html'] = stub('intro', 'big-o');
 const problems = problemsOf(files);
 
-test('AGENTS.md 里有 HTML 示例', () => {
-  assert.ok(examples.length >= 15, `只找到 ${examples.length} 个示例`);
+test('The authoring guide contains HTML examples', () => {
+  assert.ok(examples.length >= 15, `Only ${examples.length} examples found`);
 });
 
 examples.forEach(({ line }, index) => {
-  test(`AGENTS.md 第 ${line} 行的示例通过检查`, () => {
+  test(`Authoring example on line ${line} validates`, () => {
     assert.deepEqual(
       problems.filter((problem) => problem.file === exampleFile(index)),
       []
@@ -41,6 +41,6 @@ examples.forEach(({ line }, index) => {
   });
 });
 
-test('示例课程整体没有任何问题', () => {
+test('The combined documentation fixtures validate', () => {
   assert.deepEqual(problems, []);
 });

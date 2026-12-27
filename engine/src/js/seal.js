@@ -1,5 +1,4 @@
-/* 印章：读完一讲盖一枚。四个字按传统顺序排成两列，先右后左。
- * 滤镜让边缘略微不齐、印面带一点飞白，像真的按在纸上。 */
+/* Draw the completion seal. */
 
 import { parse } from './dom.js';
 

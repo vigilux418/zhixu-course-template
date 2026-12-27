@@ -1,12 +1,15 @@
-/* 知序交互图共享基础样式（zx:ui）：遵循 --visual-* 浅色 / 纸张 / 深色三套高对比度令牌，零外部资源。 */
+/* Shared offline controls for interactive lessons. */
 .zxv {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 12px 14px;
+  padding: 16px 18px;
   background: var(--visual-paper);
   color: var(--visual-ink);
-  font-size: 13px;
+  font-family: 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', 'Noto Sans CJK SC', sans-serif;
+  font-size: 14px;
+  line-height: 1.65;
+  font-variant-numeric: tabular-nums;
 }
 
 .zxv-head {
@@ -29,7 +32,7 @@
 
 .zxv-sub {
   margin: 0;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--visual-muted);
 }
 
@@ -42,10 +45,9 @@
 
 .zxv-stage {
   position: relative;
-  border: 1px solid var(--visual-rule);
-  border-radius: 6px;
-  background: var(--visual-raise);
-  overflow: hidden;
+  background: var(--visual-paper);
+  min-width: 0;
+  isolation: isolate;
 }
 
 .zxv-stage svg,
@@ -60,14 +62,14 @@
   align-items: center;
   justify-content: center;
   gap: 4px;
-  min-height: 28px;
+  min-height: 34px;
   padding: 3px 10px;
   border: 1px solid var(--visual-rule-strong);
   border-radius: 4px;
   background: var(--visual-raise);
   color: var(--visual-ink);
   font: inherit;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
@@ -114,7 +116,7 @@
 .zxv-seg > .zxv-btn {
   border-color: transparent;
   background: transparent;
-  min-height: 24px;
+  min-height: 30px;
   padding: 2px 8px;
 }
 
@@ -128,7 +130,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--visual-text);
   min-width: 0;
 }
@@ -142,14 +144,14 @@
 .zxv-field input[type='text'],
 .zxv-field input[type='number'],
 .zxv-field select {
-  min-height: 28px;
+  min-height: 34px;
   padding: 2px 6px;
   border: 1px solid var(--visual-rule-strong);
   border-radius: 4px;
   background: var(--visual-raise);
   color: var(--visual-ink);
   font: inherit;
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .zxv-kpis {
@@ -168,7 +170,7 @@
 
 .zxv-kpi-label {
   display: block;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--visual-muted);
 }
 
@@ -201,7 +203,7 @@
   border-radius: 0 4px 4px 0;
   background: var(--visual-wash);
   color: var(--visual-text);
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
@@ -228,7 +230,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: 6px 12px;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--visual-muted);
 }
 
@@ -261,10 +263,118 @@
 
   .zxv-btn {
     padding: 2px 7px;
-    font-size: 11px;
+    font-size: 12px;
   }
 
   .zxv-field input[type='range'] {
     width: 88px;
   }
+}
+
+.zxv :focus-visible {
+  outline: 2px solid var(--visual-accent);
+  outline-offset: 2px;
+}
+.zxv-stage text {
+  font-family: inherit;
+  font-variant-numeric: tabular-nums;
+}
+.zxv-stage svg:not([data-drawing]) text:not([fill]) {
+  fill: var(--visual-ink);
+}
+.zxv .zxv-field {
+  flex-wrap: wrap;
+}
+.zxv-field input[type='range'] {
+  min-height: 32px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .zxv *,
+  .zxv *::before,
+  .zxv *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+/* The same drawing styles resolve to host tokens or the iframe's visual tokens. */
+svg[data-drawing] {
+  display: block;
+  margin: auto;
+  color: var(--visual-ink, var(--ink));
+  font-family: 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', 'Noto Sans CJK SC', sans-serif;
+  font-variant-numeric: tabular-nums;
+  text-rendering: geometricPrecision;
+  print-color-adjust: exact;
+}
+svg[data-drawing] text[data-type] {
+  fill: currentColor;
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+svg[data-drawing] [data-type='axis'] {
+  fill: var(--visual-muted, var(--muted));
+  font-size: 14px;
+  font-weight: 400;
+}
+svg[data-drawing] [data-type='label'] {
+  paint-order: stroke;
+  stroke: var(--visual-paper, var(--paper));
+  stroke-width: 4px;
+  stroke-linejoin: round;
+  font-weight: 650;
+}
+svg[data-drawing] [data-tone='accent'] {
+  color: var(--visual-accent, var(--accent));
+}
+svg[data-drawing] [data-tone='mark'] {
+  color: var(--visual-mark, var(--mark));
+}
+svg[data-drawing] [data-tone='good'] {
+  color: var(--visual-good, var(--good));
+}
+svg[data-drawing] [data-tone='bad'] {
+  color: var(--visual-bad, var(--bad));
+}
+svg[data-drawing] [data-tone='muted'] {
+  color: var(--visual-muted, var(--muted));
+}
+svg[data-drawing] path {
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+svg[data-drawing] [data-line='grid'] {
+  stroke: var(--visual-rule, var(--rule));
+}
+svg[data-drawing] [data-line='axis'] {
+  stroke: var(--visual-muted, var(--muted));
+}
+svg[data-drawing] [data-line='leader'] {
+  stroke-opacity: 0.65;
+}
+svg[data-drawing] [data-line='curve'] {
+  stroke-width: 2.6;
+}
+svg[data-drawing] [data-line='edge'],
+svg[data-drawing] [data-ring] {
+  stroke-width: 1.6;
+}
+svg[data-drawing] [data-ring='node'] {
+  fill: var(--visual-paper, var(--paper));
+}
+/* Only accepting states have two circles. Fill encodes the current state. */
+svg[data-drawing] [data-ring='active'] {
+  fill: var(--visual-accent, var(--accent));
+  stroke: var(--visual-accent, var(--accent));
+}
+svg[data-drawing] [data-ring='active'] ~ [data-ring='accept'] {
+  stroke: var(--visual-on-accent, var(--on-accent));
+}
+svg[data-drawing] [data-ring='active'] ~ text[data-type='state'] {
+  fill: var(--visual-on-accent, var(--on-accent));
+  font-weight: 700;
+}
+svg[data-drawing] [data-tone='accent'] [data-line='edge'] {
+  stroke-width: 3;
 }

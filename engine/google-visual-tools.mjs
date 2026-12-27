@@ -1,42 +1,50 @@
 /* Optional adapter for Google ADK. zx.js also exposes the same checks to any shell-capable agent. */
 import { FunctionTool } from '@google/adk';
 import { z } from 'zod/v4';
-import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
-import { dirname, relative, resolve } from 'node:path';
+import { realpathSync } from 'node:fs';
+import { relative, resolve } from 'node:path';
 import files from '../template/tools/lib/files.js';
 import toolkit from '../template/tools/lib/visual.js';
 
 const inspectSchema = z
   .object({
-    manifest: z.string().min(1).describe('课程目录内的图件清单相对路径，如 visuals/slope.json'),
-    shots: z.string().min(1).optional().describe('可选：保存裁切截图与 critic-bundle.json 的课程内相对目录')
+    manifest: z.string().min(1).describe('Course-relative path to the visual manifest, e.g. visuals/slope.json'),
+    shots: z
+      .string()
+      .min(1)
+      .optional()
+      .describe('Optional directory for cropped screenshots and critic-bundle.json, relative to the course root')
   })
   .strict();
 
 const emitSchema = z
   .object({
-    manifest: z.string().min(1).describe('课程目录内的图件清单相对路径，如 visuals/slope.json'),
-    shots: z.string().min(1).optional().describe('可选：保存裁切截图与 critic-bundle.json 的课程内相对目录'),
+    manifest: z.string().min(1).describe('Course-relative path to the visual manifest, e.g. visuals/slope.json'),
+    shots: z
+      .string()
+      .min(1)
+      .optional()
+      .describe('Optional directory for cropped screenshots and critic-bundle.json, relative to the course root'),
     out: z
       .string()
       .min(1)
       .optional()
-      .describe('推荐：将生成的 figure 写入课程内相对文件，避免把大段 Base64 送入上下文'),
-    into: z.string().min(1).optional().describe('可选：直接替换讲义 HTML 中对应 id 的 <figure> 占位'),
-    id: z.string().min(1).optional().describe('配合 into 使用的目标 figure id，默认 visual-<manifest.id>'),
-    inlineFigure: z.boolean().optional().describe('仅在需要把 figure HTML 原文直接放进返回值时设为 true'),
+      .describe('Write the figure to a course-relative path to keep large Base64 payloads out of the response.'),
+    into: z.string().min(1).optional().describe('Replace the matching figure in this lesson.'),
+    id: z.string().min(1).optional().describe('Target figure ID for into. Defaults to visual-<manifest.id>.'),
+    inlineFigure: z.boolean().optional().describe('Include the full figure HTML in the response.'),
     inlineLibs: z
       .boolean()
       .optional()
-      .describe('兼容选项：是否把共享库直接内联进单个 figure（默认按 data-visual-libs 共享）'),
-    snapshot: z.boolean().optional().describe('是否附带首屏静态打印快照（默认 true）')
+      .describe('Embed libraries in the figure instead of sharing them with other figures.'),
+    snapshot: z.boolean().optional().describe('Include an initial snapshot for print (enabled by default).')
   })
   .strict();
 
 function resolveInside(root, rel, label) {
   if (!rel) return undefined;
   const target = resolve(root, rel);
-  if (!files.isInside(root, target)) throw new Error(`${label}必须位于课程目录内`);
+  if (!files.isInside(root, target)) throw new Error(`${label} must be inside the course directory.`);
   return target;
 }
 
@@ -45,11 +53,12 @@ export function createGoogleVisualTools(courseRoot) {
   return [
     new FunctionTool({
       name: 'inspect_course_visual',
-      description: '在本机 Chromium 中回放课程交互图的行为检查与版面体检，可选输出裁切截图与 critic-bundle.json。',
+      description:
+        'Replay interaction checks and inspect the layout in Chromium. Optionally save cropped screenshots and critic-bundle.json.',
       parameters: inspectSchema,
       execute: async ({ manifest, shots }) => {
         try {
-          const shotsDir = resolveInside(root, shots, '截图目录');
+          const shotsDir = resolveInside(root, shots, 'Screenshot directory');
           const visual = toolkit.readVisual(root, manifest);
           const { snapshot, ...report } = await toolkit.inspectVisual(visual, { shots: shotsDir });
           return report;
@@ -60,12 +69,12 @@ export function createGoogleVisualTools(courseRoot) {
     }),
     new FunctionTool({
       name: 'emit_course_visual',
-      description: '重新验收课程交互图；通过后优先写入 out 文件或替换讲义占位，避免把大段 Base64 直接塞进上下文。',
+      description: 'Validate a visual and write the resulting figure to a file or insert it into a lesson.',
       parameters: emitSchema,
       execute: async ({ manifest, shots, out, into, id, inlineFigure, inlineLibs = false, snapshot = true }) => {
         try {
-          const shotsDir = resolveInside(root, shots, '截图目录');
-          const outFile = resolveInside(root, out, '输出文件');
+          const shotsDir = resolveInside(root, shots, 'Screenshot directory');
+          const outFile = resolveInside(root, out, 'Output file');
           const visual = toolkit.readVisual(root, manifest, { inlineLibs });
           const { snapshot: snapUri, ...report } = await toolkit.inspectVisual(visual, {
             shots: shotsDir,
@@ -80,8 +89,7 @@ export function createGoogleVisualTools(courseRoot) {
             figureBytes: Buffer.byteLength(figure)
           };
           if (outFile) {
-            mkdirSync(dirname(outFile), { recursive: true });
-            writeFileSync(outFile, `${figure}\n`, 'utf8');
+            toolkit.writeFigureFragment(root, out, figure, into);
             response.out = relative(root, outFile).replace(/\\/g, '/');
           }
           if (into) {
@@ -91,6 +99,21 @@ export function createGoogleVisualTools(courseRoot) {
             response.figure = figure;
           }
           return response;
+        } catch (error) {
+          return { ok: false, error: error.message };
+        }
+      }
+    }),
+    new FunctionTool({
+      name: 'draw_course_svg',
+      description:
+        'Render data series or a state machine as wide and compact SVGs. Optionally replace the matching figure in a lesson.',
+      parameters: z
+        .object({ manifest: z.string().min(1), out: z.string().optional(), into: z.string().optional() })
+        .strict(),
+      execute: async ({ manifest, out, into }) => {
+        try {
+          return toolkit.drawFigure(root, manifest, { out, into });
         } catch (error) {
           return { ok: false, error: error.message };
         }

@@ -21,13 +21,13 @@ export const isMathFence = (language) => /^math$/i.test((language ?? '').trim())
 export const isLegacyDiagramFence = (language) => /^(?:sequence|flow)$/i.test((language ?? '').trim());
 export const isSafeHtmlBreak = (raw) => SAFE_HTML_BREAK_RE.test(String(raw ?? '').trim());
 
-/** 预览与即时排版共用的行内 `\(...\)` 映射判定（避免紧跟数字被 remark-math 误判）。 */
+/* Keep inline math detection consistent between editing and preview. */
 export function canMapInlineBackslashMath(inner, nextChar = '') {
   const trimmed = String(inner ?? '').trim();
   return Boolean(trimmed && !trimmed.includes('$') && !/[\r\n]/.test(trimmed) && !/\d/.test(nextChar ?? ''));
 }
 
-/** 预览与即时排版共用的块级 `\[...\]` 映射判定（要求独占段落以保证往返一致）。 */
+/* Only promote display math that occupies its own paragraph. */
 export function canMapBlockBackslashMath(inner, standalone = false) {
   const trimmed = String(inner ?? '').trim();
   return Boolean(standalone && trimmed && !trimmed.includes('$$'));
@@ -55,12 +55,7 @@ function isEscapedAt(text, pos) {
   return slashes % 2 === 1;
 }
 
-/**
- * 区分 Typora 下标 ~sub~ 与旧笔记 GFM 单波浪线 ~删除线~：
- * - 按 markdown-it-sub 拒绝未转义空白（允许 `\ ` 转义空格）；
- * - 词内紧邻字母/数字/希腊字母（如 H~2~O、CO~2~、x~i+1~）或独立短公式/数字下标（如 ~2~、~n-1~）视为 <sub>；
- * - 其余独立中文或多词短语（如 ~删除线~、~old text~）继续视为 <del>，避免破坏旧笔记。
- */
+/* Distinguish Typora subscripts from single-tilde strikethrough in older notes. */
 export function isTyporaSubscript(source, start, end, inner) {
   if (!inner || UNESCAPED_SPACE_RE.test(inner) || /(^|[^\\])(\\\\)*~/.test(inner)) return false;
   const before = start > 0 ? source[start - 1] : '';
@@ -69,7 +64,7 @@ export function isTyporaSubscript(source, start, end, inner) {
   return SUB_SHORT_FORMULA.test(inner);
 }
 
-/** 按 markdown-it-sub / markdown-it-sup 规则扫描 ^sup^（与可选 ~sub~）。 */
+/* Match escaped whitespace in subscript and superscript spans. */
 function scanSubSup(text, from, to, includeSub) {
   const spans = [];
   for (let i = from; i < to;) {
@@ -119,7 +114,7 @@ function scanSubSup(text, from, to, includeSub) {
   return spans;
 }
 
-/** 按 markdown-it-mark / CommonMark 左右侧翼规则匹配文本中的 `==highlight==` 区间（支持奇数 run 如 `===key===`）。 */
+/* Follow CommonMark delimiter flanking rules. */
 export function scanMarkPairs(text) {
   const delims = [];
   for (let i = 0; i < text.length;) {
@@ -174,11 +169,7 @@ export function scanMarkPairs(text) {
   return pairs;
 }
 
-/**
- * 扫描纯文本里的 `==highlight==`、`^sup^`（及可选 `~sub~`）区间。
- * - `flat = false`（默认，用于只读预览树）：返回顶层不重叠区间（`mark` 内可再递归调用）。
- * - `flat = true`（用于 ProseMirror `Decoration.inline`）：额外包含嵌套在 `mark` 内的 `sup`/`sub`。
- */
+/* Scan plain text for highlight, superscript and subscript delimiters. */
 export function findInlineExtensionSpans(text, { includeSub = false, flat = false } = {}) {
   const marks = scanMarkPairs(text);
   const topMarks = [];
@@ -200,7 +191,7 @@ export function findInlineExtensionSpans(text, { includeSub = false, flat = fals
   return spans;
 }
 
-/** 检查跨 inline AST 节点的 `==` 定界符是否具备 CommonMark 侧翼开/闭条件（参照 markdown-it-mark 传入相邻兄弟字符）。 */
+/* Check flanking across inline syntax tree nodes. */
 export function findBoundaryMarkDelims(text, prevChar = '', nextChar = '') {
   const out = [];
   for (let i = 0; i < text.length;) {
@@ -237,7 +228,7 @@ const escapeMermaidLabel = (raw) =>
 const escapeMermaidEdgeLabel = (raw) => escapeMermaidLabel(raw).replace(/[|;]/g, (c) => (c === '|' ? '#124;' : '#59;'));
 const MAX_LEGACY_DIAGRAM_CHARS = 20000;
 
-/** 参照 bramp/js-sequence-diagrams `src/grammar.jison` 转换为 Mermaid `sequenceDiagram`。 */
+/* Parse the supported subset of the js-sequence-diagrams grammar. */
 function convertSequenceToMermaid(source) {
   const header = [];
   const body = [];
@@ -319,7 +310,7 @@ function formatFlowNode(id, kind, label) {
   return `${id}["${safe}"]`;
 }
 
-/** 参照 adrai/flowchart.js `src/flowchart.parse.js` 转换为 Mermaid `flowchart TD`（剥离外链 `:>` 确保纯离线）。 */
+/* Translate supported flowchart.js declarations. */
 function convertFlowToMermaid(source) {
   const normalized = String(source ?? '')
     .replace(/\r\n?/g, '\n')
@@ -365,7 +356,7 @@ function convertFlowToMermaid(source) {
   return out.join('\n');
 }
 
-/** 将 Typora 旧版 sequence / flow 围栏安全转换为 Mermaid 源码（原源文保持不改；复杂/未知或超长语法返回 null 回退代码块）。 */
+/* Convert legacy sequence and flow fences without executing embedded markup. */
 export function convertLegacyDiagram(language, source) {
   if (String(source ?? '').length > MAX_LEGACY_DIAGRAM_CHARS) return null;
   const lang = (language ?? '').trim().toLowerCase();

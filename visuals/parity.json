@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "id": "parity",
+  "title": "读到 1 就切换状态，读到 0 就沿自环返回。",
+  "entry": "parity.html",
+  "height": 450,
+  "fallback": "从偶数态出发，输入 101 时依次经过奇、奇、偶，最终接受。",
+  "checks": [
+    {
+      "name": "读到 1 后再读 0",
+      "steps": [
+        { "action": "text", "selector": "#answer", "value": "0 个 1，接受" },
+        { "action": "click", "selector": "#one" },
+        { "action": "click", "selector": "#zero" },
+        { "action": "text", "selector": "#answer", "value": "1 个 1，拒绝" },
+        { "action": "count", "selector": "[data-state='奇'] [data-ring='active']", "value": 1 }
+      ]
+    },
+    {
+      "name": "输入 101",
+      "steps": [
+        { "action": "click", "selector": "#one" },
+        { "action": "click", "selector": "#zero" },
+        { "action": "click", "selector": "#one" },
+        { "action": "text", "selector": "#word", "value": "101" },
+        { "action": "text", "selector": "#answer", "value": "2 个 1，接受" },
+        { "action": "count", "selector": "[data-state='偶'] [data-ring='active']", "value": 1 }
+      ]
+    }
+  ]
+}

@@ -1,4 +1,4 @@
-/* 代码块：语法着色、文件名、行号、标亮行、逐行讲解、复制。 */
+/* Syntax highlighting, line ranges and code annotations. */
 
 import { $$, h, icon, keyboardScrollable } from './dom.js';
 
@@ -48,7 +48,6 @@ function decorate(pre) {
   if (notes) linkNotes(code, notes);
 }
 
-/** "3,5-7" → [[3, 3], [5, 7]]；按区间保存，不在用户输入上展开循环。 */
 function parseMarks(spec = '') {
   const ranges = [];
   for (const part of spec.split(',').filter(Boolean)) {
@@ -61,7 +60,6 @@ function parseMarks(spec = '') {
   return ranges;
 }
 
-/** 把着色后的 HTML 按行拆开，每行一个 span；跨行的着色标签在新行里重新打开。 */
 function layLines(code, start, marked, numbered) {
   const open = [];
   const lines = [''];
@@ -105,7 +103,6 @@ function copyButton(source) {
   return button;
 }
 
-/** "6-8" → { from: 6, to: 8 }，"011" / "7-7" → 单行对象；不合法或超出安全整数返回 null。 */
 function parseNoteRange(spec = '') {
   const found = /^(\d+)(?:-(\d+))?$/.exec(spec.trim());
   if (!found) return null;
@@ -115,7 +112,6 @@ function parseNoteRange(spec = '') {
   return { from, to };
 }
 
-/** 讲解与代码行互相点亮：只在实际渲染的代码行里匹配范围；键盘聚焦或按钮激活可接管旧悬停。 */
 function linkNotes(code, notes) {
   notes.classList.add('zx-code-notes');
   const renderedLines = $$('.zx-line', code).map((el) => ({ el, number: Number(el.dataset.line) }));

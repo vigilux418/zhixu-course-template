@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>二分查找的候选区间</title>
+    <link rel="stylesheet" href="zx:ui" />
+    <style>
+      .zxv {
+        gap: 14px;
+      }
+      .targets,
+      .actions {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      .controls {
+        display: grid;
+        gap: 8px;
+      }
+      @media (min-width: 540px) {
+        .controls {
+          grid-template-columns: auto auto;
+          justify-content: space-between;
+        }
+      }
+      .targets button {
+        min-width: 36px;
+      }
+      .targets span {
+        margin-right: auto;
+      }
+      #track {
+        display: block;
+        width: 100%;
+        color: var(--visual-text);
+      }
+      svg text {
+        font-size: 14px;
+        font-variant-numeric: tabular-nums;
+        text-anchor: middle;
+      }
+      svg .old {
+        font-size: 13px;
+      }
+      svg .active {
+        font-weight: 700;
+      }
+      #summary {
+        display: flex;
+        align-items: baseline;
+        gap: 12px;
+        flex-wrap: wrap;
+      }
+      #decision {
+        font-size: 18px;
+        font-weight: 650;
+        color: var(--visual-accent-strong);
+      }
+      #range {
+        font-size: 13px;
+        color: var(--visual-muted);
+      }
+      #why {
+        margin: 4px 0 0;
+        color: var(--visual-text);
+      }
+      #reset {
+        margin-right: auto;
+      }
+      #next {
+        min-width: 5em;
+      }
+      .row {
+        animation: appear 0.18s ease-out;
+      }
+      @keyframes appear {
+        from {
+          opacity: 0.35;
+          transform: translateY(-5px);
+        }
+      }
+      @media (max-width: 330px) {
+        .targets,
+        .actions {
+          gap: 5px;
+        }
+        .targets button {
+          min-width: 32px;
+        }
+        #decision {
+          font-size: 16px;
+        }
+        #summary {
+          gap: 6px;
+        }
+        .zxv {
+          gap: 10px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="zxv">
+      <div class="controls">
+        <div class="targets" role="group" aria-label="选择目标值">
+          <span>查找目标</span>
+          <button class="zxv-btn" data-n="1">1</button>
+          <button class="zxv-btn" id="miss" data-n="6">6</button>
+          <button class="zxv-btn" id="hit" data-n="13">13</button>
+          <button class="zxv-btn" id="last" data-n="15">15</button>
+        </div>
+        <div class="actions" role="group" aria-label="逐轮推演">
+          <button class="zxv-btn" id="reset">重来</button>
+          <button class="zxv-btn" id="prev">上一步</button>
+          <button class="zxv-btn zxv-btn--primary" id="next">下一步</button>
+        </div>
+      </div>
+      <svg id="track" role="img" aria-label="从上到下依次是每一轮的候选区间"></svg>
+      <div aria-live="polite" aria-atomic="true">
+        <div id="summary"><output id="decision"></output><span id="range"></span></div>
+        <p id="why"></p>
+      </div>
+    </main>
+    <script>
+      const $ = (s) => document.querySelector(s);
+      const a = [1, 3, 5, 7, 9, 11, 13, 15];
+      let target = 13,
+        step = 0;
+      function trace(n) {
+        const rows = [];
+        let lo = 0,
+          hi = a.length - 1;
+        while (lo <= hi) {
+          const mid = Math.floor((lo + hi) / 2);
+          rows.push({ lo, hi, mid });
+          if (a[mid] === n) return rows;
+          if (a[mid] < n) lo = mid + 1;
+          else hi = mid - 1;
+        }
+        rows.push({ lo, hi, mid: null });
+        return rows;
+      }
+      const plot = $('#track');
+      function paint() {
+        const rows = trace(target);
+        const { lo, hi, mid } = rows[step];
+        const empty = mid === null,
+          found = !empty && a[mid] === target;
+        const w = Math.max(224, Math.round(plot.clientWidth));
+        const pitch = w / a.length;
+        const x = (i) => (i + 0.5) * pitch;
+        const height = 96 + step * 45;
+        plot.setAttribute('viewBox', `0 0 ${w} ${height}`);
+        const color = (key) => `var(--visual-${key})`;
+        const text = (i, y, label, ink, cls = '') =>
+          `<text class="${cls}" x="${x(i)}" y="${y}" fill="${color(ink)}">${label}</text>`;
+        let svg = a.map((_, i) => text(i, 16, i, 'muted', 'old')).join('');
+        rows.slice(0, step + 1).forEach((row, t) => {
+          const y = 27 + 45 * t;
+          const current = t === step;
+          const hit = a[row.mid] === target;
+          svg += `<g class="${current ? 'row' : ''}">`;
+          a.forEach((n, i) => {
+            const live = row.lo <= i && i <= row.hi;
+            const pivot = i === row.mid;
+            const tone = hit ? 'good' : 'accent';
+            const fill = pivot && current ? tone : live ? (current ? 'accent-wash' : 'wash') : 'paper';
+            const ink = pivot && current ? 'on-accent' : pivot ? 'accent' : live ? 'ink' : 'muted';
+            if (live)
+              svg += `<rect x="${i * pitch + 1.5}" y="${y}" width="${pitch - 3}" height="34" rx="5" fill="${color(fill)}" stroke="${color(pivot ? tone : 'rule')}"/>`;
+            svg += text(i, y + 22, live ? n : '·', ink, pivot ? 'active' : '');
+          });
+          svg += '</g>';
+        });
+        if (empty) {
+          const cut = lo * pitch;
+          svg += `<path d="M${cut} ${height - 64}v29" stroke="${color('mark')}" stroke-width="2" stroke-dasharray="3 3"/>`;
+        } else {
+          const cx = x(mid);
+          svg += `<path d="M${cx} ${height - 31}l-5 6h10Z" fill="${color(found ? 'good' : 'accent')}"/>`;
+          svg += text(mid, height - 7, '中', found ? 'good' : 'accent', 'active');
+        }
+        plot.innerHTML = svg;
+        const decision = empty
+          ? '未找到，返回 −1'
+          : found
+            ? `命中，下标 ${mid}`
+            : `${a[mid]} ${a[mid] < target ? '＜' : '＞'} ${target}`;
+        plot.setAttribute(
+          'aria-label',
+          `查找 ${target}，候选个数依次为 ${rows
+            .slice(0, step + 1)
+            .map((r) => r.hi - r.lo + 1)
+            .join('、')}。${decision}`
+        );
+        $('#decision').textContent = decision;
+        $('#range').textContent = empty ? `左端 ${lo}，右端 ${hi}` : `第 ${step + 1} 轮　区间 [${lo}, ${hi}]`;
+        $('#why').textContent = empty
+          ? '左端越过右端，已经没有候选。'
+          : found
+            ? `比较 ${step + 1} 次，找到第 ${mid + 1} 个数。`
+            : a[mid] < target
+              ? `中点及左侧太小，左端移到下标 ${mid + 1}。`
+              : `中点及右侧太大，右端移到下标 ${mid - 1}。`;
+        $('#prev').disabled = $('#reset').disabled = step === 0;
+        $('#next').disabled = empty || found;
+        for (const b of document.querySelectorAll('[data-n]'))
+          b.setAttribute('aria-pressed', String(Number(b.dataset.n) === target));
+      }
+      for (const b of document.querySelectorAll('[data-n]'))
+        b.onclick = () => {
+          target = Number(b.dataset.n);
+          step = 0;
+          paint();
+        };
+      $('#prev').onclick = () => {
+        step--;
+        paint();
+      };
+      $('#next').onclick = () => {
+        step++;
+        paint();
+      };
+      $('#reset').onclick = () => {
+        step = 0;
+        paint();
+      };
+      let width;
+      new ResizeObserver(() => {
+        if (width !== plot.clientWidth) {
+          width = plot.clientWidth;
+          paint();
+        }
+      }).observe(plot);
+      paint();
+    </script>
+  </body>
+</html>

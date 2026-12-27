@@ -1,5 +1,5 @@
 /* Reader notes. The active composer is reused for every target in the notebook. */
-import { $, download, h, root, wideScreen } from './dom.js';
+import { $, download, h, root, wideScreen, icon } from './dom.js';
 import { course, lessonByFile, page } from './course.js';
 import { guardPanel, panel, show } from './dialogs.js';
 import { onClear, pageSignal } from './boot.js';
@@ -427,6 +427,25 @@ function buildNotebook() {
   );
   const headerBar = $('.zx-dialog-head', el);
   const title = $('h2', headerBar);
+  const expand = h(
+    'button.zx-tool.zx-note-expand',
+    { type: 'button', 'aria-label': '扩展编辑区', 'aria-pressed': 'false', title: '扩展编辑区' },
+    icon('expand')
+  );
+  headerBar.lastElementChild.before(expand);
+  function resizeNote(expanded) {
+    el.classList.toggle('zx-note-expanded', expanded);
+    expand.title = expanded ? '还原编辑区' : '扩展编辑区';
+    expand.setAttribute('aria-pressed', String(expanded));
+    if (el.open && wideScreen.matches && expanded !== el.matches(':modal')) {
+      const focused = document.activeElement;
+      el.close();
+      showNotebook();
+      if (el.contains(focused)) focused.focus({ preventScroll: true });
+    }
+    composer.retheme();
+  }
+  expand.addEventListener('click', () => resizeNote(!el.classList.contains('zx-note-expanded')));
   title.id = 'zx-notebook-title';
   el.setAttribute('aria-labelledby', title.id);
   el.dataset.noteTheme = selectTheme.value;
@@ -718,8 +737,12 @@ function buildNotebook() {
     });
   }
 
+  function canDock() {
+    return wideScreen.matches && !el.classList.contains('zx-note-expanded');
+  }
+
   function showNotebook() {
-    if (wideScreen.matches) el.show();
+    if (canDock()) el.show();
     else show(el);
   }
 
@@ -771,6 +794,7 @@ function buildNotebook() {
     saves.pause();
     reader.hide();
     composer.stop();
+    resizeNote(false);
     if (direct && !signal.aborted) {
       if (direct.scrolled) scrollTo(0, direct.previousScroll);
       direct.returnFocus?.focus({ preventScroll: true });
@@ -806,19 +830,23 @@ function buildNotebook() {
         openLocate.querySelector('summary')?.focus({ preventScroll: true });
         return;
       }
+      if (el.classList.contains('zx-note-expanded')) {
+        resizeNote(false);
+        composer.focus();
+        return;
+      }
       close(() => el.close());
     },
     true
   );
   function fitNotebook() {
-    if (!el.open || el.matches(':modal') !== wideScreen.matches || resizing || closing || composer.isComposing())
-      return;
-    if (!wideScreen.matches && $('dialog:modal')) return;
+    if (!el.open || el.matches(':modal') !== canDock() || resizing || closing || composer.isComposing()) return;
+    if (!canDock() && $('dialog:modal')) return;
     resizing = true;
     void settle('layout').then((ok) => {
       resizing = false;
-      if (!ok || !el.open || !el.isConnected || closing || el.matches(':modal') !== wideScreen.matches) return;
-      if (!wideScreen.matches && $('dialog:modal')) return;
+      if (!ok || !el.open || !el.isConnected || closing || el.matches(':modal') !== canDock()) return;
+      if (!canDock() && $('dialog:modal')) return;
       const focused = document.activeElement;
       el.close();
       showNotebook();
@@ -1095,7 +1123,7 @@ function buildNotebook() {
 
   function jump(target) {
     if (!target) return;
-    if (wideScreen.matches) revealAnnotationTarget(target);
+    if (canDock()) revealAnnotationTarget(target);
     else
       close(() => {
         if (direct) direct.scrolled = false;

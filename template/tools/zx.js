@@ -1,8 +1,6 @@
 #!/usr/bin/env node
 'use strict';
-/* 知序写作工具的命令行入口。在课程根目录运行：node template/tools/zx.js <命令>
- * 只有 build 会改讲义（转义代码和公式里的 < 和 &）；check、look、outline、pack、preview 都只读。 */
-const fs = require('fs');
+/* Course authoring CLI. Execute commands from the course root. */
 const path = require('path');
 const { COURSE_FILE, UsageError, isFile, isInside } = require('./lib/files');
 const { checkCourse } = require('./lib/check');
@@ -13,27 +11,41 @@ const { formatReport, focusOn, widthOf, padTo } = require('./lib/report');
 const { formatOutline } = require('./lib/outline');
 const { look, formatLook } = require('./lib/look');
 const { pack } = require('./lib/pack');
-const { readVisual, inspectVisual, visualFigure, writeVisualIntoLesson } = require('./lib/visual');
+const {
+  drawFigure,
+  writeFigureFragment,
+  readVisual,
+  inspectVisual,
+  visualFigure,
+  writeVisualIntoLesson
+} = require('./lib/visual');
 
 const DEFAULT_PORT = 4173;
 const INDENT = ' '.repeat(2);
 const COMMAND_HELP = [
-  ['build [讲...]', '检查并生成 index.html 和 course/data.js；代码和公式里没转义的 < 和 & 会自动改好'],
-  ['check [--json]', '只检查，不写任何文件；--json 输出机器可读的结果'],
-  ['look [讲...] [--shots]', '用本机的 Chrome 或 Edge 把页面排出来，报告看得见的版面问题；--shots 另存截图'],
-  ['outline', '打印课程大纲：各讲的字数与时长、小节、可以引用的编号、已定义的术语'],
-  ['new <名> "<标题>" [--unit N]', '新建一讲并登记到清单，例如 new 05-sorting "排序"；默认登记到最后一个单元'],
-  ['pack', '把整门课导出成一个 HTML（写到 export/ 下），发到手机上用浏览器就能看'],
-  ['preview [--port N]', '本地预览；讲义改动后自动重新生成数据'],
+  ['build [lesson...]', 'Validate lessons, escape code and math, then generate index.html and course/data.js.'],
+  ['check [--json]', 'Validate without writing files. Use --json for machine-readable results.'],
   [
-    'visual <清单.json> [--json] [--emit] [--out 文件] [--into 讲义.html [--id ID]] [--shots 目录]',
-    '检查交互图、回放控件与断言；--emit/--out/--into 通过后输出或写入讲义图件'
+    'look [lesson...] [--shots]',
+    'Check desktop, mobile and print layouts in Chromium. Use --shots to save screenshots.'
   ],
-  ['init <目录> "<标题>" [--id ID]', '用当前这份引擎新建一门空课程；课程标识默认自动生成']
+  [
+    'draw <spec.json> [--out fragment.html] [--into lesson.html] [--json]',
+    'Render wide and compact inline SVGs. Prints the figure by default.'
+  ],
+  ['outline', 'List lessons, word counts, durations, sections, references and terms.'],
+  ['new <slug> "<title>" [--unit N]', 'Create a lesson in the specified unit (default: last unit).'],
+  ['pack', 'Export a standalone offline HTML file to export/.'],
+  ['preview [--port N]', 'Serve a local preview and regenerate the index on refresh.'],
+  [
+    'visual <manifest.json> [--json] [--emit] [--out file] [--into lesson.html [--id ID]] [--shots dir]',
+    'Replay and validate an interactive visual before embedding or exporting it.'
+  ],
+  ['init <directory> "<title>" [--id ID]', 'Create a course with a generated or explicit ID.']
 ];
 const COMMAND_WIDTH = Math.max(...COMMAND_HELP.map(([command]) => widthOf(command))) + 2;
 const USAGE = [
-  '用法：在课程根目录运行 node template/tools/zx.js <命令>',
+  'Usage: node template/tools/zx.js <command> (run from the course root)',
   '',
   ...COMMAND_HELP.map(([command, help]) => INDENT + padTo(command, COMMAND_WIDTH) + help)
 ].join('\n');
@@ -42,14 +54,12 @@ function expectArgCount(args, count) {
   if (args.length !== count) throw new UsageError(USAGE);
 }
 
-/** 从参数里取走一个开关（如 --shots），返回它在不在。 */
 function takeFlag(args, flag) {
   const at = args.indexOf(flag);
   if (at !== -1) args.splice(at, 1);
   return at !== -1;
 }
 
-/** 从参数里取走一个带值的选项（如 --unit 2），返回它的值；没有这个选项时返回 undefined。 */
 function takeOption(args, option) {
   const at = args.indexOf(option);
   if (at === -1) return undefined;
@@ -60,16 +70,15 @@ function takeOption(args, option) {
 function courseRoot() {
   const root = process.cwd();
   if (!isFile(path.join(root, COURSE_FILE))) {
-    throw new UsageError(`当前目录不是课程根目录：找不到 ${COURSE_FILE}`);
+    throw new UsageError(`Not a course directory: missing ${COURSE_FILE}`);
   }
   return root;
 }
 
-/** 命令行里写的讲义名（带不带 .html 都行）对应的文件名。 */
 function lessonFiles(root, names) {
   return names.map((name) => {
     const file = name.endsWith('.html') ? name : `${name}.html`;
-    if (name.startsWith('-') || !isFile(path.join(root, file))) throw new UsageError(`找不到讲义 ${file}`);
+    if (name.startsWith('-') || !isFile(path.join(root, file))) throw new UsageError(`Lesson not found: ${file}`);
     return file;
   });
 }
@@ -85,10 +94,10 @@ function runBuild(args) {
   const done = [];
   if (escaped.length > 0) {
     done.push(
-      `已自动转义代码和公式里的 < 和 &：${escaped.map(({ file, escaped: count }) => `${file} ${count} 处`).join('、')}`
+      `Escaped raw < and & in code and math: ${escaped.map(({ file, escaped: count }) => `${file}: ${count}`).join(', ')}`
     );
   }
-  if (generated.length > 0) done.push(`已生成 ${generated.join('、')}`);
+  if (generated.length > 0) done.push(`Generated ${generated.join(', ')}`);
   console.log([...done, '', formatReport(only.length > 0 ? focusOn(result, only) : result)].join('\n').trimStart());
   return exitCode(result);
 }
@@ -125,8 +134,8 @@ function runNew(args) {
   expectArgCount(args, 2);
   if (unit !== undefined && !/^[1-9]\d*$/.test(unit)) throw new UsageError(USAGE);
   const { file, unitTitle } = createLesson(courseRoot(), args[0], args[1], unit && Number(unit));
-  console.log(`已创建 ${file}，并登记到 ${COURSE_FILE}${unitTitle ? `（单元“${unitTitle}”）` : ''}。`);
-  console.log('写完之后运行 build；写别的讲要引用它时，先看 outline。');
+  console.log(`Created ${file} and registered it in ${COURSE_FILE}${unitTitle ? ` (unit "${unitTitle}")` : ''}.`);
+  console.log('Run build after editing. Use outline to look up cross-references.');
   return 0;
 }
 
@@ -135,16 +144,16 @@ function runPack(args) {
   const { result, file, summary, large } = pack(courseRoot());
   if (!file) {
     console.log(formatReport(result));
-    console.log('有 error，没有导出；上一次导出的文件没有动。');
+    console.log('Export failed validation. The previous export is unchanged.');
     return 1;
   }
-  console.log(`已导出 ${file}（${summary}）`);
+  console.log(`Exported ${file} (${summary})`);
   if (large) {
     console.log(
-      'warning  文件超过 20 MB。单文件整份读进内存，手机上打开会慢，翻页也占内存：把图片、音频和视频压小一些。'
+      'Warning: the export exceeds 20 MB. Compress media to reduce startup time and memory use on mobile devices.'
     );
   }
-  console.log('把这个文件发到手机上，用浏览器打开就是整门课。');
+  console.log('Open the exported HTML file in a Chromium browser to read the course offline.');
   return 0;
 }
 
@@ -160,8 +169,8 @@ function readPort(args) {
 async function runPreview(args) {
   const firstPort = readPort(args);
   const { port } = await startPreview(courseRoot(), firstPort, console.log);
-  console.log(`预览地址：http://127.0.0.1:${port}/`);
-  console.log('改完讲义后刷新页面即可；按 Ctrl+C 停止预览。');
+  console.log(`Preview: http://127.0.0.1:${port}/`);
+  console.log('Refresh after editing a lesson. Press Ctrl+C to stop the preview.');
   return 0;
 }
 
@@ -174,15 +183,30 @@ function runInit(args) {
   const output = [
     formatReport(result),
     '',
-    `已创建课程：${directory}`,
-    `课程标识：${courseId}（读者的学习记录按它存放，定下来以后不要再改）`,
-    '接下来：',
+    `Created course: ${directory}`,
+    `Course ID: ${courseId} (keep this stable to preserve reading records)`,
+    'Next steps:',
     `${INDENT}cd "${args[0]}"`,
     `${INDENT}node template/tools/zx.js preview`,
-    '写作约定见 template/AGENTS.md；新的一讲用 new 创建。'
+    'See template/AGENTS.md for the authoring guide. Use new to add a lesson.'
   ];
   console.log(output.join('\n'));
   return exitCode(result);
+}
+
+function runDraw(args) {
+  const out = takeOption(args, '--out');
+  const into = takeOption(args, '--into');
+  const json = takeFlag(args, '--json');
+  expectArgCount(args, 1);
+  try {
+    const result = drawFigure(courseRoot(), args[0], { out, into });
+    console.log(!json && result.figure ? result.figure : JSON.stringify(result));
+    return 0;
+  } catch (error) {
+    console.log(JSON.stringify({ ok: false, error: error.message }));
+    return 1;
+  }
 }
 
 async function runVisual(args) {
@@ -197,9 +221,10 @@ async function runVisual(args) {
   expectArgCount(args, 1);
   const root = courseRoot();
   const images = shots && path.resolve(root, shots);
-  if (images && !isInside(root, images)) throw new UsageError('截图目录应位于当前课程中');
+  if (images && !isInside(root, images))
+    throw new UsageError('The screenshot directory must be inside the course directory');
   const outFile = out && path.resolve(root, out);
-  if (outFile && !isInside(root, outFile)) throw new UsageError('输出文件应位于当前课程中');
+  if (outFile && !isInside(root, outFile)) throw new UsageError('The output file must be inside the course directory');
   try {
     const item = readVisual(root, args[0], { inlineLibs });
     const wantFigure = emit || Boolean(outFile) || Boolean(into);
@@ -207,10 +232,7 @@ async function runVisual(args) {
     const { snapshot, ...publicReport } = report;
     const figureId = targetId || `visual-${item.id}`;
     const figure = wantFigure && report.ok ? visualFigure(item, { snapshot, id: figureId }) : null;
-    if (figure && outFile) {
-      fs.mkdirSync(path.dirname(outFile), { recursive: true });
-      fs.writeFileSync(outFile, `${figure}\n`, 'utf8');
-    }
+    if (figure && outFile) writeFigureFragment(root, out, figure, into);
     if (figure && into) {
       writeVisualIntoLesson(root, into, figure, figureId);
     }
@@ -246,17 +268,18 @@ const COMMANDS = new Map([
   ['pack', runPack],
   ['preview', runPreview],
   ['visual', runVisual],
+  ['draw', runDraw],
   ['init', runInit]
 ]);
 
-/** 执行命令，返回退出码：0 通过，1 课程里有问题。用法或环境问题抛出 UsageError。 */
+/* Return 0 on success, 1 on validation failure and 2 for usage or environment errors. */
 async function main([command = 'help', ...args]) {
   if (command === 'help') {
     console.log(USAGE);
     return 0;
   }
   const run = COMMANDS.get(command);
-  if (!run) throw new UsageError(`不认识的命令：${command}\n\n${USAGE}`);
+  if (!run) throw new UsageError(`Unknown command: ${command}\n\n${USAGE}`);
   return run(args);
 }
 

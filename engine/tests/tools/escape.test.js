@@ -1,5 +1,5 @@
 'use strict';
-/* 自动转义：代码与公式里的 < 和 &。只动这两种字符，别的一个字节都不改。 */
+
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
@@ -16,7 +16,7 @@ const examples = [...agents.matchAll(/^```html\n([\s\S]*?)\n```$/gm)].map((match
   match[1].startsWith('<!doctype') ? `${match[1]}\n` : fragmentPage(match[1])
 );
 
-test('转义代码块、行内代码和公式里的 < 与 &；已经写对的字符引用不动', () => {
+test('Escape code and math while preserving valid entities', () => {
   const before = fragmentPage(
     lines(
       code('cpp', ['std::vector<int> v;', 'if (a < b && c) x = &y;', 'a &lt; b &amp;&amp; c &copy; &#60;']),
@@ -40,11 +40,11 @@ test('转义代码块、行内代码和公式里的 < 与 &；已经写对的字
   const escaped = escapeSource(before);
   assert.equal(escaped.text, after);
   assert.equal(escaped.marks.length, 11);
-  // 每个记号都指着原文里一个 < 或 &
+
   assert.ok(escaped.marks.every(({ offset }) => '<&'.includes(before[offset])));
 });
 
-test('build 之后 vector<int> 不再报错；第二次 build 什么都不改', () => {
+test('Escaping C++ templates is idempotent', () => {
   const root = makeCourse({
     'lesson.html': fragmentPage(lines(code('cpp', ['std::vector<int> v;']), '<p>行内 <code>a < b</code>。</p>'))
   });
@@ -54,7 +54,7 @@ test('build 之后 vector<int> 不再报错；第二次 build 什么都不改', 
   assert.deepEqual(build(root).escaped, []);
 });
 
-test('漏写结束标签的代码不动，留给检查去报告', () => {
+test('Leave unclosed code blocks for the validator', () => {
   const reopened = fragmentPage(
     lines('<p>用 <code>x 表示。</p>', '<p>再看 <code>y</code> 与 <span class="math">a<span>b</span></span></p>')
   );
@@ -63,14 +63,14 @@ test('漏写结束标签的代码不动，留给检查去报告', () => {
   assert.deepEqual(escapeSource(unterminated), { text: unterminated, marks: [] });
 });
 
-test('不是代码也不是公式的地方不转义', () => {
+test('Do not escape ordinary prose', () => {
   const page = fragmentPage(
     lines('<p>正文 a < b 与 R&D</p>', '<pre data-lang="text">没有 code 的 a < b</pre>', '<p class="math">a < b</p>')
   );
   assert.deepEqual(escapeSource(page), { text: page, marks: [] });
 });
 
-test('契约里的示例都已经转义好了；转义是幂等的', () => {
+test('Documented examples need no escaping', () => {
   assert.ok(examples.length >= 15);
   for (const example of examples) assert.deepEqual(escapeSource(example), { text: example, marks: [] });
   const messy = fragmentPage(lines('<p>a <code>x<y && z</code></p>', code('c', ['a<b;', 'c&d;'])));
@@ -78,7 +78,7 @@ test('契约里的示例都已经转义好了；转义是幂等的', () => {
   assert.deepEqual(escapeSource(once.text), { text: once.text, marks: [] });
 });
 
-test('只改需要改的文件；CRLF、BOM 和缩进原样保留', () => {
+test('Preserve CRLF, BOM and indentation', () => {
   const clean = fragmentPage('<p>干净的一讲。</p>');
   const windows = String.fromCharCode(0xfeff) + fragmentPage(`   ${code('cpp', ['a<b;'])}`).replace(/\n/g, '\r\n');
   const root = makeCourse({ 'a.html': clean, 'b.html': windows });
@@ -89,7 +89,7 @@ test('只改需要改的文件；CRLF、BOM 和缩进原样保留', () => {
   assert.equal(fs.readFileSync(path.join(root, 'a.html'), 'utf8'), clean);
 });
 
-test('没有登记的页面也会转义；首页不动', () => {
+test('Escape unregistered pages without changing the index', () => {
   const index = '<div>\n<code>a<b</code>：首页由工具生成，不归转义管\n</div>\n';
   const root = makeCourse({
     'course/course.js':

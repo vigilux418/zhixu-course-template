@@ -1,13 +1,10 @@
-/* 知序 · 版面骨架：页眉、目录栏、正文栏与页边 */
+/* Reader grid and navigation. */
 
-/* 脚本接管期间先不显示，避免版面跳动；启动完成或失败时，加载器和运行时会去掉这个类。
- * 用 display: none，不用 visibility: hidden：后者照样要排版。不是每个内核都会等脚本做完才排第一帧，
- * 不等的那些会先给作者写的原样排一遍版，引擎改完再排一遍。页面不占版面，这头一遍就省掉了 */
+/* Suppress intermediate layouts during startup. The loader restores visibility on success and failure. */
 html.zx-js.zx-loading body {
   display: none;
 }
 
-/* 翻页：旧页面留到新页面的第一帧，再交叉淡入 */
 @view-transition {
   navigation: auto;
 }
@@ -40,7 +37,6 @@ html.zx-js body {
   translate: 0;
 }
 
-/* “跳到正文”把焦点交给整块正文：这不是一个要让读者看见的控件，不画焦点框 */
 main:focus-visible,
 .zx-home:focus-visible {
   outline: none;
@@ -56,7 +52,6 @@ main:focus-visible,
   font-weight: 700;
 }
 
-/* —— 通用控件 —— */
 .zx-icon {
   width: 20px;
   height: 20px;
@@ -90,7 +85,6 @@ main:focus-visible,
   color: var(--ink);
 }
 
-/* 手指点按：图标按钮看上去不变，能点到的范围扩到 44 像素；文字按钮直接加高 */
 @media (pointer: coarse) {
   .zx-tool::after {
     content: '';
@@ -143,7 +137,6 @@ main:focus-visible,
   background: var(--accent-strong);
 }
 
-/* —— 页眉 —— */
 .zx-header {
   position: fixed;
   inset: 0 0 auto;
@@ -187,7 +180,6 @@ html.zx-away .zx-header:not(:focus-within) {
   white-space: nowrap;
 }
 
-/* 书眉：读过标题之后，页眉中间显示当前讲与小节；点击回到顶部 */
 .zx-running {
   flex: 1;
   min-width: 0;
@@ -202,7 +194,7 @@ html.zx-away .zx-header:not(:focus-within) {
   white-space: nowrap;
   cursor: pointer;
   opacity: 0;
-  visibility: hidden; /* 看不见的时候也不能被 Tab 选中 */
+  visibility: hidden;
   transition:
     opacity var(--dur-2),
     visibility var(--dur-2);
@@ -234,10 +226,9 @@ html.zx-past .zx-running {
   height: 2px;
   background: var(--accent);
   transform-origin: 0 0;
-  scale: 0 1; /* 读到哪儿，线就长到哪儿：shell.js 滚动时改这个值 */
+  scale: 0 1;
 }
 
-/* —— 目录栏 —— */
 .zx-side {
   display: none;
 }
@@ -291,11 +282,11 @@ html.zx-past .zx-running {
 }
 
 .zx-nav-link[aria-current='page'] {
-  color: var(--ink);
+  color: var(--accent-strong);
+  background: var(--accent-wash);
   font-weight: 700;
 }
 
-/* 读完的讲次带一枚小印 */
 .zx-nav-link.is-done::after,
 .zx-row.is-done > .zx-row-m::before {
   content: '';
@@ -307,7 +298,7 @@ html.zx-past .zx-running {
   border-radius: var(--r-0);
   background: var(--seal);
   rotate: -8deg;
-  print-color-adjust: exact; /* 首页打印出来，读过的讲次照样带着小印 */
+  print-color-adjust: exact;
 }
 
 .zx-toc {
@@ -318,7 +309,7 @@ html.zx-past .zx-running {
 .zx-toc a {
   display: block;
   margin-left: -1px;
-  padding: var(--s-1) var(--s-2) var(--s-1) calc(var(--s-4) - var(--bar));
+  padding: 0.48em var(--s-2) 0.48em calc(var(--s-4) - var(--bar));
   border-left: var(--bar) solid transparent;
   color: var(--muted);
   font-size: var(--ui-sm);
@@ -327,6 +318,7 @@ html.zx-past .zx-running {
 }
 
 .zx-toc a:hover {
+  background: var(--wash);
   color: var(--ink);
 }
 
@@ -336,12 +328,11 @@ html.zx-past .zx-running {
   font-weight: 700;
 }
 
-/* —— 正文栏 —— */
 html.zx-js main {
-  position: relative; /* 停靠的笔记面板按这个网格的栏来定位 */
+  position: relative;
   display: grid;
   grid-template-columns: minmax(var(--s-5), 1fr) minmax(0, var(--measure)) minmax(var(--s-5), 1fr);
-  padding-block: var(--s-5) var(--s-8); /* 手机上页眉下面少留一些：第一节的标题要落在第一屏里 */
+  padding-block: var(--s-5) var(--s-8);
 }
 
 html.zx-js main > * {
@@ -391,8 +382,7 @@ html.zx-js main > * {
   }
 }
 
-/* 宽屏：正文右侧留出页边，小节里普通段落的旁注一直排在里面；小节编号悬挂在左侧。
- * 笔记停靠时页边归它，这些旁注和别处的一样收进浮层。“没有停靠着”这个条件用 :where() 包起来，不抬高选择器的优先级。 */
+/* Wide layouts reserve the right margin for sidenotes and the left gutter for section numbers. */
 @media (min-width: 1000px) {
   html.zx-js main {
     grid-template-columns:
@@ -410,14 +400,13 @@ html.zx-js main > * {
     margin-right: 0.5em;
   }
 
-  /* 章首页：讲次是一个大号的数字，和小节编号一样悬挂在标题左侧，“第 4 讲”几个字让给它。
-   * 它排在标题第一行的行首，基线自然和标题对齐；宽度和负的外边距相抵，不占地方；行高是零，不撑高这一行 */
+  /* Negative margins align the first baseline without reducing the title's available width. */
   h1[data-num]::before {
     content: attr(data-num);
     display: inline-block;
     width: 3em;
     margin: 0 0.22em 0 -3.22em;
-    color: var(--muted);
+    color: var(--accent);
     font-size: var(--t-numeral);
     font-weight: 400;
     line-height: 0;
@@ -453,13 +442,11 @@ html.zx-js main > * {
     font-weight: 700;
   }
 
-  /* 正文栏里放不下的表格、代码和图伸进页边（figures.js 量出来的）。旁边已经有旁注的话，排到旁注下面 */
   :where(html:not(:has(.zx-dock > dialog[open]:not(:modal)))) .zx-wide {
     clear: right;
     margin-right: calc(-1 * (var(--note-w) + var(--note-gap)));
   }
 
-  /* 鼠标移到序号上，或者键盘选中它：页边里对应的那条旁注变深 */
   .zx-ref:is(:hover, :focus-within) + .zx-note--margin:not(:popover-open) {
     color: var(--ink);
   }
@@ -476,7 +463,8 @@ html.zx-js main > * {
     top: var(--header-h);
     display: block;
     height: calc(100dvh - var(--header-h));
-    padding: var(--s-5) var(--s-3) var(--s-7) var(--s-4);
+    padding: var(--s-6) var(--s-4) var(--s-7) var(--s-4);
+    border-inline-end: 1px solid var(--rule);
     overflow-y: auto;
     overscroll-behavior: contain;
     scrollbar-width: thin;

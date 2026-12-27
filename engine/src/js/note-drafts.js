@@ -28,7 +28,7 @@ const NON_SETEXT_LEADER =
 const DEF_FOOTNOTE_RE = /^( {0,3})\[\^([^\]\s]+)\]:(.*)$/;
 const DEF_REF_RE = /^( {0,3})\[((?!\^)(?:\\.|[^\]\\])+)\]:([ \t]*\S.*)$/;
 const DEF_REF_HEAD_RE = /^( {0,3})\[((?!\^)(?:\\.|[^\]\\])+)\]:([ \t]*)$/;
-/** CommonMark 0.31.2 §4.6 第 1–5 类可跨空行 HTML 块起止规则。 */
+
 const HTML_BLOCK_RULES = [
   { open: /^ {0,3}<(?:pre|script|style|textarea)(?:$|[\t >])/i, close: /<\/(?:pre|script|style|textarea)>/i },
   { open: /^ {0,3}<!--/, close: /-->/ },
@@ -91,12 +91,7 @@ function replaceOutsideInlineCode(line, transform) {
   return out + transform(line.slice(plainStart));
 }
 
-/**
- * 隔离单条 Markdown 正文（C5）：
- * 1. 未闭合围栏用更长 ~~~markdown 整条包裹，避免吞掉后续条目；
- * 2. 将正文中的 ATX / Setext 标题整体下移到 baseDepth 之下（封顶 H6）；
- * 3. 当提供 scopeId 时，对条目内定义的引用链接 [id]: 与脚注 [^id]: 做命名空间消歧。
- */
+/* Protect successive entries in a merged Markdown export from unclosed blocks in earlier entries. */
 export function isolateMarkdownBody(raw, baseDepth = 2, scopeId = '') {
   const astIsolate = globalThis.ZHIXU?.noteEditor?.isolateMarkdown;
   if (typeof astIsolate === 'function') return astIsolate(raw, baseDepth, scopeId);

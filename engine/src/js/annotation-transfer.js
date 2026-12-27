@@ -30,7 +30,7 @@ export function createAnnotationTransfer({ message, ready, refresh, signal, expo
     try {
       await action();
     } catch (error) {
-      message(`未完成批注操作。${error.message || '浏览器无法访问批注存储。'}`);
+      message(`Annotation operation failed. ${error.message || 'Storage is unavailable.'}`);
     } finally {
       busy = false;
     }

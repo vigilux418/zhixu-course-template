@@ -1,12 +1,11 @@
 import { h } from './dom.js';
 
-/** 按本机 Typora 1.14.18 方向计算升降级后的标题级别（0 表示正文段落）。 */
+/* Heading promotion and demotion follow the desktop Typora shortcuts. */
 function nextHeadingLevel(current, direction) {
   if (direction === 'heading-up') return current === 0 ? 6 : Math.max(1, current - 1);
   return current === 0 || current === 6 ? 0 : current + 1;
 }
 
-/** 允许网页、邮箱与课程内相对/锚点链接（与 noteEditor.linkAllowed 对齐）。 */
 export function isAllowedNoteLink(address) {
   const raw = String(address ?? '').trim();
   if (!raw || /[\u0000-\u0020\u007f<>]/.test(raw)) return false;
@@ -19,6 +18,7 @@ export function isAllowedNoteLink(address) {
 export function noteShortcut(event) {
   if (event.isComposing || event.keyCode === 229) return undefined;
   const key = event.key.toLowerCase();
+  const physical = event.code?.replace(/^(?:Key|Digit)/, '').toLowerCase();
   const mod = event.ctrlKey || event.metaKey;
   if (event.altKey && event.shiftKey && !mod) {
     if (key === 't' || event.code === 'KeyT') return 'table';
@@ -26,33 +26,50 @@ export function noteShortcut(event) {
     if (key === 'm' || event.code === 'KeyM') return 'inline-math';
     return undefined;
   }
+  if (mod && event.altKey && !event.shiftKey && !event.getModifierState?.('AltGraph')) {
+    if (physical === 'p') return 'preview';
+    if (/^[0-6]$/.test(physical)) return `heading-${physical}`;
+  }
   if (!mod || event.altKey) return undefined;
   if (!event.shiftKey) {
+    if (event.code === 'Slash') return 'mode';
     if (/^[0-6]$/.test(key)) return `heading-${key}`;
     if (event.code === 'Backslash' || key === '\\') return 'clear-format';
-    return {
-      '/': 'mode',
-      k: 'link',
-      t: 'table',
-      b: 'bold',
-      i: 'italic',
-      s: 'save',
-      '=': 'heading-up',
-      '-': 'heading-down'
-    }[key];
+    return (
+      {
+        '/': 'mode',
+        k: 'link',
+        t: 'table',
+        b: 'bold',
+        i: 'italic',
+        s: 'save',
+        '=': 'heading-up',
+        '-': 'heading-down'
+      }[key] ?? { b: 'bold', i: 'italic', k: 'link', s: 'save' }[physical]
+    );
   }
+  const shifted = { k: 'code', m: 'math', q: 'quote', h: 'hr' };
   return (
-    { k: 'code', m: 'math', q: 'quote', h: 'hr' }[key] ??
+    shifted[key] ??
+    shifted[physical] ??
     { BracketLeft: 'ordered', BracketRight: 'unordered', Backquote: 'inline-code' }[event.code]
   );
 }
 
 const insertionCommands = [
+  ['bold', '加粗', 'Ctrl+B', true],
+  ['italic', '斜体', 'Ctrl+I', true],
+  ['inline-code', '行内代码', 'Ctrl+Shift+`', true],
   ['link', '链接', 'Ctrl+K', true],
   ['inline-math', '行内公式', 'Alt+Shift+M', true],
   ['strike', '删除线', 'Alt+Shift+5', true],
   ['clear-format', '清除格式', 'Ctrl+\\', true],
-  ['table', '表格', 'Alt+Shift+T / Ctrl+T', false],
+  ['heading-0', '正文', 'Ctrl+Alt+0', false],
+  ...[1, 2, 3, 4, 5, 6].map((level) => [`heading-${level}`, `标题 ${level}`, `Ctrl+Alt+${level}`, false]),
+  ['quote', '引用', 'Ctrl+Shift+Q', false],
+  ['ordered', '有序列表', 'Ctrl+Shift+[', false],
+  ['unordered', '无序列表', 'Ctrl+Shift+]', false],
+  ['table', '表格', 'Alt+Shift+T', false],
   ['code', '代码块', 'Ctrl+Shift+K', false],
   ['math', '公式块', 'Ctrl+Shift+M', false],
   ['hr', '分隔线', 'Ctrl+Shift+H', false],
@@ -99,7 +116,7 @@ export function insertionToolbar(apply, insertLink, restoreFocus, editorPrefs = 
         return button;
       })
     : [];
-  const summary = h('summary', null, '插入');
+  const summary = h('summary', { title: '格式、插入与快捷键' }, '插入');
   const choices = h(
     'details.zx-note-insert',
     null,
@@ -114,9 +131,11 @@ export function insertionToolbar(apply, insertLink, restoreFocus, editorPrefs = 
             type: 'button',
             'data-note-command': command,
             'data-inline-safe': inline ? '1' : '0',
-            title: hint || label
+            'aria-label': label,
+            title: hint ? `${label}  ${hint}` : label
           },
-          label
+          label,
+          hint && h('kbd', { 'aria-hidden': 'true' }, hint)
         );
         button.addEventListener('click', () => {
           choices.open = false;
@@ -127,6 +146,18 @@ export function insertionToolbar(apply, insertLink, restoreFocus, editorPrefs = 
       prefButtons
     )
   );
+  let menuEvents;
+  choices.addEventListener('toggle', () => {
+    menuEvents?.abort();
+    if (!choices.open) return;
+    menuEvents = new AbortController();
+    const closeOutside = (e) => {
+      if (!choices.contains(e.target)) closeChoices();
+    };
+    for (const type of ['pointerdown', 'focusin']) {
+      document.addEventListener(type, closeOutside, { capture: true, signal: menuEvents.signal });
+    }
+  });
   function closeLink(refocus = false) {
     if (linkForm.hidden) return false;
     linkForm.hidden = true;
@@ -177,69 +208,109 @@ export function insertionToolbar(apply, insertLink, restoreFocus, editorPrefs = 
 }
 
 function stripInlineFormatting(text) {
-  return text.replace(/\[([^\]]+)\]\((?:<[^>]+>|[^)]+)\)/g, '$1').replace(/(\*\*|__|~~|\*|_|`)/g, '');
+  return text
+    .replace(/(?<!\\)\[([^\]]+)\]\((?:<[^>]+>|[^)]+)\)/g, '$1')
+    .replace(/(?<!\\)(\*{1,3}|~~|==|`+)(?=\S)(.+?)(?<!\s)\1/g, '$2')
+    .replace(/(?<![\\\p{L}\p{N}])(_{1,2})(?=\S)(.+?)(?<!\s)\1(?![\p{L}\p{N}])/gu, '$2');
 }
 
-/** 计算源码模式下的替换区间与文本（供 textarea 回退与 CodeMirror 6 源码编辑器共用）。 */
+function formatLines(value, start, end, command) {
+  const from = value.slice(0, start).lastIndexOf('\n') + 1;
+  const until = value.indexOf('\n', end > start && value[end - 1] === '\n' ? end - 1 : end);
+  const to = until < 0 ? value.length : until;
+  const lines = value.slice(from, to).split('\n');
+  const prefixes = { quote: /^> ?/, ordered: /^\d+[.)] +/, unordered: /^[-*+] +/ };
+  const prefix = prefixes[command];
+  const toggleOff = prefix && lines.every((line) => !line.trim() || prefix.test(line.trimStart()));
+  let number = 0;
+  const replacement = lines
+    .map((line) => {
+      if (!line.trim() && lines.length > 1) return line;
+      const indent = line.match(/^\s*/)[0];
+      const body = line.slice(indent.length);
+      if (command === 'clear-format') return indent + stripInlineFormatting(body.replace(/^#{1,6} /, ''));
+      if (prefix) {
+        if (toggleOff && body) return indent + body.replace(prefix, '');
+        if (command === 'quote') return indent + '> ' + body;
+        return indent + (command === 'ordered' ? `${++number}. ` : '- ') + body.replace(/^(?:\d+[.)]|[-*+]) +/, '');
+      }
+      const current = body.match(/^(#{1,6}) /)?.[1].length ?? 0;
+      const level = /^heading-(up|down)$/.test(command) ? nextHeadingLevel(current, command) : Number(command.slice(8));
+      return indent + (level ? '#'.repeat(level) + ' ' : '') + body.replace(/^#{1,6} /, '');
+    })
+    .join('\n');
+  const caret = Math.max(0, replacement.length - (to - end));
+  return { from, to, replacement, anchor: start === end ? caret : 0, head: start === end ? caret : replacement.length };
+}
+
 export function computeSourceEdit(value, start, end, command, address) {
   const selected = value.slice(start, end);
-  const fence = (language, body) => {
-    let length = 3;
-    for (const [run] of selected.matchAll(/~+/g)) length = Math.max(length, run.length + 1);
-    const delimiter = '~'.repeat(length);
-    return `\n\n${delimiter}${language}\n${body}\n${delimiter}\n\n`;
-  };
-  const inline = {
-    bold: `**${selected || '文字'}**`,
-    italic: `*${selected || '文字'}*`,
-    strike: `~~${selected || '文字'}~~`,
-    'inline-code': '\x60' + (selected || 'code') + '\x60',
-    'inline-math': '$' + (selected || 'x') + '$',
-    'clear-format': selected ? stripInlineFormatting(selected) : undefined,
-    link: `[${(selected || address || '').replace(/[\\[\]]/g, '\\$&')}](<${address}>)`
-  };
-  const block = {
-    table: '\n\n| 列 1 | 列 2 |\n| --- | --- |\n|  |  |\n\n',
-    code: fence('', selected),
-    math: `\n\n$$\n${selected}\n$$\n\n`,
-    hr: '\n\n---\n\n',
-    mermaid: fence('mermaid', 'flowchart LR\n  A[开始] --> B[完成]'),
-    quote: selected
-      .split('\n')
-      .map((line) => `> ${line}`)
-      .join('\n'),
-    ordered: selected
-      .split('\n')
-      .map((line, index) => `${index + 1}. ${line}`)
-      .join('\n'),
-    unordered: selected
-      .split('\n')
-      .map((line) => `- ${line}`)
-      .join('\n')
-  };
-  let from = start;
-  let to = end;
-  let replacement = inline[command] ?? block[command];
-  if (command === 'clear-format' && !selected) {
-    from = value.lastIndexOf('\n', start - 1) + 1;
-    const lineEnd = value.indexOf('\n', end);
-    to = lineEnd < 0 ? value.length : lineEnd;
-    replacement = stripInlineFormatting(value.slice(from, to).replace(/^#{1,6} /, ''));
+  if (
+    command.startsWith('heading-') ||
+    ['ordered', 'unordered', 'quote'].includes(command) ||
+    (command === 'clear-format' && !selected)
+  )
+    return formatLines(value, start, end, command);
+  const edit = (from, to, replacement, anchor = 0, head = replacement.length) => ({
+    from,
+    to,
+    replacement,
+    anchor,
+    head
+  });
+  const marks = { bold: '**', italic: '*', strike: '~~', 'inline-code': '`', 'inline-math': '$' };
+  if (Object.hasOwn(marks, command)) {
+    if (selected.includes('\n')) return null;
+    let mark = marks[command];
+    if (command === 'inline-code') {
+      const longest = selected.match(/`+/g)?.reduce((n, run) => Math.max(n, run.length), 0) ?? 0;
+      mark = '`'.repeat(longest + 1);
+    }
+    const len = mark.length;
+    if (
+      start >= len &&
+      value.slice(start - len, start) === mark &&
+      value.slice(end, end + len) === mark &&
+      !(command === 'italic' && value[start - 2] === '*' && value[end + 1] === '*')
+    ) {
+      return edit(start - len, end + len, selected);
+    }
+    if (
+      selected.length > 2 * len &&
+      selected.startsWith(mark) &&
+      selected.endsWith(mark) &&
+      !(command === 'italic' && selected.startsWith('**'))
+    )
+      return edit(start, end, selected.slice(len, -len));
+    const pad = command === 'inline-code' && /^`|`$/.test(selected) ? ' ' : '';
+    const content = selected.trim() || selected;
+    const left = selected.slice(0, selected.indexOf(content)) + mark + pad;
+    const right = pad + mark + selected.slice(selected.indexOf(content) + content.length);
+    return edit(start, end, left + content + right, left.length, left.length + content.length);
   }
-  if (command.startsWith('heading-')) {
-    from = value.lastIndexOf('\n', start - 1) + 1;
-    const lineEnd = value.indexOf('\n', end);
-    to = lineEnd < 0 ? value.length : lineEnd;
-    const line = value.slice(from, to);
-    const match = line.match(/^(#{1,6}) /);
-    const current = match ? match[1].length : 0;
-    const level =
-      command === 'heading-up' || command === 'heading-down'
-        ? nextHeadingLevel(current, command)
-        : Number(command.slice(8));
-    replacement = (level ? '#'.repeat(level) + ' ' : '') + line.replace(/^#{1,6} /, '');
+  if (command === 'clear-format') return edit(start, end, stripInlineFormatting(selected));
+  if (command === 'link') {
+    const label = (selected || address || '').replace(/[\\[\]]/g, '\\$&');
+    return edit(start, end, `[${label}](<${address}>)`, 1, 1 + label.length);
   }
-  return replacement === undefined ? null : { from, to, replacement };
+  const fence = '~'.repeat((selected.match(/~+/g) ?? []).reduce((length, run) => Math.max(length, run.length + 1), 3));
+  const before = value.slice(0, start);
+  const after = value.slice(end);
+  const pad = before ? '\n'.repeat(2 - Math.min(2, before.match(/\n*$/)[0].length)) : '';
+  const tail = after ? '\n'.repeat(2 - Math.min(2, after.match(/^\n*/)[0].length)) : '';
+  const blocks = {
+    code: [fence + '\n', selected, '\n' + fence],
+    math: ['$$\n', selected, '\n$$'],
+    mermaid: [fence + 'mermaid\n', selected || 'flowchart LR\n  A[开始] --> B[完成]', '\n' + fence],
+    table: ['| ', '列 1', ' | 列 2 |\n| --- | --- |\n|  |  |'],
+    hr: ['---\n\n', '', '']
+  };
+  if (!Object.hasOwn(blocks, command)) return null;
+  const [prefix, body, suffix] = blocks[command];
+  const left = pad + prefix;
+
+  if (selected && ['hr', 'table'].includes(command)) return computeSourceEdit(value, end, end, command, address);
+  return edit(start, end, left + body + suffix + tail, left.length, left.length + body.length);
 }
 
 export function insertSourceCommand(area, command, address) {
@@ -251,5 +322,6 @@ export function insertSourceCommand(area, command, address) {
     area.setRangeText(edit.replacement, edit.from, edit.to, 'end');
     area.dispatchEvent(new Event('input', { bubbles: true }));
   }
+  area.setSelectionRange(edit.from + edit.anchor, edit.from + edit.head);
   return true;
 }

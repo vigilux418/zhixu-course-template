@@ -1,6 +1,4 @@
-/* 入口：搭外壳、渲染首页或一讲、绑定快捷键和打印，最后放行显示。
- * 它是“解析完再执行、执行完才画第一帧”的脚本：这里同步做完的事，读者在第一帧就能看到。
- * 单文件里换页也从这里走（boot.js）：搜索、设置、快捷键、打印跟着整个会话，只建一次；别的每一页重搭。 */
+/* Reader entry point. The shell persists across packed navigation. */
 
 import { $, $$, h, refreshScrollers, root } from './dom.js';
 import { course, lessonName, lessons, page } from './course.js';
@@ -31,11 +29,9 @@ function boot() {
   return mount(() => turnSerial === 0);
 }
 
-/* 装配一次只做一趟。装配期间又换了地址，跳过排队的旧请求，只有最新一趟能就位。 */
 let switching;
 let turnSerial = 0;
 
-/** 单文件里换到 file 这一页（地址变了，或者记录整份换掉了要重搭）。 */
 function switchTo(file) {
   rememberNotebook();
   const serial = ++turnSerial;
@@ -52,10 +48,7 @@ function switchTo(file) {
     });
 }
 
-/**
- * 把这一页改完，再放行，放行之后才“就位”（滚到该在的地方、量目录栏）：放行之前页面不占版面，量不出东西。
- * 放行和就位是一口气做完的，中间浏览器没有机会把半成品画出来。
- */
+/* Reveal the fully enhanced lesson before measuring anchors and restoring scroll position. */
 async function mount(current) {
   buildHeader({ search, settings, notes: page.home ? null : toggleNotes });
   const settle = page.home ? renderHome() : await renderLesson();
@@ -69,7 +62,6 @@ async function mount(current) {
   }
 }
 
-/** 先排一次版，浏览器才知道这一页要用哪些字体；等它们都到了，页面才算最终状态，再量要伸进页边的块。 */
 async function measure() {
   void document.body.offsetHeight;
   await document.fonts.ready;
@@ -77,9 +69,7 @@ async function measure() {
   refreshScrollers();
 }
 
-/** 单键快捷键。输入文字时、浮层打开时都不响应；Ctrl/⌘ K 任何时候都能唤出搜索。 */
 function bindKeys() {
-  // 首页的 ] 就是“开始阅读 / 继续阅读”。现在是哪一页，要看按下的那一刻：单文件里换页不重新运行这里
   const forward = () => (page.home ? $('.zx-cover-go').click() : go(1));
   const keys = { '/': search, n: toggleNotes, '[': () => go(-1), ']': forward };
 
@@ -106,11 +96,9 @@ function go(offset) {
   if (target) ZHIXU.go(target.file);
 }
 
-/** 打印：备好页眉的文字；打印前换成浅色并展开所有折叠内容，打印后恢复原样。 */
 function bindPrint() {
   let restore;
   addEventListener('beforeprint', () => {
-    // 打印稿的页眉（print.css 里的页边框）：课程名，和这一讲的名字。首页和没有登记的页面没有后一样
     const lesson = page.lesson ? `${lessonName(page.lesson)}　${page.lesson.title}` : '';
     root.style.setProperty('--print-course', JSON.stringify(course.title));
     root.style.setProperty('--print-lesson', JSON.stringify(lesson));
@@ -119,7 +107,7 @@ function bindPrint() {
     const folds = $$('details').map((details) => ({ details, open: details.open, name: details.getAttribute('name') }));
     root.dataset.theme = 'light';
     for (const { details } of folds) {
-      details.removeAttribute('name'); // 同名的一组一次只能开一个：先解除分组，才能全部展开
+      details.removeAttribute('name');
       details.open = true;
     }
     restore = () => {
@@ -133,7 +121,6 @@ function bindPrint() {
   addEventListener('afterprint', () => restore());
 }
 
-// 从“后退”的缓存里恢复出来的页面是旧的：别的页面可能已经改过学习记录
 addEventListener('pageshow', (event) => {
   if (event.persisted) rebuild();
 });

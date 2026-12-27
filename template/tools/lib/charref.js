@@ -1,9 +1,6 @@
 'use strict';
-/* 字符引用（&name;、&#123;、&#x1F;）的识别与解码。
- * 命名引用只收 HTML 4 的全部名字，外加 ASCII 标点的名字；其余名字一律当作无效引用。
- * 这样只要检查通过，这里解码出的文字就与浏览器里显示的完全一致。 */
+/* Decode named and numeric references while retaining source offsets. */
 
-// 码位连续的名字：从起始码位起依次排列。
 const RUNS = [
   [0xa0, 'nbsp iexcl cent pound curren yen brvbar sect uml copy ordf laquo not shy reg macr'],
   [0xb0, 'deg plusmn sup2 sup3 acute micro para middot cedil sup1 ordm raquo frac14 frac12 frac34 iquest'],
@@ -20,7 +17,6 @@ const RUNS = [
   [0x2308, 'lceil rceil lfloor rfloor']
 ];
 
-// 零散的名字，写成"名字:十六进制码位"。
 const SINGLES = [
   'quot:22 amp:26 apos:27 lt:3C gt:3E',
   'Tab:9 NewLine:A excl:21 num:23 dollar:24 percnt:25 lpar:28 rpar:29 ast:2A plus:2B comma:2C',
@@ -52,8 +48,6 @@ for (const pair of SINGLES.join(' ').split(' ')) {
 
 const CHAR_REF = /&(?:#(\d+)|#[xX]([0-9a-fA-F]+)|([a-zA-Z][a-zA-Z0-9]*));/y;
 
-// 浏览器并不按字面解码所有编号：0、代理区和超出范围的值变成 U+FFFD，
-// 0x80–0x9F 按 Windows-1252 改写。这些都当作无效引用。
 function numericValue(codePoint) {
   const literal =
     codePoint > 0 &&
@@ -63,7 +57,6 @@ function numericValue(codePoint) {
   return literal ? String.fromCodePoint(codePoint) : undefined;
 }
 
-/** text 在 index 处若是一个有效的字符引用，返回它的长度和解码结果；否则返回 null。 */
 function matchCharRef(text, index) {
   CHAR_REF.lastIndex = index;
   const match = CHAR_REF.exec(text);
@@ -73,7 +66,6 @@ function matchCharRef(text, index) {
   return value === undefined ? null : { length: whole.length, value };
 }
 
-/** 解码 raw 里的字符引用；每遇到一个无效的 & 就调用 onInvalid(它在 raw 里的下标)。 */
 function decodeCharRefs(raw, onInvalid) {
   let decoded = '';
   let done = 0;

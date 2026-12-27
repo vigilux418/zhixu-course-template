@@ -1,7 +1,8 @@
 import { Compartment, EditorState } from '@codemirror/state';
 import { EditorView, drawSelection, keymap, lineNumbers } from '@codemirror/view';
-import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
+import { defaultKeymap, history, historyKeymap, indentMore, indentLess } from '@codemirror/commands';
 import { bracketMatching, indentOnInput } from '@codemirror/language';
+import { insertNewlineContinueMarkup, deleteMarkupBackward } from '@codemirror/lang-markdown';
 import { codeHighlightStyle, markdownSourceLanguage } from './code-languages.mjs';
 
 const sourceTheme = EditorView.theme({
@@ -15,10 +16,7 @@ const sourceTheme = EditorView.theme({
     fontSize: 'var(--ui-md)',
     lineHeight: '1.7'
   },
-  '&.cm-focused': {
-    outline: '2px solid var(--note-accent)',
-    outlineOffset: '-2px'
-  },
+  '&.cm-focused': { outline: 'none' },
   '.cm-scroller': {
     overflow: 'auto',
     fontFamily: 'inherit',
@@ -64,7 +62,7 @@ const sourceTheme = EditorView.theme({
   }
 });
 
-/** 挂载 CodeMirror 6 Markdown 源码编辑器；使用 Compartment 动态切换折行与行号，未改动时不触发 changed，保留 CRLF。 */
+/* Preserve CRLF on save. Reconfigure gutters and wrapping without replacing the editor. */
 export function mountSourceEditor(host, source, { caret, changed, codeWrap = true, codeNumbers = true } = {}) {
   const pureCrlf = source.includes('\r\n') && !/(^|[^\r])\n/.test(source);
   const normalized = source.replace(/\r\n?/g, '\n');
@@ -85,7 +83,32 @@ export function mountSourceEditor(host, source, { caret, changed, codeWrap = tru
     markdownSourceLanguage,
     codeHighlightStyle,
     sourceTheme,
-    keymap.of([...defaultKeymap, ...historyKeymap]),
+    keymap.of([
+      { key: 'Enter', run: insertNewlineContinueMarkup },
+      { key: 'Backspace', run: deleteMarkupBackward },
+      { key: 'Mod-[', run: indentMore },
+      { key: 'Mod-]', run: indentLess },
+      ...defaultKeymap,
+      ...historyKeymap
+    ]),
+    // Touch Chromium can update the DOM selection one frame after CodeMirror.
+    // Apply typed replacements to the editor selection. Leave IME composition and spelling corrections to Chromium.
+    EditorView.domEventHandlers({
+      beforeinput(event, view) {
+        if (
+          event.inputType !== 'insertText' ||
+          !event.data ||
+          !event.cancelable ||
+          event.isComposing ||
+          view.composing ||
+          view.state.selection.main.empty
+        )
+          return false;
+        event.preventDefault();
+        view.dispatch(view.state.replaceSelection(event.data), { userEvent: 'input.type', scrollIntoView: true });
+        return true;
+      }
+    }),
     EditorView.contentAttributes.of({
       'aria-label': '笔记 Markdown 源码',
       'aria-placeholder': '写下要点、疑问或推导。',
@@ -123,10 +146,10 @@ export function mountSourceEditor(host, source, { caret, changed, codeWrap = tru
       const { from, to } = view.state.selection.main;
       return { value: view.state.doc.toString(), from, to };
     },
-    replace(from, to, text) {
+    replace({ from, to, replacement: text, anchor, head }) {
       view.dispatch({
         changes: { from, to, insert: text },
-        selection: { anchor: from + text.length },
+        selection: { anchor: from + anchor, head: from + head },
         scrollIntoView: true
       });
       view.focus();

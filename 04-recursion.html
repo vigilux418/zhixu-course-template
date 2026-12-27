@@ -95,8 +95,8 @@ console.log(factorial(0)); // 1</code></pre>
 <section id="recursion-stack">
 <h2>沿着调用，再走回来</h2>
 <p>以 <code>factorial(3)</code> 为例，把整个往返过程画出来，会清楚很多。</p>
-<figure id="fig-call-stack">
-  <svg viewBox="0 0 660 292" role="img" aria-label="factorial(3) 的调用栈：三层依次向下调用到 factorial(1) 这个边界，再逐层返回 1、2、6">
+<figure id="fig-call-stack" data-drawing>
+  <svg data-drawing="wide" viewBox="0 0 660 292" role="img" aria-label="factorial(3) 的调用栈：三层依次向下调用到 factorial(1) 这个边界，再逐层返回 1、2、6">
     <text class="t-title" x="30" y="34">向下调用：层层等待</text>
     <text class="t-title" x="380" y="34">向上返回：层层相乘</text>
     <g data-node>
@@ -135,6 +135,37 @@ console.log(factorial(0)); // 1</code></pre>
       <text class="t-title" x="505" y="76" text-anchor="middle">3 × 2 = 6</text>
       <text class="t-small" x="505" y="96" text-anchor="middle">最终答案</text>
     </g>
+  </svg>
+  <svg data-drawing="compact" viewBox="0 0 316 326" width="316" role="img" aria-label="调用从 3 递减到 1，先返回 1，再乘 2 得 2，最后乘 3 得 6">
+    <text class="t-title" x="78" y="26" text-anchor="middle">调用</text>
+    <text class="t-title" x="238" y="26" text-anchor="middle">返回</text>
+    <path class="s-line w2" d="M78 68V264H238V68"/>
+    <path class="f-muted" d="M72 113h12l-6 9zM72 209h12l-6 9zM154 258v12l9-6zM232 123h12l-6-9zM232 219h12l-6-9z"/>
+    <g data-node>
+      <rect class="f-card s-line" x="13" y="46" width="130" height="46" rx="6"/>
+      <text class="t-mono" x="78" y="74" text-anchor="middle">factorial(3)</text>
+    </g>
+    <g data-node>
+      <rect class="f-card s-line" x="13" y="144" width="130" height="46" rx="6"/>
+      <text class="t-mono" x="78" y="172" text-anchor="middle">factorial(2)</text>
+    </g>
+    <g data-node>
+      <rect class="f-mark-soft s-mark" x="13" y="241" width="130" height="46" rx="6"/>
+      <text class="t-mono" x="78" y="269" text-anchor="middle">factorial(1)</text>
+    </g>
+    <g data-node>
+      <rect class="f-card s-line" x="173" y="241" width="130" height="46" rx="6"/>
+      <text x="238" y="269" text-anchor="middle">1</text>
+    </g>
+    <g data-node>
+      <rect class="f-card s-line" x="173" y="144" width="130" height="46" rx="6"/>
+      <text x="238" y="172" text-anchor="middle">2 × 1 = 2</text>
+    </g>
+    <g data-node>
+      <rect class="f-accent-soft s-accent" x="173" y="46" width="130" height="46" rx="6"/>
+      <text x="238" y="74" text-anchor="middle">3 × 2 = 6</text>
+    </g>
+    <text x="158" y="316" text-anchor="middle">到达边界，再逐层返回</text>
   </svg>
   <figcaption>递归的两个阶段：向下调用时每一层都在等待，触到边界之后开始逐层返回，答案在回来的路上才凑齐。</figcaption>
 </figure>

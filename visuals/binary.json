@@ -1,0 +1,44 @@
+{
+  "version": 1,
+  "id": "binary",
+  "title": "上方是下标。每行保留本轮的候选数，实色标出正在比较的中点。",
+  "entry": "binary.html",
+  "height": 260,
+  "fallback": "查找 13 时，中点的值依次为 7、11、13，三次比较就找到下标 6。查找 6 时，比较 7、3、5 后，左端 3 大于右端 2，返回 −1。",
+  "checks": [
+    {
+      "name": "命中与回退",
+      "steps": [
+        { "action": "text", "selector": "#decision", "value": "7 ＜ 13" },
+        { "action": "click", "selector": "#next" },
+        { "action": "text", "selector": "#decision", "value": "11 ＜ 13" },
+        { "action": "click", "selector": "#next" },
+        { "action": "text", "selector": "#decision", "value": "命中，下标 6" },
+        { "action": "click", "selector": "#prev" },
+        { "action": "text", "selector": "#decision", "value": "11 ＜ 13" }
+      ]
+    },
+    {
+      "name": "空区间",
+      "steps": [
+        { "action": "click", "selector": "#miss" },
+        { "action": "click", "selector": "#next" },
+        { "action": "click", "selector": "#next" },
+        { "action": "click", "selector": "#next" },
+        { "action": "text", "selector": "#decision", "value": "未找到，返回 −1" },
+        { "action": "text", "selector": "#range", "value": "左端 3，右端 2" }
+      ]
+    },
+    {
+      "name": "最后一个候选",
+      "steps": [
+        { "action": "click", "selector": "#last" },
+        { "action": "click", "selector": "#next" },
+        { "action": "click", "selector": "#next" },
+        { "action": "click", "selector": "#next" },
+        { "action": "text", "selector": "#decision", "value": "命中，下标 7" },
+        { "action": "count", "selector": "#track .row rect", "value": 1 }
+      ]
+    }
+  ]
+}

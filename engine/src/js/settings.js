@@ -1,4 +1,4 @@
-/* 外观与设置：主题、字体、字号；学习记录的备份、恢复与清除；快捷键一览。 */
+/* Reader preferences, keyboard shortcuts and local backup management. */
 
 import { download, h, root, today } from './dom.js';
 import { course } from './course.js';
@@ -43,19 +43,21 @@ const EDITOR_SHORTCUTS = [
   [`${COMMAND_KEY} B / I`, '加粗 / 斜体'],
   ['Alt+Shift+5', '删除线'],
   [`${COMMAND_KEY} K`, '插入链接（支持网页、邮箱与 #锚点 内链）'],
-  [`${COMMAND_KEY} 0–6`, '正文 / 1–6 级标题'],
+  [`${COMMAND_KEY}+Alt+0–6`, '正文 / 1–6 级标题（浏览器可能占用 Ctrl+数字）'],
+  [`${COMMAND_KEY}+Shift+Q`, '引用'],
+  [`${COMMAND_KEY}+Shift+[ / ]`, '有序 / 无序列表'],
+  [COMMAND_KEY + '+Shift+`', '行内代码'],
+  [`${COMMAND_KEY}+Alt+P`, '预览 / 返回编辑'],
   [`${COMMAND_KEY} = / -`, '提升 / 降低标题级别（同 Typora）'],
   ['Alt+Shift+M', '行内公式'],
   ['Alt+Shift+T', `插入表格（避免浏览器占用 ${COMMAND_KEY} T）`],
-  [`${COMMAND_KEY}+Shift+K / M`, '代码块 / 公式块（Firefox 若占用可用插入菜单或 /）'],
+  [`${COMMAND_KEY}+Shift+K / M`, '代码块 / 公式块'],
   [`${COMMAND_KEY}+Shift+H`, '分隔线'],
   [`${COMMAND_KEY} \\`, '清除行内格式'],
   [`${COMMAND_KEY} /`, '切换即时排版与 Markdown 源码'],
   [`${COMMAND_KEY} S`, '保存笔记 / 应用改写']
 ];
 
-/* 换主题时渐变的颜色令牌。自定义属性要先登记成“颜色”，浏览器才知道怎么在两个值之间过渡。
- * 这份名单和 tokens.css 里每套主题定义的颜色一致（css.test.js 核对）。 */
 const THEME_COLORS = [
   '--paper',
   '--wash',
@@ -92,22 +94,17 @@ for (const name of THEME_COLORS) {
   CSS.registerProperty({ name, syntax: '<color>', inherits: true, initialValue: 'transparent' });
 }
 
-/**
- * 读者换主题、换字体：颜色渐变过去。过渡只挂在根元素的这些令牌上，用到令牌的地方自然跟着变。
- * 打印前临时换成浅色、别的标签页改了设置，都不经过这里，直接换。
- * （不用视图过渡：WebKit 里过渡还没放完就开关浮层，页面会崩。）
- */
+/* Animate registered theme properties only during reader-initiated changes. */
 function restyle(change) {
   root.style.transition = THEME_COLORS.map((name) => `${name} var(--dur-2) var(--ease)`).join(', ');
   change();
-  void getComputedStyle(root).color; // 读一下样式，过渡现在就开始，下面才等得到它们
-  // 都放完了再把 transition 收回去；中途又换了一次的，留给后面那一次来收
+  void getComputedStyle(root).color;
+
   Promise.allSettled(root.getAnimations().map((animation) => animation.finished)).then(() => {
     if (root.getAnimations().length === 0) root.style.transition = '';
   });
 }
 
-/** 建好设置浮层，返回“打开设置”的函数。 */
 export function setupSettings() {
   const prefs = ZHIXU.prefs();
 
@@ -195,20 +192,18 @@ export function setupSettings() {
   return () => show(el);
 }
 
-const FORMAT = 1; // 备份文件的格式版本
+const FORMAT = 1;
 
 function backup() {
   const payload = { app: 'zhixu', format: FORMAT, course: course.id, exported: today(), record: record() };
   download(`${course.id}-学习记录-${today()}.json`, JSON.stringify(payload, null, 2), 'application/json');
 }
 
-/** 一句话说清一份记录里有什么。 */
 function summarize(data) {
   const answers = Object.values(data.quiz).reduce((sum, lesson) => sum + Object.keys(lesson).length, 0);
   return `已读 ${Object.keys(data.done).length} 讲、笔记 ${Object.keys(data.notes).length} 条、小测记录 ${answers} 条`;
 }
 
-/** 读入备份文件。文件来自读者，内容不可信：先校验，再请读者确认，最后一次写入。返回给读者看的结果。 */
 async function restore(text) {
   let payload;
   try {

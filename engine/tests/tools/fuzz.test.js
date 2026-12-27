@@ -1,5 +1,5 @@
 'use strict';
-/* 健壮性：把标签碎片随机拼起来，解析和修复都不能出错，修复必须幂等。随机数固定种子，结果可重复。 */
+
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { lib, pad } = require('./helpers');
@@ -79,7 +79,6 @@ const PIECES = [
   '/>'
 ];
 
-/** 线性同余发生器：固定的种子给出固定的序列。 */
 function createRandom(seed) {
   let state = seed;
   return () => {
@@ -93,7 +92,7 @@ function soup(random) {
   return Array.from({ length }, () => PIECES[Math.floor(random() * PIECES.length)]).join('');
 }
 
-test('任意拼凑的标记都能解析和转义：不出错，内容范围合法，转义是幂等的，没有要转义的就一个字都不改', () => {
+test('Randomized markup preserves offsets and escape idempotence', () => {
   const random = createRandom(20241111);
   for (let round = 0; round < 1500; round += 1) {
     const source = soup(random);

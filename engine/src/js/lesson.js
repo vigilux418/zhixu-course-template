@@ -1,5 +1,4 @@
-/* 一讲的页面：讲头、编号、正文组件、讲末盖章与上下讲、阅读位置。
- * renderLesson 分五段把页面改完，先后有讲究，各段开头写明了它依赖什么；最后交回一个“就位”的函数。 */
+/* Read semantic targets before augmenting the DOM. Defer all measurements until the lesson is visible. */
 
 import { $, $$, h, icon, keyboardScrollable, today } from './dom.js';
 import { course, lessonByFile, lessonName, lessons, minutesText, page } from './course.js';
@@ -20,20 +19,17 @@ import { noteReadingSection, prepareNoteLesson } from './notebook.js';
 import { refreshRevisionSources, snapshotAnnotationTargets } from './annotation-targets.js';
 import { enhanceVisualArtifacts } from './visual-artifacts.js';
 
-/** 把这一讲的页面改完，返回“就位”的函数：页面放行之后调用它。 */
 export async function renderLesson() {
   const main = $('main');
   const lesson = page.lesson;
   const file = page.file;
   const title = document.title;
 
-  // 一、读取。小测和任务的键按作者写下的文字来算，要趁页面还没被改写时读出来。这一段不改动页面
   const quizzes = readQuizzes(main);
   const tasks = readTasks(main);
   const targetGroups = snapshotAnnotationTargets(main);
   prepareNoteLesson(file, targetGroups);
 
-  // 二、编号。小节、图、表、例、式各自编号，留空的链接填上目标的编号；后面的组件会把这些文字搬来搬去
   const { sections } = numberLesson(main, lesson);
   refreshRevisionSources(targetGroups);
   const recap = $(':scope > section.recap', main);
@@ -42,7 +38,6 @@ export async function renderLesson() {
     ? [...sections, { id: recap.id, number: '', title: $('h2', recap).textContent.trim() }]
     : sections;
 
-  // 三、组件。把作者写的标记变成能用的组件；讲头和讲末也在正文栏里，一并在这里建
   enhanceNotes(main);
   enhanceTerms(main);
   enhanceSteppers(main);
@@ -52,22 +47,18 @@ export async function renderLesson() {
   enhanceVisualArtifacts(main);
   $$('.cells', main).forEach(keyboardScrollable);
   routeLinks(main);
-  linkHeadings(outline); // 引擎自己加的链接排在 routeLinks 之后：它只管作者写的
+  linkHeadings(outline);
   const repaintFoot = buildFoot(main, lesson, quizzes);
   enhanceQuizzes(main, quizzes, repaintFoot);
   repaintFoot();
   buildHead(main, lesson, outline, { sections: sections.length, quizzes: quizzes.length });
 
-  // 四、第三方库。代码着色和公式排版；它们排完，每一行有多宽才定下来，断行的调整紧跟其后
   await Promise.all([enhanceCode(main), enhanceMath(main)]);
   tuneBreaks(main);
 
-  // 五、标题与记录。到这里页面改完了
   document.title = `${title} - ${course.title}`;
   update((data) => (data.last = file));
 
-  // 就位。前面五段都不量尺寸：页面放行之前不占版面，量不出来；要量的事全在这里——目录栏滚到当前这一讲、
-  // 现在读到哪一节、选项卡的指示条、落到锚点。它们连着做，浏览器排一次版就够，不用改一点排一遍
   const name = lesson ? `${lessonName(lesson)}　${title}` : title;
   return () => {
     buildSidebar(main, outline);
@@ -83,7 +74,6 @@ export async function renderLesson() {
   };
 }
 
-/** 作者写的链接：外部链接在新标签页打开；指向课程里某一页的，写法交给加载器。 */
 function routeLinks(main) {
   for (const link of $$('a[href]', main)) {
     const href = link.getAttribute('href');
@@ -92,13 +82,11 @@ function routeLinks(main) {
       link.target = '_blank';
       link.rel = 'noopener';
     } else if (!file || file === 'index.html' || lessonByFile(file)) {
-      // 首页和老式的「不带文件名、只有锚点」写法，都和讲义之间的链接一样交给加载器：单文件里才指得对
       link.href = ZHIXU.url(file || page.file, id);
     }
   }
 }
 
-/** 小节标题后面的链接：点击跳到这一节，也可以从链接的菜单复制目标地址。平时不显示。 */
 function linkHeadings(outline) {
   for (const section of outline) {
     const label = `${section.number ? `${section.number} 节` : section.title}的链接`;
@@ -107,7 +95,6 @@ function linkHeadings(outline) {
   }
 }
 
-/** 讲头：讲次与单元、标题、导语、时长、上次读到的位置、学习目标。小节数和小测数是这一页现数的。 */
 function buildHead(main, lesson, outline, counts) {
   const kicker =
     lesson &&
@@ -153,7 +140,6 @@ function buildHead(main, lesson, outline, counts) {
   main.prepend(head);
 }
 
-/** 讲末：盖章标记读完，下面是上一讲与下一讲。返回一个重绘函数，小测成绩变化时调用。 */
 function buildFoot(main, lesson, quizzes) {
   const slot = h('button.zx-seal-slot', { type: 'button' });
   const heading = h('p.zx-finish-title');

@@ -1,10 +1,8 @@
-/* 自动编号与引用：小节 2.1、图 2-1、表 2-1、例 2-1、式 2-1；
- * 文字留空的链接会被填上目标的编号。编号规则与 tools/zx.js 生成目录数据时一致。 */
+/* Resolve lesson and section numbering before replacing empty cross-references. */
 
 import { $, $$ } from './dom.js';
 import { lessonByFile, lessonName } from './course.js';
 
-/** 给当前页编号。返回 { sections, labels }：小节列表与“id → 编号文字”的对照表。 */
 export function numberLesson(main, lesson) {
   const prefix = lesson ? `${lesson.number}-` : '';
   const labels = new Map();
@@ -37,7 +35,6 @@ export function numberLesson(main, lesson) {
   return { sections, labels };
 }
 
-/** 文字留空的链接：填上“图 2-1”“2.1 节”“第 3 讲《标题》”。 */
 function fillReferences(main, labels) {
   for (const link of $$('a[href]', main).filter((a) => !a.textContent.trim() && !a.children.length)) {
     const [file, id] = link.getAttribute('href').split('#');

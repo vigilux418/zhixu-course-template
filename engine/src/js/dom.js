@@ -1,19 +1,16 @@
-/* DOM 小工具：查询、创建元素、图标、下载。 */
-
 import { dict } from './plain.js';
 
 export const root = document.documentElement;
 
-/** 宽屏：放得下目录栏，页边可以停靠笔记。和样式表里 1280 的断点是同一个数。 */
 export const wideScreen = matchMedia('(min-width: 1280px)');
 
 export const $ = (selector, scope = document) => scope.querySelector(selector);
 export const $$ = (selector, scope = document) => [...scope.querySelectorAll(selector)];
 
-/** 输入法正在选字，这一下按键不是给页面的。Safari 上确认选字的那一下回车 isComposing 已经是 false，keyCode 还是 229。 */
+/* Ignore composing keystrokes, including IMEs that report key code 229 after composition ends. */
 export const composing = (event) => event.isComposing || event.keyCode === 229;
 
-/** 创建元素：h('a.zx-row', { href }, '文字', 子元素)。值为 null、undefined、false 的属性和子节点会被跳过。 */
+/* Skip false, null and undefined children and attributes. */
 export function h(spec, attrs, ...children) {
   const [tag, ...classes] = spec.split('.');
   const el = document.createElement(tag);
@@ -26,7 +23,6 @@ export function h(spec, attrs, ...children) {
   return el;
 }
 
-/** 把一段 HTML 字符串解析成节点（只用于引擎自己拼出的标记）。 */
 export function parse(html) {
   const template = document.createElement('template');
   template.innerHTML = html;
@@ -54,16 +50,13 @@ export function icon(name) {
   return parse(`<svg class="zx-icon" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`);
 }
 
-/** 图标按钮。 */
 export function tool(name, label, onClick, extraClass = '') {
   const button = h(`button.zx-tool${extraClass}`, { type: 'button', 'aria-label': label, title: label }, icon(name));
   button.addEventListener('click', onClick);
   return button;
 }
 
-/* 能横向滚动的区域（宽表格、长代码行、长公式、一排格子）要能用键盘滚动。
- * 内容放不下的时候才让它接受焦点，免得平白多出一批 Tab 停靠点。
- * 放不放得下会变：窗口变宽变窄时由 ResizeObserver 重看；字体到位之后内容的宽度也会变，启动的最后再看一遍。 */
+/* Make overflowing content keyboard-scrollable only when necessary. */
 const scrollers = new Set();
 
 export function refreshScrollers() {
@@ -73,7 +66,6 @@ export function refreshScrollers() {
   }
 }
 
-/** 换页时把上一页登记的收回来：换下来的正文不再占版面，也不必再观察它们。 */
 export function discardScrollers() {
   scrollerWatcher.disconnect();
   scrollers.clear();
@@ -86,13 +78,11 @@ export function keyboardScrollable(el) {
   scrollerWatcher.observe(el);
 }
 
-/* 有些内容平时藏着：收起的折叠块、没选中的选项卡、演示里别的帧、窄屏上没展开的旁注。
- * 组件用 revealable 登记“怎么把我亮出来”，reveal 沿着祖先一路亮上去。 */
+/* Reveal hidden ancestors before navigating to a search hit. */
 const revealers = new WeakMap();
 
 export const revealable = (el, show) => revealers.set(el, show);
 
-/** 把 el 亮出来：展开它所在的折叠块，切到它所在的选项卡或演示的那一帧。 */
 export function reveal(el) {
   for (let node = el; node; node = node.parentElement) {
     if (node.tagName === 'DETAILS') node.open = true;
@@ -100,7 +90,6 @@ export function reveal(el) {
   }
 }
 
-/** 把文字存成文件交给浏览器下载。 */
 export function download(name, text, type) {
   const url = URL.createObjectURL(new Blob([text], { type }));
   h('a', { href: url, download: name }).click();

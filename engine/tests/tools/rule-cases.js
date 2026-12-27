@@ -1,5 +1,5 @@
 'use strict';
-/* 每条规则的正反例。bad 里的每门课都必须报告这条规则；good 里的每门课必须一个问题都没有。 */
+
 const { gzipSync } = require('zlib');
 const { pad, HEAD, htmlPage, lessonPage, section, fragmentPage, courseSource } = require('./helpers');
 
@@ -25,16 +25,15 @@ const MEDIA = { 'media/a.mp3': 'mp3', 'media/a.mp4': 'mp4' };
 const RARE = String.fromCodePoint(0x20bb7);
 const EMOJI = String.fromCodePoint(0x1f600);
 
-/** 只有一讲的课程：fragment 放在小节里；extra 是另外要放进课程的文件。 */
 const F = (fragment, extra) => ({ [LESSON]: fragmentPage(fragment), ...extra });
-/** 只有一讲的课程：content 是 <main> 里 <h1> 之后的全部内容。 */
+
 const M = (content) => ({ [LESSON]: lessonPage(content) });
-/** 只有一讲的课程：整份文档由调用者给出。 */
+
 const D = (html) => ({ [LESSON]: html });
 const headed = (head) => D(htmlPage(head, BODY));
 const bodied = (body) => D(htmlPage(HEAD, body));
 const lines = (...parts) => parts.join('\n');
-/** 自己写课程清单的课程。 */
+
 const C = (course, files) => ({
   'course/course.js': typeof course === 'string' ? course : courseSource(course),
   ...files
@@ -67,7 +66,7 @@ const tasks = (...items) => lines('<ul class="tasks">', ...items.map((item) => `
 const SVG =
   '<svg viewBox="0 0 10 10" role="img" aria-label="一个方块"><rect class="f-accent-soft s-accent w2 dash" width="10" height="10"/></svg>';
 const FIGURE = lines('<figure id="fig-a">', SVG, '<figcaption>图题</figcaption>', '</figure>');
-/** 没有图题的图：图片和 SVG 必须放在 <figure> 里。 */
+
 const FIG = (media) => `<figure>${media}</figure>`;
 const RECAP = lines('<section class="recap">', '<h2>本讲小结</h2>', '<p>结论。</p>', '</section>');
 const TABLE = lines(
@@ -95,7 +94,6 @@ const TWO_UNITS = {
 const course = (changes) => ({ id: 'test', title: '测试课程', units: [{ lessons: [LESSON] }], ...changes });
 
 const CASES = [
-  // 解析
   { rule: 'html/unclosed', bad: [F('<p>没有闭合'), F('<ul><li>一<li>二</ul>')], good: [F('<p>闭合了</p>')] },
   { rule: 'html/stray-end', bad: [F('<p>文字</p></div>')], good: [F('<div><p>文字</p></div>')] },
   { rule: 'html/self-closing', bad: [F('<div/>')], good: [F('<p>换行<br/>之后</p>')] },
@@ -118,7 +116,6 @@ const CASES = [
     good: [F('<p>段落里 <span>行内</span> 与 <em>强调</em></p>')]
   },
 
-  // 文档头
   {
     rule: 'head/lang',
     bad: [D(GOOD_PAGE.replace(' lang="zh-CN"', '')), D(GOOD_PAGE.replace('zh-CN', ''))],
@@ -147,7 +144,6 @@ const CASES = [
     good: [headed(`<!-- 注释不算 -->\n${HEAD}`)]
   },
 
-  // 禁用内容
   {
     rule: 'forbidden/element',
     bad: [
@@ -202,7 +198,6 @@ const CASES = [
     ]
   },
 
-  // 页面结构
   {
     rule: 'main/one',
     bad: [
@@ -285,7 +280,6 @@ const CASES = [
     good: [F('<p id="one">一</p>\n<p id="two">二</p>')]
   },
 
-  // 标记
   {
     rule: 'table/structure',
     bad: [
@@ -324,7 +318,6 @@ const CASES = [
     ]
   },
 
-  // 代码
   {
     rule: 'code/markup',
     bad: [
@@ -442,7 +435,6 @@ const CASES = [
     ]
   },
 
-  // 公式
   {
     rule: 'code/unescaped',
     bad: [
@@ -501,7 +493,6 @@ const CASES = [
     good: [F('<div class="math">\\begin{aligned} a &amp;= b \\\\ c &amp;= d \\end{aligned}</div>')]
   },
 
-  // 图
   {
     rule: 'img/alt',
     bad: [F('<img src="images/a.png">', IMAGE), F('<img src="images/a.png" alt=" ">', IMAGE)],
@@ -617,7 +608,6 @@ const CASES = [
     good: [F(FIG('<video src="media/a%20b.mp4" controls></video>'), { 'media/a b.mp4': 'mp4' })]
   },
 
-  // 小测
   { rule: 'quiz/markup', bad: [F(lines('<ul class="quiz">', '<li>不是 div</li>', '</ul>'))], good: [F(GOOD_QUIZZES)] },
   {
     rule: 'quiz/stem',
@@ -670,12 +660,11 @@ const CASES = [
     bad: [F(lines(quiz('', STEM, EXPLAIN), quiz('', STEM, EXPLAIN)))],
     good: [
       F(lines(quiz('', STEM, EXPLAIN), quiz(' id="again"', STEM, EXPLAIN))),
-      // 两讲各有一道题干相同的小测：记录按文件分开存，不算重复
+
       { [LESSON]: fragmentPage(quiz('', STEM, EXPLAIN)), 'other.html': fragmentPage(quiz(' data-answer="x"', STEM)) }
     ]
   },
 
-  // 其他组件
   {
     rule: 'stepper/frames',
     bad: [
@@ -815,7 +804,6 @@ const CASES = [
     ]
   },
 
-  // 链接
   {
     rule: 'link/target',
     bad: [
@@ -867,7 +855,6 @@ const CASES = [
     ]
   },
 
-  // 文字
   {
     rule: 'text/markdown',
     level: 'warning',
@@ -893,7 +880,6 @@ const CASES = [
     good: [F(lines(`<p>常用汉字 ABC 123 ${EMOJI}</p>`, `<p><code>${RARE}</code></p>`, code('text', [RARE])))]
   },
 
-  // 课程清单
   {
     rule: 'course/shape',
     bad: [
@@ -964,7 +950,6 @@ const CASES = [
     ]
   },
 
-  // 交互图离线边界
   {
     rule: 'visual/markup',
     bad: [F(`<div data-zx-visual="${GOOD_VISUAL_PAYLOAD}"><p data-visual-fallback>摘要</p></div>`)],

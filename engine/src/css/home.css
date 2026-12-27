@@ -1,4 +1,4 @@
-/* 知序 · 首页：一本摊开的书。左页是封面，右页是目录。 */
+/* On wide screens the cover stays beside the table of contents. */
 
 .zx-home {
   max-width: 1180px;
@@ -14,7 +14,6 @@
   padding-block: var(--s-7);
 }
 
-/* —— 封面 —— */
 .zx-cover {
   position: relative;
 }
@@ -39,13 +38,13 @@
   max-width: 30em;
   margin: var(--s-4) 0 0;
   color: var(--muted);
-  font-size: var(--t-md);
-  line-height: 1.8;
+  font-family: var(--font-sans);
+  font-size: var(--t-sm);
+  text-wrap: pretty;
+  line-height: 1.85;
 }
 
-/* 阶梯：每讲一级，可以点。读完的台阶是朱砂色；接下来要读的那一级，编号立在一个圆点里。
- * 每一级是一栏，整栏都能点：编号在上，下面是一个只画上边（踏面）和左边（踢面）的小方块，方块垫高 n 级。
- * 讲次的名字平时不显示；鼠标移到哪一级，它就出现在阶梯下面“共几讲”那一行的位置上。 */
+/* Each step is a lesson link. The extended step marks the end of a unit. */
 .zx-stairs {
   position: relative;
   display: grid;
@@ -73,19 +72,22 @@
   text-decoration: none;
 }
 
-/* 一个单元的最后一级：长一点的平台 */
 .zx-flight > .is-landing {
   flex-grow: 1.6;
   max-width: 154px;
 }
 
-/* 踏面和踢面。踢面的下端多画一个线宽，压住前一级踏面的端头：拐角上没有缺口 */
 .zx-flight > a::after {
   content: '';
-  height: calc(var(--rise) + var(--bar));
-  margin-bottom: calc(var(--rise) * var(--n) - var(--bar));
-  border: solid var(--rule-strong);
-  border-width: var(--bar) 0 0 var(--bar);
+  height: calc(var(--rise) * (var(--n) + 1));
+  background: color-mix(in srgb, var(--accent) calc(5% + var(--n) * 1.1%), transparent);
+  border-top: var(--bar) solid color-mix(in srgb, var(--accent) 45%, var(--rule));
+  transition: background-color var(--dur-1);
+}
+.zx-flight > .is-next::after,
+.zx-flight > a:hover::after {
+  border-color: var(--accent);
+  background: var(--accent-wash);
 }
 
 .zx-flight > .is-done {
@@ -94,6 +96,7 @@
 
 .zx-flight > .is-done::after {
   border-color: var(--seal);
+  background: color-mix(in srgb, var(--seal) 12%, transparent);
 }
 
 .zx-flight > a:hover {
@@ -105,8 +108,8 @@
 }
 
 .zx-flight b {
-  margin-bottom: var(--s-1);
-  font-weight: 400;
+  margin-bottom: var(--s-2);
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
 
@@ -149,7 +152,6 @@
   line-height: var(--lh-snug);
 }
 
-/* “继续阅读”和讲次的名字是两截：手机上一行放不下时从中间断开，不把最后一两个字甩到下一行 */
 .zx-cover-go {
   flex-wrap: wrap;
   gap: 0 var(--s-4);
@@ -158,7 +160,6 @@
   font-size: var(--ui-lg);
 }
 
-/* 封面上的错题入口：一行安静的链接，排在主按钮下面，只有它的文字那么宽 */
 .zx-cover-review {
   display: block;
   width: fit-content;
@@ -184,7 +185,6 @@
   margin-top: var(--s-5);
 }
 
-/* —— 目录 —— */
 .zx-part + .zx-part {
   margin-top: var(--s-8);
 }
@@ -194,7 +194,7 @@
   color: var(--ink);
   font-size: var(--t-lg);
   font-weight: 700;
-  letter-spacing: 0.5em;
+  letter-spacing: 0.08em;
 }
 
 .zx-unit + .zx-unit {
@@ -204,11 +204,16 @@
 .zx-unit > h3 {
   margin: 0;
   color: var(--ink);
-  font-size: var(--t-md);
-  font-weight: 700;
+  font-size: var(--ui-md);
+  font-weight: 650;
+  font-family: var(--font-sans);
   line-height: 1.5;
 }
 
+.zx-unit > p,
+.zx-row-d {
+  font-family: var(--font-sans);
+}
 .zx-unit > p {
   margin: var(--s-1) 0 0;
   color: var(--muted);
@@ -266,7 +271,14 @@
   line-height: 1.5;
 }
 
-.zx-row.is-next > .zx-row-t {
+.zx-row.is-next {
+  background: color-mix(in srgb, var(--accent-wash) 63%, transparent);
+}
+.zx-row.is-next:hover {
+  background: var(--accent-wash);
+}
+.zx-row.is-next > .zx-row-t,
+.zx-row.is-next > .zx-row-n {
   color: var(--accent);
 }
 
@@ -279,21 +291,19 @@
   white-space: nowrap;
 }
 
-/* 摘要最多两行：手机上一行只放得下十几个字，一句话要两行才说得完；更长的在第二行末尾收成省略号 */
 .zx-row-d {
   display: -webkit-box;
   grid-area: d;
   margin-top: var(--s-1);
   overflow: hidden;
   color: var(--muted);
-  font-size: var(--t-sm);
+  font-size: var(--ui-md);
   line-height: 1.6;
   text-wrap: pretty;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
 }
 
-/* —— 错题回顾 —— */
 .zx-review {
   margin: 0;
   padding: 0;
@@ -321,7 +331,6 @@
   font-size: var(--ui-sm);
 }
 
-/* —— 术语表 —— */
 .zx-glossary {
   margin: 0;
   column-gap: var(--s-6);
@@ -382,7 +391,7 @@
   }
 
   .zx-contents {
-    padding: var(--s-8) 0 var(--s-7) var(--s-7);
+    padding: var(--s-7) 0 var(--s-7) var(--s-7);
     border-left: 1px solid var(--rule);
   }
 }

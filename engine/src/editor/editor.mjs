@@ -144,7 +144,7 @@ function isInlineCodeMarks(marks) {
   return marks.some((m) => m.type.name === 'inlineCode' || m.type.spec.code);
 }
 
-/** 将同一 textblock 中仅因 `typora_meta` 切分的相邻文本节点合并为与 mdast text 对齐的区间。 */
+/* Merge adjacent text runs that differ only by their source metadata. */
 function groupTextRuns(textblock, blockContentStart) {
   const runs = [];
   let cur = null;
@@ -178,7 +178,7 @@ function groupTextRuns(textblock, blockContentStart) {
   return runs;
 }
 
-/** 收集 textblock 内与 mdast delete 节点 1-to-1 对齐的连续删除线区间。 */
+/* Align contiguous strike marks with Markdown delete nodes. */
 function groupStrikeRuns(textblock, blockContentStart) {
   const runs = [];
   let cur = null;
@@ -264,7 +264,7 @@ function extendSchemaWithAttrs(spec, extraAttrs, domMap) {
   };
 }
 
-/** 透明 ProseMirror 文档标记：保存字面转义来源并原生参与 prosemirror-history 撤销/重做与剪贴板。 */
+/* Preserve literal escapes across undo, redo and clipboard operations. */
 const typoraMetaMark = $mark(TYPORA_META_MARK, () => ({
   priority: 100,
   inclusive: false,
@@ -307,7 +307,7 @@ const typoraMetaMark = $mark(TYPORA_META_MARK, () => ({
   }
 }));
 
-/** 在 Schema 编译前为 5 类内建节点/标记追加来源属性（均原生参与 undo/redo）。 */
+/* Add source attributes before schema compilation to preserve per-instance provenance. */
 const typoraSchemaAttrsPlugin = (ctx) => {
   const timer = createTimer('TyporaSchemaAttrs');
   ctx.record(timer);
@@ -359,7 +359,7 @@ const typoraSchemaAttrsPlugin = (ctx) => {
   };
 };
 
-/** 清理被用户局部改写而不再匹配原字面的 `typora_meta` 标记（随同当前编辑步进入 history，Ctrl+Z 可一起恢复）。 */
+/* Drop metadata when an edit invalidates its original literal. */
 function pruneStaleTyporaMeta(state) {
   const metaType = state.schema.marks[TYPORA_META_MARK];
   if (!metaType) return null;
@@ -381,7 +381,7 @@ function pruneStaleTyporaMeta(state) {
   return tr;
 }
 
-/** 挂载时一次性将初始 Typora 来源写入文档标记与节点属性（addToHistory: false）。若数量或文本不对齐返回 false 退回源码模式。 */
+/* Seed source marks without adding a history entry. */
 function seedTyporaProvenance(view, typoraState) {
   if (!typoraState.needsSeeding) return true;
   const { doc, schema } = view.state;
@@ -527,7 +527,7 @@ function seedTyporaProvenance(view, typoraState) {
   return true;
 }
 
-/** 从实时 ProseMirror doc 收集逐实例来源表（顺序与 remark-parse AST 完全对齐）。 */
+/* Read per-instance provenance in document order. */
 function collectLiveProvenance(doc) {
   const subTokens = [];
   const strikeDelims = [];

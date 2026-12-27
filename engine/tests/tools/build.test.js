@@ -1,5 +1,5 @@
 'use strict';
-/* build：编号与标签、course/data.js、index.html，以及生成结果的确定性。 */
+
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
@@ -133,7 +133,7 @@ function readData(root) {
   return data;
 }
 
-test('示例课程没有任何问题，并生成两个文件', () => {
+test('The sample course generates both files without diagnostics', () => {
   const root = makeSample();
   const { result, generated, escaped } = build(root);
   assert.deepEqual(result, { ok: true, errors: 0, warnings: 0, lessons: 3, problems: [], notes: [] });
@@ -141,7 +141,7 @@ test('示例课程没有任何问题，并生成两个文件', () => {
   assert.deepEqual(escaped, []);
 });
 
-test('data.js：各讲的标题、小节、标签和小测数', () => {
+test('Lesson metadata contains titles, sections, labels and quiz totals', () => {
   const { lessons } = readData(makeSampleBuilt());
   assert.deepEqual(Object.keys(lessons), ['01-first.html', '02-second.html', '03-third.html']);
   assert.deepEqual(lessons['01-first.html'], {
@@ -165,18 +165,18 @@ test('data.js：各讲的标题、小节、标签和小测数', () => {
   });
   assert.deepEqual(lessons['02-second.html'].sections, [{ id: 'idea', title: '小节' }]);
   assert.equal(lessons['02-second.html'].quizzes, 2);
-  // 没有 id 的小测，键是题干文字的哈希：运行时在页面上算出来的是同一个
+
   assert.deepEqual(lessons['02-second.html'].quizKeys, ['q1e8cmln', 'qz9bzf3']);
 });
 
-test('data.js：阅读时长按汉字、单词、代码行和小测估算', () => {
+test('Reading time accounts for prose, code and quizzes', () => {
   const { lessons } = readData(makeSampleBuilt());
-  // 600 多个汉字、220 多个单词、20 行代码、1 道小测：1.5 + 1 + 1 + 0.5，略多于 4 分钟，向上取整。
+
   assert.equal(lessons['03-third.html'].minutes, 5);
   assert.equal(lessons['01-first.html'].minutes, 1);
 });
 
-test('data.js：术语表按课程顺序，第一次定义为准', () => {
+test('The glossary preserves the first definition in course order', () => {
   const { terms } = readData(makeSampleBuilt());
   assert.deepEqual(terms, [
     { term: '算法', def: '解决一类问题的明确步骤。', file: '01-first.html', id: 'what' },
@@ -184,7 +184,7 @@ test('data.js：术语表按课程顺序，第一次定义为准', () => {
   ]);
 });
 
-test('data.js：搜索索引每讲一条导语、每个小节一条；不含答案和公式源码，相邻的块之间有空格', () => {
+test('Search indexing separates blocks and omits solutions and math source', () => {
   const { search } = readData(makeSampleBuilt());
   assert.deepEqual(
     search.map((entry) => [entry.file, entry.id, entry.title]),
@@ -204,13 +204,13 @@ test('data.js：搜索索引每讲一条导语、每个小节一条；不含答�
   assert.equal(search[2].text, '例题一。 例题二，没有 id。 第一帧 第二帧 演示之后的图');
   assert.equal(search[3].text, '算法是明确的步骤。');
   assert.equal(search[4].text, '');
-  // 公式在索引里只是一个占位符：源码不进索引，前后的字也不会因为公式被拿掉而拼在一起
+
   assert.match(search[5].text, /^回顾算法，再看二分查找与。 ￼ ￼ 行内公式 ￼ 不编号。 ￼ 区间减半 def search/);
   assert.match(search[5].text, /每次排除多少？ 一个 一半 为什么要求有序？$/);
-  assert.doesNotMatch(search[5].text, /提示|解析|参考答案|lfloor|log|坐标标签/); // 图里的字不是正文
+  assert.doesNotMatch(search[5].text, /提示|解析|参考答案|lfloor|log|坐标标签/);
 });
 
-test('index.html：没有脚本也能用的目录', () => {
+test('The index works without JavaScript', () => {
   const root = makeSampleBuilt();
   const expected = [
     '<!doctype html>',
@@ -246,7 +246,7 @@ test('index.html：没有脚本也能用的目录', () => {
   assert.deepEqual(lib('html').parse(expected).problems, []);
 });
 
-test('index.html：只有一个没有标题的单元、没有副标题和简介时从简', () => {
+test('A single unnamed unit needs no extra headings', () => {
   const root = makeCourse({ 'only.html': fragmentPage('<p>正文。</p>') });
   build(root);
   const index = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
@@ -259,7 +259,7 @@ test('index.html：只有一个没有标题的单元、没有副标题和简介�
   assert.doesNotMatch(index, /<h2>|class="lead"/);
 });
 
-test('生成结果是确定的：重复生成逐字节相同，换行都是 LF', () => {
+test('Build output is byte-stable with LF line endings', () => {
   const root = makeSample();
   const read = () => ['index.html', 'course/data.js'].map((file) => fs.readFileSync(path.join(root, file), 'utf8'));
   build(root);
@@ -275,7 +275,7 @@ test('生成结果是确定的：重复生成逐字节相同，换行都是 LF',
   );
 });
 
-test('有问题也尽量生成：缺的讲次只列文件名，讲次编号不受影响', () => {
+test('Missing lessons preserve numbering', () => {
   const root = makeCourse({
     'course/course.js': courseSource({
       id: 'broken',
@@ -295,7 +295,7 @@ test('有问题也尽量生成：缺的讲次只列文件名，讲次编号不�
   assert.ok(index.includes('<li><a href="ghost.html">ghost.html</a></li>'));
 });
 
-test('课程清单无法执行时不生成任何文件', () => {
+test('Invalid manifests generate no files', () => {
   const root = makeCourse({
     'course/course.js': 'window.ZHIXU_COURSE = ;\n',
     'real.html': fragmentPage('<p>正文。</p>')
@@ -307,7 +307,7 @@ test('课程清单无法执行时不生成任何文件', () => {
   assert.equal(fs.existsSync(path.join(root, 'course', 'data.js')), false);
 });
 
-test('没有登记的页面不进 data.js，也不进 index.html', () => {
+test('Unregistered lessons stay out of the index', () => {
   const root = makeCourse({
     'course/course.js': courseSource({ id: 'test', title: '测试课程', units: [{ lessons: ['listed.html'] }] }),
     'listed.html': fragmentPage('<p>正文。</p>'),
@@ -323,13 +323,17 @@ test('没有登记的页面不进 data.js，也不进 index.html', () => {
   assert.doesNotMatch(fs.readFileSync(path.join(root, 'index.html'), 'utf8'), /draft/);
 });
 
-test('字数：汉字加西文单词；代码、公式的源码和属性里的文字不算', () => {
+test('Word counts exclude code, math source and attributes', () => {
   const { loadLesson, wordCount } = lib('lesson');
   const count = (fragment) =>
     wordCount(loadLesson(makeCourse({ 'lesson.html': fragmentPage(fragment) }), 'lesson.html', 1));
-  const base = count('<p>正文。</p>'); // 标题、小节标题和这两个字
+  const base = count('<p>正文。</p>');
   assert.equal(base, 7);
-  assert.equal(count('<p>正文，用 binary search 找 13。</p>') - base, 5, '“用”“找”两个字，binary、search、13 三个词');
+  assert.equal(
+    count('<p>正文，用 binary search 找 13。</p>') - base,
+    5,
+    'Count two Han characters and three Latin or numeric tokens'
+  );
   assert.equal(count('<p>正文。</p>\n<pre data-lang="python"><code>print("代码不算")</code></pre>'), base);
   assert.equal(count('<p>正文。<span class="math">x^2 + y^2</span></p>\n<div class="math">E = mc^2</div>'), base);
   assert.equal(count('<p>正文。<dfn data-def="定义写在属性里，不算">词</dfn></p>') - base, 1);

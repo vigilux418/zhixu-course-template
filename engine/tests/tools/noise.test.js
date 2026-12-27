@@ -1,5 +1,5 @@
 'use strict';
-/* 报告的降噪：一个根因只报一处；说不清的报错换成说得清的话。 */
+
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { fragmentPage, lessonPage, problemsOf } = require('./helpers');
@@ -7,7 +7,7 @@ const { lines, F } = require('./rule-cases');
 
 const brief = (problems) => problems.map((problem) => [problem.rule, problem.line]);
 
-test('B35 漏写一个结束标签：只报这一处，后面连带的结构报错收起来并注明条数', () => {
+test('Suppress cascading diagnostics after a missing closing tag', () => {
   const page = lessonPage(
     lines(
       '<section id="a">',
@@ -28,13 +28,10 @@ test('B35 漏写一个结束标签：只报这一处，后面连带的结构报�
     ['html/unclosed', 14],
     ['class/unknown', 19]
   ]);
-  assert.match(
-    problems[0].message,
-    /<section> 没有闭合.*先修这一处：后面还有 5 条页面结构的报错多半是它引起的，已经收起/
-  );
+  assert.match(problems[0].message, /Unclosed <section>.*Fix this first.*Suppressed 5/);
 });
 
-test('B35 没有标签漏闭合时，结构问题照常逐条报告', () => {
+test('Report independent structural errors', () => {
   const page = lessonPage(
     lines('<section id="a">', '<h2>第一节</h2>', '<section id="b">', '<h2>嵌套</h2>', '</section>', '</section>')
   );
@@ -44,7 +41,7 @@ test('B35 没有标签漏闭合时，结构问题照常逐条报告', () => {
   ]);
 });
 
-test('B35 提示卡的类型写成了别处的叫法：指出契约里对应的那一个，不再按字形去猜', () => {
+test('Map common callout aliases to supported types', () => {
   const problems = problemsOf(
     F(
       lines(
@@ -59,13 +56,13 @@ test('B35 提示卡的类型写成了别处的叫法：指出契约里对应的�
     ['callout/type', 17],
     ['callout/type', 18]
   ]);
-  assert.match(problems[0].message, /^这里写的 tip 对应契约里的 insight。/);
-  assert.match(problems[1].message, /^这里写的 warning 对应契约里的 pitfall。/);
-  assert.match(problems[2].message, /^提示卡要写成/);
-  assert.ok(problems.every((problem) => !/是不是想写/.test(problem.message)));
+  assert.match(problems[0].message, /^Replace tip with insight\./);
+  assert.match(problems[1].message, /^Replace warning with pitfall\./);
+  assert.match(problems[2].message, /^Use a <div>/);
+  assert.ok(problems.every((problem) => !/Did you mean/.test(problem.message)));
 });
 
-test('B35 填空题、自评题的题干里有编号列表：说清它被当成了选项，以及怎么改', () => {
+test('Explain ordered lists used in question prompts', () => {
   const steps = '<ol><li>x = 1</li><li>x = x + 1</li></ol>';
   const fill = (list) =>
     lines('<div class="quiz" data-answer="2|二">', '<p>下面两步之后，x 等于几？</p>', list, '</div>');
@@ -81,17 +78,17 @@ test('B35 填空题、自评题的题干里有编号列表：说清它被当成�
   for (const quiz of [fill(steps), self(steps)]) {
     const [problem, ...rest] = problemsOf(F(quiz));
     assert.equal(problem.rule, 'quiz/answer');
-    assert.match(problem.message, /直属的 <ol> 会被当成选项/);
-    assert.match(problem.message, /把它包进一个 <div>/);
+    assert.match(problem.message, /direct <ol> defines options/);
+    assert.match(problem.message, /Wrap the <ol> in a <div>/);
     assert.deepEqual(rest, []);
   }
   assert.deepEqual(problemsOf(F(lines(fill(`<div>${steps}</div>`), self(`<div>${steps}</div>`)))), []);
 });
 
-test('B35 公式里有 KaTeX 不认识的字符：报出是哪个字符，看不见的报码位', () => {
+test('Identify unsupported KaTeX glyphs by code point', () => {
   const hidden = problemsOf({
     'lesson.html': fragmentPage(`<p><span class="math">a ${String.fromCharCode(12)} b</span></p>`)
   });
   assert.equal(hidden.length, 1);
-  assert.match(hidden[0].message, /KaTeX 不认识的字符（U\+000C，看不见）/);
+  assert.match(hidden[0].message, /Unsupported KaTeX character U\+000C \(invisible\)/);
 });

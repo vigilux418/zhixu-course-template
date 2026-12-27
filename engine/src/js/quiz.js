@@ -1,6 +1,4 @@
-/* 小测：单选、多选、填空、自评。
- * 第一次答错先给提示，再错才揭晓；成绩按“第一次是否答对”记录，答错的题进入首页的错题回顾。
- * 判分在 grading.js 里。这里只管页面：每道题有一个 phase，页面照着 phase 画，不从页面读回状态。 */
+/* Grade single-choice, multiple-choice, free-text and self-assessment items. */
 
 import { $, $$, composing, h, today } from './dom.js';
 import { dict, hash, own } from './plain.js';
@@ -12,10 +10,6 @@ const LETTERS = 'abcdefghijklmnopqrstuvwxyz';
 const KIND_NAMES = { choice: '单选', multi: '多选', fill: '填空', self: '自评' };
 const optionList = (el) => $$(':scope > ol', el).pop();
 
-/**
- * 读出这一讲的小测：{ el, key, stem }。key 是学习记录里这道题的身份，stem 是作者写下的题干。
- * 要趁页面还是作者写的样子来读：别的组件后来加进去的文字（旁注序号、自动填上的编号）不能混进题干。
- */
 export function readQuizzes(main) {
   return $$('div.quiz', main).map((el) => {
     const list = optionList(el);
@@ -29,13 +23,11 @@ export function readQuizzes(main) {
   });
 }
 
-/** 把读出来的小测变成可以作答的题；成绩变化时调用 onChange。 */
 export function enhanceQuizzes(main, quizzes, onChange) {
   quizzes.forEach((quiz, index) => setup(quiz, index + 1, onChange));
   if (quizzes.length) main.append(answerSheet(quizzes));
 }
 
-/** 本讲小测的成绩：{ total, right }。 */
 export function quizScore(quizzes) {
   const saved = record().quiz[page.file] ?? dict();
   return { total: quizzes.length, right: quizzes.filter((quiz) => own(saved, quiz.key)?.ok).length };
@@ -73,12 +65,9 @@ function setup({ el, key, stem }, number, onChange) {
   if (explain) explain.before(bar);
   else el.append(bar);
 
-  /* 这道题走到了哪一步：
-   * idle 待答 → retry 给了提示、再答一次 → right / wrong 已揭晓；自评题是 idle → reference 对照答案 → right / wrong。 */
   let phase = 'idle';
   let tries = 0;
 
-  /** 照着 phase 把题目画出来；message 是这一步对读者说的话。 */
   function paint(message) {
     const revealed = phase === 'right' || phase === 'wrong';
     el.dataset.state = phase;
@@ -105,7 +94,6 @@ function setup({ el, key, stem }, number, onChange) {
     paint('');
   }
 
-  /** 这道题答完了：记下成绩（只认第一次），揭晓答案。 */
   function settle(right, message) {
     phase = right ? 'right' : 'wrong';
     update((data) => {
@@ -159,13 +147,11 @@ function setup({ el, key, stem }, number, onChange) {
     if (event.key === 'Enter' && !composing(event)) check();
   });
 
-  // 作者可以给题写 id="constructor" 这样的名字：键只在对象自己的属性里找
   const saved = own(record().quiz[page.file] ?? dict(), key);
   if (saved) phase = saved.ok ? 'right' : 'wrong';
   paint(!saved ? '' : saved.ok ? '上次答对了' : '上次没答对，可以重做');
 }
 
-/** 参考答案页：只在打印时出现。 */
 function answerSheet(quizzes) {
   const items = quizzes.map(({ el }) => {
     const answer = el.dataset.answer;
