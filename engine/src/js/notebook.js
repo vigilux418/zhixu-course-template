@@ -490,10 +490,10 @@ function buildNotebook() {
     const multi = total > 1;
     prevNote.hidden = nextNote.hidden = !multi;
     if (idx >= 0) {
-      pagerCount.textContent = `第 ${idx + 1} / ${total} 条`;
+      pagerCount.textContent = `${idx + 1} / ${total}`;
       pagerCount.hidden = false;
     } else if (total > 0) {
-      pagerCount.textContent = `新批注（已有 ${total} 条）`;
+      pagerCount.textContent = `已有 ${total} 条`;
       pagerCount.hidden = false;
     } else {
       pagerCount.hidden = true;
@@ -633,7 +633,7 @@ function buildNotebook() {
     controls.target(editingTarget, targetAt);
     if (draft !== undefined) saves.edit(draft, false);
     syncDirectPager();
-    composer.start(draft ?? text, fresh ? 'rich' : composer.mode(), Boolean(direct) || wideScreen.matches, false, {
+    composer.start(draft ?? text, fresh ? 'rich' : composer.mode(), true, false, {
       blocked: Boolean(saves.get()?.blocked)
     });
   }
@@ -660,10 +660,11 @@ function buildNotebook() {
   }
 
   function browse(target) {
+    const id = view === 'annotation' ? saves.get()?.target.id : undefined;
     composer.stop();
     saves.reset();
     showView('reader');
-    reader.activate(target);
+    reader.activate(target, id);
     void Promise.all([ctx.refresh(), ctx.revisions.refresh(), reader.refreshArchived()]);
   }
 
@@ -824,12 +825,18 @@ function buildNotebook() {
       event.preventDefault();
       event.stopPropagation();
       if (composer.dismissLayer()) return;
+      if (transfer.el.open && !transfer.el.hidden) {
+        transfer.el.open = false;
+        $('summary', transfer.el).focus({ preventScroll: true });
+        return;
+      }
       const openLocate = el.querySelector('.zx-note-locate[open]');
       if (openLocate) {
         openLocate.open = false;
         openLocate.querySelector('summary')?.focus({ preventScroll: true });
         return;
       }
+      if (reader.clearFilter()) return;
       if (el.classList.contains('zx-note-expanded')) {
         resizeNote(false);
         composer.focus();
@@ -1123,12 +1130,16 @@ function buildNotebook() {
 
   function jump(target) {
     if (!target) return;
-    if (canDock()) revealAnnotationTarget(target);
+    function revealOriginal() {
+      ctx.revisions.showOriginalForElement(target.element);
+      revealAnnotationTarget(target);
+    }
+    if (canDock()) revealOriginal();
     else
       close(() => {
         if (direct) direct.scrolled = false;
         el.close();
-        revealAnnotationTarget(target);
+        revealOriginal();
       });
   }
 

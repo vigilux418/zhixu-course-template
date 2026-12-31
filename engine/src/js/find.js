@@ -8,8 +8,18 @@ import { revealRevisionOriginal, waitRevisionsSettled } from './notebook.js';
 import { FIND_KEY } from './search-state.js';
 
 const UNSEARCHED =
-  '.zx-pair, .zx-back-to-task, .katex, svg, .hint, .explain, details.answer, .zx-answers, .zx-ref, .zx-quiz-bar, .zx-stepper-bar, .zx-tablist, .zx-code-bar, .zx-revision-original[hidden], .zx-revision-content, button';
+  '.zx-kicker, .zx-meta, .zx-resume, .zx-pair, .zx-back-to-task, .katex, svg, .hint, .explain, details.answer, .zx-answers, .zx-ref, .zx-quiz-bar, .zx-stepper-bar, .zx-tablist, .zx-code-bar, .zx-revision-original[hidden], .zx-revision-content, button';
 const HIDDEN_ORIGINAL_SKIP = '.katex, svg, .zx-ref, button';
+
+// Directory navigation applies native scroll restoration after pageshow. Let it finish first.
+export async function navigationReady() {
+  if (!ZHIXU.packed) {
+    if (document.readyState !== 'complete')
+      await new Promise((resolve) => addEventListener('pageshow', resolve, { once: true }));
+    await new Promise(requestAnimationFrame);
+  }
+  await document.fonts.ready;
+}
 
 /* History restoration takes precedence over search hits and anchors. */
 export function arrive() {
@@ -20,24 +30,21 @@ export function arrive() {
   if (carried) ZHIXU.write(FIND_KEY, null, 'sessionStorage');
   if (top === undefined && carried?.file === page.file && (carried.id || '') === anchor) {
     const signal = pageSignal();
-    const landedNow = landOnFind(carried);
-    void waitRevisionsSettled().then(() => {
-      if (signal.aborted) return;
+    const land = () => {
       if (landOnFind(carried)) return;
-      if (!landedNow) {
-        const target = document.getElementById(anchor);
-        if (target) {
-          reveal(target);
-          target.scrollIntoView();
-        }
-      }
+      const target = document.getElementById(anchor);
+      if (!target) return;
+      reveal(target);
+      target.scrollIntoView();
+      focusHit($(':scope > h2', target) || target);
+    };
+    land();
+    const destination = document.activeElement;
+    void Promise.all([waitRevisionsSettled(), navigationReady()]).then(() => {
+      const nativeReset = !ZHIXU.packed && document.activeElement === document.body;
+      if (!signal.aborted && (nativeReset || document.activeElement === destination) && ZHIXU.anchor() === anchor)
+        land();
     });
-    if (landedNow) return;
-    const fallbackTarget = document.getElementById(anchor);
-    if (fallbackTarget) {
-      reveal(fallbackTarget);
-      fallbackTarget.scrollIntoView();
-    }
     return;
   }
   // A rewritten question can pin its former generated key as an explicit ID.
@@ -59,10 +66,12 @@ export function arrive() {
 }
 
 function paintHighlights(ranges) {
+  if (!CSS.highlights.has('zx-find')) {
+    const unmark = () => CSS.highlights.delete('zx-find');
+    addEventListener('pointerdown', unmark, { once: true, signal: pageSignal() });
+    pageSignal().addEventListener('abort', unmark, { once: true });
+  }
   CSS.highlights.set('zx-find', new Highlight(...ranges));
-  const unmark = () => CSS.highlights.delete('zx-find');
-  addEventListener('pointerdown', unmark, { once: true, signal: pageSignal() });
-  onClear(unmark);
 }
 
 function showHiddenHitBanner(paragraph, words) {
@@ -96,8 +105,14 @@ function showHiddenHitBanner(paragraph, words) {
   onClear(() => banner.remove());
 }
 
+function focusHit(block) {
+  if (!block.hasAttribute('tabindex') && block.tabIndex < 0) block.tabIndex = -1;
+  block.focus({ preventScroll: true });
+}
+
 function landOnFind({ id, words }) {
-  const scope = (id && document.getElementById(id)) || $('main');
+  // The index stores the short lesson title and introduction separately from its sections.
+  const scope = id ? document.getElementById(id) : $('main > .zx-head');
   if (!scope) return false;
   const ranges = rangesOf(scope, words, UNSEARCHED);
   if (ranges.length) {
@@ -106,6 +121,15 @@ function landOnFind({ id, words }) {
     paintHighlights(ranges);
     reveal(first);
     first.scrollIntoView({ block: 'center' });
+    const block = first.closest('p,li,h1,h2,h3,h4,summary,dt,dd,pre,figcaption') || first;
+    focusHit(block);
+    return true;
+  }
+  if (!id) {
+    CSS.highlights.delete('zx-find');
+    const title = $('h1', scope);
+    if (title) focusHit(title);
+    scrollTo({ top: 0, behavior: 'instant' });
     return true;
   }
   for (const hidden of scope.querySelectorAll('.zx-revision-original[hidden]')) {
@@ -114,6 +138,7 @@ function landOnFind({ id, words }) {
     const paragraph = hidden.closest('[data-zx-revised]') ?? hidden.parentElement;
     reveal(paragraph);
     paragraph.scrollIntoView({ block: 'center' });
+    focusHit(paragraph);
     showHiddenHitBanner(paragraph, words);
     return true;
   }

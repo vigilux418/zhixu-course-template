@@ -242,7 +242,8 @@ test('Packed courses support responsive figures, search, printing and quizzes of
   await page.keyboard.press('Escape');
   assert.equal(await page.locator('html.zx-focus').count(), 0);
   await page.goBack();
-  await page.waitForSelector('#zx-sections-2 a');
+  await page.waitForSelector('#zx-sections-2 a:focus');
+  assert.match(await page.locator('.zx-continue').getAttribute('href'), /binary-code$/);
   await page.locator('.zx-row').nth(2).click();
   const fig = page.locator('#fig-growth');
   await fig.locator('svg[data-drawing="compact"]').waitFor();
@@ -255,7 +256,12 @@ test('Packed courses support responsive figures, search, printing and quizzes of
   await page.setViewportSize({ width: 1366, height: 830 });
   await fig.locator('svg[data-drawing="wide"]').waitFor();
   await page.keyboard.press('/');
-  await page.locator('.zx-dialog--search input').fill('猜数字');
+  const search = page.locator('.zx-dialog--search input');
+  await search.fill('的');
+  await search.press('PageDown');
+  assert.equal(await search.getAttribute('aria-activedescendant'), 'zx-hit-11');
+  assert.equal(await page.locator('.zx-result').count(), 10);
+  await search.fill('猜数字');
   await page.locator('.zx-result').first().click();
   const binary = page.locator('#visual-binary');
   await binary.scrollIntoViewIfNeeded();
@@ -421,12 +427,32 @@ test('Study cards retain only selected evidence, hide answers on retry and trave
   await p.getByLabel('我的重做').fill('An ordering.');
   await p.keyboard.press('Escape');
   await button(p, '外观与设置').click();
+  await p.getByRole('tab', { name: '学习资料' }).click();
   const [file] = await Promise.all([p.waitForEvent('download'), button(p, '导出备份').click()]);
   const data = JSON.parse(fs.readFileSync(await file.path(), 'utf8'));
   assert.equal(data.format, 2);
   assert.equal(data.study.cards[0].retry, 'An ordering.');
   assert.equal(data.reader.app, 'zhixu-annotations');
   assert.equal(data.study.cards[0].refs.length, 1);
+  await p.keyboard.press('Escape');
+  await p.setViewportSize({ width: 1440, height: 960 });
+  await p.keyboard.press('n');
+  const editor = p.locator('.zx-note-rich .ProseMirror').first();
+  await editor.focus();
+  await p.keyboard.insertText('PRIVATE_NOTE');
+  await button(p, '预览').click();
+  await p
+    .locator('.zx-note-frame .zx-note-preview p')
+    .first()
+    .evaluate((el) => {
+      const range = new Range();
+      range.selectNodeContents(el);
+      getSelection().removeAllRanges();
+      getSelection().addRange(range);
+    });
+  await p.keyboard.press('q');
+  await p.locator('.zx-study[open]').waitFor();
+  assert.equal(await p.locator('.zx-study[open] .zx-study-quote').count(), 0);
 });
 
 test('Paired questions unlock together and count an explicit comparison as help on both', async (t) => {

@@ -144,8 +144,15 @@ function setup({ el, key, stem, version }, number, onChange, progress) {
     if (explain) explain.hidden = !revealed && phase !== 'reference';
     for (const button of verdicts) button.hidden = phase !== 'reference';
     action.hidden = phase === 'reference';
+    indicateChoice();
     action.textContent = revealed ? '重做' : kind === 'self' ? '看参考答案' : '检查答案';
   }
+
+  function indicateChoice() {
+    const ready = field ? !!field.value.trim() : options.some((option) => option.input.checked);
+    action.classList.toggle('zx-btn--primary', !isRevealed() && ready);
+  }
+  el.addEventListener('input', indicateChoice);
 
   function clearAnswer() {
     for (const { input } of options) input.checked = false;

@@ -181,6 +181,10 @@ export function onRemoteChange(listener, signal) {
 }
 
 export function setPref(name, value) {
-  ZHIXU.write('zhixu:prefs', { ...ZHIXU.prefs(), [name]: value });
+  setPrefs({ [name]: value });
+}
+
+export function setPrefs(changes) {
+  ZHIXU.write('zhixu:prefs', { ...ZHIXU.prefs(), ...changes });
   ZHIXU.applyPrefs();
 }

@@ -52,6 +52,7 @@ function parse(html) {
 const ICONS = {
   tools:
     '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+  bookmark: '<path d="M6 3h12v18l-6-4-6 4z"/>',
   book: '<path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/>',
   review: '<path d="M3 5v6h6M4 10a8 8 0 1 1 2 8M12 8v5l3 2"/>',
   practice: '<rect x="4" y="3" width="16" height="18" rx="3"/><path d="M8 12l3 3 5-6"/>',
@@ -740,7 +741,11 @@ function onRemoteChange(listener, signal) {
 }
 
 function setPref(name, value) {
-  ZHIXU.write('zhixu:prefs', { ...ZHIXU.prefs(), [name]: value });
+  setPrefs({ [name]: value });
+}
+
+function setPrefs(changes) {
+  ZHIXU.write('zhixu:prefs', { ...ZHIXU.prefs(), ...changes });
   ZHIXU.applyPrefs();
 }
 
@@ -811,9 +816,10 @@ function buildHeader(actions) {
     const active = root.classList.toggle('zx-focus');
     focus.setAttribute('aria-pressed', String(active));
     focus.setAttribute('aria-label', active ? '退出专注' : '专注阅读');
-    focus.title = active ? '退出专注 · F' : '专注阅读 · F';
+    focus.title = active ? '退出专注' : '专注阅读';
     $('span', focus).textContent = active ? '退出专注' : '专注';
     restore?.();
+    if (!active && wideScreen.matches) revealCurrent($('.zx-side'));
     if (active) focus.focus({ preventScroll: true });
     else if (!focus.checkVisibility()) $('.zx-all-tools').focus({ preventScroll: true });
   }
@@ -838,8 +844,9 @@ function readingLinks() {
   return h(
     'nav.zx-reading-links',
     { 'aria-label': '全书索引' },
-    terms.length > 0 && h('a', { href: ZHIXU.url('index.html', 'zx-glossary') }, '术语表'),
-    lessons.some((item) => item.quizzes > 0) && h('a', { href: ZHIXU.url('index.html', 'zx-exercises') }, '练习与回顾')
+    terms.length > 0 && h('a', { href: ZHIXU.url('index.html', 'zx-glossary') }, '术语表', icon('next')),
+    lessons.some((item) => item.quizzes > 0) &&
+      h('a', { href: ZHIXU.url('index.html', 'zx-exercises') }, '练习与回顾', icon('next'))
   );
 }
 
@@ -854,7 +861,8 @@ function navTree(sections) {
           `a.zx-nav-link${done[lesson.file] ? '.is-done' : ''}`,
           { href: ZHIXU.url(lesson.file), 'data-file': lesson.file, 'aria-current': current && 'page' },
           h('span.zx-nav-n', null, String(lesson.number)),
-          h('span', null, lesson.title)
+          h('span', null, lesson.title),
+          h('span.zx-read-check', { role: 'img', 'aria-label': '已读', title: '已读' }, icon('check'))
         );
         const toc =
           current &&
@@ -865,7 +873,8 @@ function navTree(sections) {
               h(
                 'a',
                 { href: ZHIXU.url(page.file, section.id), 'data-section': section.id },
-                `${section.number} ${section.title}`.trim()
+                section.number && h('span.zx-toc-n', null, section.number),
+                h('span', null, section.title)
               )
             )
           );
@@ -908,6 +917,7 @@ function toggleNav() {
     root.dataset.side = on ? 'on' : 'off';
     setPref('side', on);
     restore?.();
+    if (on) revealCurrent($('.zx-side'));
     return;
   }
   if (!drawer) {
@@ -923,11 +933,12 @@ function toggleNav() {
     });
   }
   show(drawer);
+  paintActive();
   revealCurrent($('.zx-dialog-body', drawer));
 }
 
 function revealCurrent(scroller) {
-  const current = $('[aria-current="page"]', scroller);
+  const current = $('[aria-current="location"]', scroller) || $('[aria-current="page"]', scroller);
   if (!current) return;
   const offset = current.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
   scroller.scrollTop += offset - scroller.clientHeight / 3;
@@ -947,33 +958,74 @@ function markDone(file, done) {
 }
 
 function trackReading(sections, onSection) {
-  const headerHeight = parseFloat(getComputedStyle(root).getPropertyValue('--header-h'));
+  const bar = $('.zx-header');
   const head = $('.zx-head');
   const progress = $('.zx-progress');
   const marks = sections.map((section) => document.getElementById(section.id));
 
+  const signal = pageSignal();
+  let width = innerWidth;
+  let reference;
+  let pinnedEnd = false;
   let active = -2;
   let queued = false;
 
   const measure = () => {
     queued = false;
+    if (signal.aborted) return;
+    const headerHeight = bar.offsetHeight;
     const y = scrollY;
     const span = root.scrollHeight - innerHeight;
 
     progress.style.scale = `${span > 0 ? Math.min(1, y / span) : 0} 1`;
     root.classList.toggle('zx-past', head.getBoundingClientRect().bottom < headerHeight);
 
-    const atEnd = span > 0 && y >= span - 1;
-    const index = atEnd
+    pinnedEnd = span > 0 && y >= span - 1;
+    const index = pinnedEnd
       ? marks.length - 1
       : marks.findLastIndex((mark) => mark.getBoundingClientRect().top < headerHeight + 96);
+    // A change of viewport width can reflow every earlier section. Retain the point under the header.
+    const box = marks[index]?.getBoundingClientRect();
+    reference =
+      box?.height && y > 0 && !pinnedEnd
+        ? {
+            mark: marks[index],
+            offset: Math.max(0, box.top - headerHeight),
+            ratio: Math.max(0, (headerHeight - box.top) / box.height)
+          }
+        : null;
     if (index === active) return;
     active = index;
     activeId = sections[index]?.id;
     paintActive();
+    // Follow the text when it crosses a boundary, without moving a reader's keyboard target.
+    const side = $('.zx-side');
+    const link = $('.is-active', side);
+    if (link && side.clientHeight && !side.matches(':focus-within,:hover')) {
+      const row = link.getBoundingClientRect();
+      const bounds = side.getBoundingClientRect();
+      if (row.top < bounds.top || row.bottom > bounds.bottom) revealCurrent(side);
+    }
     onSection(sections[index]);
   };
 
+  addEventListener(
+    'resize',
+    () => {
+      if (width !== innerWidth && pinnedEnd) scrollTo({ top: root.scrollHeight, behavior: 'instant' });
+      else if (width !== innerWidth && reference) {
+        const box = reference.mark.getBoundingClientRect();
+        scrollBy({
+          top: box.top + reference.ratio * box.height - bar.offsetHeight - reference.offset,
+          behavior: 'instant'
+        });
+      }
+      width = innerWidth;
+      measure();
+      if (wideScreen.matches) revealCurrent($('.zx-side'));
+    },
+    { signal }
+  );
   addEventListener(
     'scroll',
     () => {
@@ -981,7 +1033,7 @@ function trackReading(sections, onSection) {
       queued = true;
       requestAnimationFrame(measure);
     },
-    { passive: true, signal: pageSignal() }
+    { passive: true, signal }
   );
   onClear(() => root.classList.remove('zx-past'));
   measure();
@@ -2958,8 +3010,62 @@ function annotationLesson(file) {
 function revealAnnotationTarget(target) {
   const element = target.element;
   reveal(element);
+  const destination = (target.anchor.kind === 'section' && $(':scope > h2', element)) || element;
+  destination.tabIndex = -1;
+  destination.focus({ preventScroll: true });
   const top = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--header-h')) + 20;
   scrollBy(0, element.getBoundingClientRect().top - top);
+}
+
+// —— matching.js ——
+/* Use substring matching so search works with and without word boundaries. */
+
+const lower = (text) => text.toLowerCase();
+
+const wordsOf = (query) => lower(query).split(/\s+/).filter(Boolean);
+
+function searchHits(index, words) {
+  if (words.length === 0) return [];
+  return index
+    .map((entry) => {
+      const title = lower(entry.title);
+      const text = lower(entry.text);
+      if (!words.every((word) => title.includes(word) || text.includes(word))) return null;
+      return { entry, score: words.filter((word) => title.includes(word)).length };
+    })
+    .filter(Boolean)
+    .sort((a, b) => b.score - a.score)
+    .map((hit) => hit.entry);
+}
+
+const FORMULA = '￼';
+
+function excerptOf(text, words) {
+  const hits = words.map((word) => lower(text).indexOf(word)).filter((at) => at >= 0);
+  const at = hits.length ? Math.min(...hits) : 0;
+  const from = Math.max(0, at - 16);
+  const snippet = text.slice(from, from + 72);
+  const more = from + 72 < text.length;
+  return ((from > 0 ? '…' : '') + snippet + (more ? '…' : '')).replaceAll(FORMULA, '[公式]');
+}
+
+function splitHits(text, words) {
+  text = text.replaceAll(FORMULA, '[公式]');
+  const pieces = [];
+  const haystack = lower(text);
+  let cursor = 0;
+  while (cursor < text.length) {
+    const next = words
+      .map((word) => ({ word, at: haystack.indexOf(word, cursor) }))
+      .filter((match) => match.at >= 0)
+      .sort((a, b) => a.at - b.at)[0];
+    if (!next) break;
+    if (next.at > cursor) pieces.push([text.slice(cursor, next.at), false]);
+    pieces.push([text.slice(next.at, next.at + next.word.length), true]);
+    cursor = next.at + next.word.length;
+  }
+  if (cursor < text.length) pieces.push([text.slice(cursor), false]);
+  return pieces;
 }
 
 // —— annotation-reader.js ——
@@ -3071,9 +3177,20 @@ function createAnnotationReader(
     h('summary', null, '按位置浏览'),
     h('div.zx-note-targets', null, sections, sectionNote, blocks, blockNote)
   );
+  const input = h('input', {
+    type: 'search',
+    'aria-label': '搜索批注、改写和原文',
+    placeholder: '搜索批注、改写和原文',
+    autocomplete: 'off'
+  });
+  const count = h('span', { role: 'status' });
+  const filter = h('div.zx-note-filter', null, icon('search'), input, count);
   const targets = h('div.zx-note-targets', null, follow, browseLocations);
-  const list = h('div.zx-note-list', { tabindex: '0', 'aria-label': '批注列表' });
-  const el = h('div.zx-annotation-reader', { hidden: true }, targets, list);
+  const list = h('div.zx-note-list', { role: 'region', tabindex: '0', 'aria-label': '批注列表' });
+  const empty = h('p.zx-note-context', { hidden: true }, '没有匹配的内容，试试其他关键词。');
+  const el = h('div.zx-annotation-reader', { hidden: true }, filter, targets, list);
+  const searchable = new Map();
+  const revisionsTitle = h('p.zx-note-group-title');
   const current = new Map();
   let area;
   let selected;
@@ -3133,7 +3250,7 @@ function createAnnotationReader(
   }
 
   function syncFollowing() {
-    follow.disabled = !wideScreen.matches;
+    follow.hidden = !wideScreen.matches;
     follow.setAttribute('aria-pressed', String(following && wideScreen.matches));
     if (!el.hidden && following && wideScreen.matches && !watching) {
       watching = new AbortController();
@@ -3153,9 +3270,52 @@ function createAnnotationReader(
     syncFollowing();
   }
 
+  // Filter the rendered list in place. Rebuilding Markdown previews on every key loses scroll and focus.
+  function applyFilter() {
+    const words = wordsOf(input.value);
+    let matched = 0;
+    let revisions = 0;
+    for (const [entry, text] of searchable) {
+      entry.hidden = !words.every((word) => text.includes(word));
+      if (entry.hidden) continue;
+      matched++;
+      if (entry.hasAttribute('data-revision')) revisions++;
+    }
+    filter.hidden = !searchable.size && !input.value;
+    count.textContent = words.length ? `${matched} / ${searchable.size} 条` : `${matched} 条`;
+    revisionsTitle.hidden = !revisions;
+    revisionsTitle.textContent = `个人改写（${revisions}）`;
+    empty.hidden = !words.length || matched > 0;
+  }
+
+  function clearFilter() {
+    if (el.hidden || !input.value) return false;
+    input.value = '';
+    applyFilter();
+    list.scrollTop = 0;
+    return true;
+  }
+  input.addEventListener('input', () => {
+    pauseFollowing();
+    applyFilter();
+    list.scrollTop = 0;
+  });
+  input.addEventListener('keydown', (event) => {
+    if (event.key !== 'ArrowDown' || event.isComposing || event.keyCode === 229) return;
+    const first = list
+      .querySelector('article:not([hidden])')
+      ?.querySelector(':scope > button, .zx-note-actions > button:not([hidden])');
+    if (first) {
+      event.preventDefault();
+      first.focus();
+    }
+  });
   follow.addEventListener('click', () => {
     following = !following;
-    if (following) align(undefined);
+    if (following) {
+      clearFilter();
+      align(undefined);
+    }
     syncFollowing();
   });
   for (const event of ['wheel', 'touchmove', 'pointerdown', 'keydown']) {
@@ -3172,6 +3332,7 @@ function createAnnotationReader(
   wideScreen.addEventListener('change', syncFollowing, { signal: ctx.signal });
   sections.addEventListener('change', () => {
     pauseFollowing();
+    clearFilter();
     chooseGroup(sections.value);
     align(current.get(area) ?? area?.items.map((item) => current.get(item)).find(Boolean));
   });
@@ -3194,8 +3355,13 @@ function createAnnotationReader(
     const listBlockCount = ctx.groups.reduce((max, group) => Math.max(max, group.items.length), 0);
     const ordered = [...rows].sort((a, b) => position(a.target) - position(b.target));
     current.clear();
+    searchable.clear();
     const children = [];
     const previews = [];
+    function add(entry, row) {
+      children.push(entry);
+      searchable.set(entry, `${row.anchor.quote}\n${row.markdown}`.toLowerCase());
+    }
     for (const { row, target } of ordered) {
       const label =
         target?.anchor.kind === 'section'
@@ -3209,8 +3375,8 @@ function createAnnotationReader(
       open.addEventListener('click', () => edit(row, target));
       const locate = noteButton('跳到原文', { hidden: !target, 'data-note-jump': '' });
       locate.addEventListener('click', () => jump(target));
-      entry.append(text, open, locate);
-      children.push(entry);
+      entry.append(text, h('div.zx-note-actions', null, open, locate));
+      add(entry, row);
       previews.push({ text, markdown: row.markdown });
       if (target && !current.has(target)) current.set(target, entry);
     }
@@ -3233,12 +3399,12 @@ function createAnnotationReader(
         edit(row, destination === ctx.file ? matchAnnotationTarget(ctx.groups, row.anchor) : undefined)
       );
       entry.append(resume);
-      children.push(entry);
+      add(entry, { ...row, markdown: draft.markdown });
     }
     const revisionItems = ctx.revisions?.entries() ?? [];
     if (revisionItems.length) {
       const candidates = ctx.groups.flatMap((section) => section.items);
-      children.push(h('p.zx-note-group-title', null, `个人改写（${revisionItems.length}）`));
+      children.push(revisionsTitle);
       for (const { row, target, state } of revisionItems) {
         const badge = REVISION_STATE_LABEL[state] ?? state;
         const prefix = target
@@ -3294,18 +3460,19 @@ function createAnnotationReader(
           actions.append(del);
         }
         entry.append(text, actions);
-        children.push(entry);
+        add(entry, row);
         previews.push({ text, markdown: row.markdown });
       }
     }
     if (ctx.unavailable()) {
       children.unshift(h('p.zx-note-context', null, '浏览器当前无法访问批注存储，仍可写草稿并导出 Markdown。'));
     } else if (!children.length) {
-      children.push(h('p.zx-note-context', null, '选择一个小节或段落，写下第一条批注。'));
+      children.push(h('p.zx-note-context', null, '按位置浏览，或在正文的段落菜单中写批注。'));
     }
     const top = list.scrollTop;
     const selectedId = selected?.dataset.annotation;
-    list.replaceChildren(...children);
+    list.replaceChildren(...children, empty);
+    applyFilter();
     list.scrollTop = top;
     selected = children.find((entry) => selectedId && entry.dataset.annotation === selectedId);
     selected?.setAttribute('aria-current', 'true');
@@ -3321,14 +3488,22 @@ function createAnnotationReader(
     if (watching) queue();
   }
 
-  function showReader(target) {
+  function showReader(target, id) {
     el.hidden = false;
     browseLocations.open = false;
     const section = target?.anchor.section ?? ctx.place()?.id ?? ctx.groups[0]?.anchor.section ?? '';
     if (target) pauseFollowing();
     if (!area || target || following) chooseGroup(section);
     refresh();
-    if (target) align(current.get(target));
+    const edited = id && [...searchable.keys()].find((entry) => entry.dataset.annotation === id);
+    if (edited?.hidden || (target && !edited)) clearFilter();
+    if (target || edited) {
+      selected?.removeAttribute('aria-current');
+      selected = undefined;
+      align(edited ?? current.get(target));
+      list.focus({ preventScroll: true });
+    }
+    if (!searchable.size && !ctx.unavailable()) browseLocations.open = true;
     syncFollowing();
   }
 
@@ -3356,7 +3531,16 @@ function createAnnotationReader(
   }
 
   ctx.signal.addEventListener('abort', hideReader, { once: true });
-  return { el, activate: showReader, hide: hideReader, refresh, queue, pause: pauseFollowing, refreshArchived };
+  return {
+    el,
+    activate: showReader,
+    hide: hideReader,
+    refresh,
+    queue,
+    pause: pauseFollowing,
+    clearFilter,
+    refreshArchived
+  };
 }
 
 // —— annotation-transfer.js ——
@@ -3780,8 +3964,8 @@ function installParagraphActions(main, groups, begin) {
 /* Navigation state is independent of the search dialog and notebook rendering. */
 const FIND_KEY = 'zhixu:find';
 
-function carryFind(words, file, id) {
-  ZHIXU.write(FIND_KEY, { words, file, id }, 'sessionStorage');
+function carryFind(words, file, id, scope) {
+  ZHIXU.write(FIND_KEY, { words, file, id, scope }, 'sessionStorage');
 }
 
 // —— margin.js ——
@@ -5119,10 +5303,10 @@ function buildNotebook() {
     const multi = total > 1;
     prevNote.hidden = nextNote.hidden = !multi;
     if (idx >= 0) {
-      pagerCount.textContent = `第 ${idx + 1} / ${total} 条`;
+      pagerCount.textContent = `${idx + 1} / ${total}`;
       pagerCount.hidden = false;
     } else if (total > 0) {
-      pagerCount.textContent = `新批注（已有 ${total} 条）`;
+      pagerCount.textContent = `已有 ${total} 条`;
       pagerCount.hidden = false;
     } else {
       pagerCount.hidden = true;
@@ -5262,7 +5446,7 @@ function buildNotebook() {
     controls.target(editingTarget, targetAt);
     if (draft !== undefined) saves.edit(draft, false);
     syncDirectPager();
-    composer.start(draft ?? text, fresh ? 'rich' : composer.mode(), Boolean(direct) || wideScreen.matches, false, {
+    composer.start(draft ?? text, fresh ? 'rich' : composer.mode(), true, false, {
       blocked: Boolean(saves.get()?.blocked)
     });
   }
@@ -5289,10 +5473,11 @@ function buildNotebook() {
   }
 
   function browse(target) {
+    const id = view === 'annotation' ? saves.get()?.target.id : undefined;
     composer.stop();
     saves.reset();
     showView('reader');
-    reader.activate(target);
+    reader.activate(target, id);
     void Promise.all([ctx.refresh(), ctx.revisions.refresh(), reader.refreshArchived()]);
   }
 
@@ -5453,12 +5638,18 @@ function buildNotebook() {
       event.preventDefault();
       event.stopPropagation();
       if (composer.dismissLayer()) return;
+      if (transfer.el.open && !transfer.el.hidden) {
+        transfer.el.open = false;
+        $('summary', transfer.el).focus({ preventScroll: true });
+        return;
+      }
       const openLocate = el.querySelector('.zx-note-locate[open]');
       if (openLocate) {
         openLocate.open = false;
         openLocate.querySelector('summary')?.focus({ preventScroll: true });
         return;
       }
+      if (reader.clearFilter()) return;
       if (el.classList.contains('zx-note-expanded')) {
         resizeNote(false);
         composer.focus();
@@ -5752,12 +5943,16 @@ function buildNotebook() {
 
   function jump(target) {
     if (!target) return;
-    if (canDock()) revealAnnotationTarget(target);
+    function revealOriginal() {
+      ctx.revisions.showOriginalForElement(target.element);
+      revealAnnotationTarget(target);
+    }
+    if (canDock()) revealOriginal();
     else
       close(() => {
         if (direct) direct.scrolled = false;
         el.close();
-        revealAnnotationTarget(target);
+        revealOriginal();
       });
   }
 
@@ -5852,8 +6047,18 @@ function buildNotebook() {
 
 
 const UNSEARCHED =
-  '.zx-pair, .zx-back-to-task, .katex, svg, .hint, .explain, details.answer, .zx-answers, .zx-ref, .zx-quiz-bar, .zx-stepper-bar, .zx-tablist, .zx-code-bar, .zx-revision-original[hidden], .zx-revision-content, button';
+  '.zx-kicker, .zx-meta, .zx-resume, .zx-pair, .zx-back-to-task, .katex, svg, .hint, .explain, details.answer, .zx-answers, .zx-ref, .zx-quiz-bar, .zx-stepper-bar, .zx-tablist, .zx-code-bar, .zx-revision-original[hidden], .zx-revision-content, button';
 const HIDDEN_ORIGINAL_SKIP = '.katex, svg, .zx-ref, button';
+
+// Directory navigation applies native scroll restoration after pageshow. Let it finish first.
+async function navigationReady() {
+  if (!ZHIXU.packed) {
+    if (document.readyState !== 'complete')
+      await new Promise((resolve) => addEventListener('pageshow', resolve, { once: true }));
+    await new Promise(requestAnimationFrame);
+  }
+  await document.fonts.ready;
+}
 
 /* History restoration takes precedence over search hits and anchors. */
 function arrive() {
@@ -5864,24 +6069,21 @@ function arrive() {
   if (carried) ZHIXU.write(FIND_KEY, null, 'sessionStorage');
   if (top === undefined && carried?.file === page.file && (carried.id || '') === anchor) {
     const signal = pageSignal();
-    const landedNow = landOnFind(carried);
-    void waitRevisionsSettled().then(() => {
-      if (signal.aborted) return;
+    const land = () => {
       if (landOnFind(carried)) return;
-      if (!landedNow) {
-        const target = document.getElementById(anchor);
-        if (target) {
-          reveal(target);
-          target.scrollIntoView();
-        }
-      }
+      const target = document.getElementById(anchor);
+      if (!target) return;
+      reveal(target);
+      target.scrollIntoView();
+      focusHit($(':scope > h2', target) || target);
+    };
+    land();
+    const destination = document.activeElement;
+    void Promise.all([waitRevisionsSettled(), navigationReady()]).then(() => {
+      const nativeReset = !ZHIXU.packed && document.activeElement === document.body;
+      if (!signal.aborted && (nativeReset || document.activeElement === destination) && ZHIXU.anchor() === anchor)
+        land();
     });
-    if (landedNow) return;
-    const fallbackTarget = document.getElementById(anchor);
-    if (fallbackTarget) {
-      reveal(fallbackTarget);
-      fallbackTarget.scrollIntoView();
-    }
     return;
   }
   // A rewritten question can pin its former generated key as an explicit ID.
@@ -5903,10 +6105,12 @@ function arrive() {
 }
 
 function paintHighlights(ranges) {
+  if (!CSS.highlights.has('zx-find')) {
+    const unmark = () => CSS.highlights.delete('zx-find');
+    addEventListener('pointerdown', unmark, { once: true, signal: pageSignal() });
+    pageSignal().addEventListener('abort', unmark, { once: true });
+  }
   CSS.highlights.set('zx-find', new Highlight(...ranges));
-  const unmark = () => CSS.highlights.delete('zx-find');
-  addEventListener('pointerdown', unmark, { once: true, signal: pageSignal() });
-  onClear(unmark);
 }
 
 function showHiddenHitBanner(paragraph, words) {
@@ -5940,8 +6144,14 @@ function showHiddenHitBanner(paragraph, words) {
   onClear(() => banner.remove());
 }
 
+function focusHit(block) {
+  if (!block.hasAttribute('tabindex') && block.tabIndex < 0) block.tabIndex = -1;
+  block.focus({ preventScroll: true });
+}
+
 function landOnFind({ id, words }) {
-  const scope = (id && document.getElementById(id)) || $('main');
+  // The index stores the short lesson title and introduction separately from its sections.
+  const scope = id ? document.getElementById(id) : $('main > .zx-head');
   if (!scope) return false;
   const ranges = rangesOf(scope, words, UNSEARCHED);
   if (ranges.length) {
@@ -5950,6 +6160,15 @@ function landOnFind({ id, words }) {
     paintHighlights(ranges);
     reveal(first);
     first.scrollIntoView({ block: 'center' });
+    const block = first.closest('p,li,h1,h2,h3,h4,summary,dt,dd,pre,figcaption') || first;
+    focusHit(block);
+    return true;
+  }
+  if (!id) {
+    CSS.highlights.delete('zx-find');
+    const title = $('h1', scope);
+    if (title) focusHit(title);
+    scrollTo({ top: 0, behavior: 'instant' });
     return true;
   }
   for (const hidden of scope.querySelectorAll('.zx-revision-original[hidden]')) {
@@ -5958,6 +6177,7 @@ function landOnFind({ id, words }) {
     const paragraph = hidden.closest('[data-zx-revised]') ?? hidden.parentElement;
     reveal(paragraph);
     paragraph.scrollIntoView({ block: 'center' });
+    focusHit(paragraph);
     showHiddenHitBanner(paragraph, words);
     return true;
   }
@@ -7087,12 +7307,12 @@ function renderHome() {
   const target = allDone ? lessons[0] : last && !isDone(last) ? last : lessons.find((lesson) => !isDone(lesson));
   const started = doneCount > 0 || Boolean(last);
 
-  const resume =
-    !allDone &&
-    last === target &&
-    searchIndex.find(
-      (section) => section.file === target.file && section.id && section.id === state.place[target.file]
-    );
+  const saved = new Map(
+    searchIndex
+      .filter((section) => section.id && section.id === state.place[section.file])
+      .map((section) => [section.file, section])
+  );
+  const resume = !allDone && saved.get(target.file);
   const goLabel = allDone ? '从头重温' : started ? '继续阅读' : '开始阅读';
   const length = lessons.reduce((sum, lesson) => sum + lesson.minutes, 0);
   const exercises = h('details.zx-index-fold.zx-part', { id: 'zx-exercises' });
@@ -7137,7 +7357,9 @@ function renderHome() {
       h(
         'div.zx-start',
         null,
-        resume && h('span.zx-place', null, lessonName(target) + ' · ' + resume.title),
+        started &&
+          !allDone &&
+          h('span.zx-place', null, lessonName(target), ' · ', resume ? resume.title : target.title),
         h('a.zx-btn.zx-btn--primary.zx-cover-go', { href: ZHIXU.url(target.file, resume?.id) }, goLabel, icon('arrow')),
         summary,
         revisit,
@@ -7148,13 +7370,27 @@ function renderHome() {
 
   // A Back traversal should restore the reader's expanded outlines for this entry.
   const restored = history.state?.zhixuExpanded;
+  function rememberOutline(changes) {
+    try {
+      history.replaceState({ ...history.state, ...changes }, '');
+    } catch {
+      // Sandboxed files and browser rate limits can disable history writes.
+    }
+  }
   const expanded = new Set(Array.isArray(restored) ? restored : []);
   const row = (lesson) => {
     const chapters = lesson.sections;
+    const place = !isDone(lesson) && saved.get(lesson.file);
     const name = 'zx-sections-' + lesson.number;
     const button = h(
       'button.zx-reveal-sections',
-      { type: 'button', 'aria-expanded': 'false', 'aria-controls': name, 'aria-label': lesson.title + '的小节' },
+      {
+        type: 'button',
+        'aria-expanded': 'false',
+        'aria-controls': name,
+        'aria-label': lesson.title + ' · ' + chapters.length + ' 小节'
+      },
+      h('span', null, chapters.length + ' 小节'),
       icon('next')
     );
     const sections = h('ol.zx-section-links', { id: name, hidden: true });
@@ -7182,12 +7418,15 @@ function renderHome() {
     button.onclick = () => {
       toggle();
       if (sections.hidden) expanded.delete(lesson.file);
-      else expanded.add(lesson.file);
-      try {
-        history.replaceState({ ...history.state, zhixuExpanded: [...expanded] }, '');
-      } catch {
-        /* Sandboxed files or rate limits can disable history writes. Keep the outline usable. */
+      else {
+        expanded.add(lesson.file);
+        // Keep the disclosure in view when it opens near the bottom of a phone.
+        const preview = sections.children[1] || sections.firstElementChild;
+        const missing = preview.getBoundingClientRect().bottom + 12 - innerHeight;
+        const room = button.getBoundingClientRect().top - $('.zx-header').offsetHeight - 8;
+        if (missing > 0 && room > 0) scrollBy({ top: Math.min(room, missing), behavior: 'instant' });
       }
+      rememberOutline({ zhixuExpanded: [...expanded] });
     };
     return h(
       'li.zx-entry',
@@ -7197,10 +7436,23 @@ function renderHome() {
         { href: ZHIXU.url(lesson.file) },
         h('span.zx-row-n', null, String(lesson.number).padStart(2, '0')),
         h('span.zx-row-t', null, lesson.title),
-        h('span.zx-row-m', null, isDone(lesson) ? '已读' : lesson.minutes > 0 && lesson.minutes + ' 分钟'),
+        h(
+          'span.zx-row-m',
+          null,
+          isDone(lesson) ? [icon('check'), '已读'] : lesson.minutes > 0 && lesson.minutes + ' 分钟'
+        ),
         lesson.description && h('span.zx-row-d', null, lesson.description)
       ),
-      chapters.length > 0 && [button, sections]
+      chapters.length > 0 && button,
+      place &&
+        h(
+          'a.zx-continue',
+          { href: ZHIXU.url(lesson.file, place.id) },
+          icon('bookmark'),
+          h('span', null, '上次读到 · ', place.title),
+          icon('next')
+        ),
+      chapters.length > 0 && sections
     );
   };
   const units = course.units.map((unit) =>
@@ -7250,12 +7502,34 @@ function renderHome() {
   home.addEventListener('click', (event) => {
     if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     const link = event.target.closest('a');
+    if (link?.closest('.zx-entry')) {
+      // Opening a chapter can add resume links above this row. Pixels alone no longer identify the departure.
+      rememberOutline({
+        zhixuDeparture: { href: link.getAttribute('href'), kind: link.className, top: link.getBoundingClientRect().top }
+      });
+    }
     if (link && link.hash && link.href === location.href) arrive();
   });
   $('main').replaceWith(home);
 
   return () => {
     arrive();
+    const previous = history.state?.zhixuDeparture;
+    if (previous) {
+      rememberOutline({ zhixuDeparture: null });
+      const link = $$('.zx-entry a', home).find(
+        (item) => item.className === previous.kind && item.getAttribute('href') === previous.href
+      );
+      if (link && Number.isFinite(previous.top)) {
+        navigationReady().then(() => {
+          if (!link.isConnected || !link.checkVisibility()) return;
+          const box = link.getBoundingClientRect();
+          const desired = Math.max($('.zx-header').offsetHeight + 4, Math.min(previous.top, innerHeight - box.height));
+          scrollBy({ top: box.top - desired, behavior: 'instant' });
+          link.focus({ preventScroll: true });
+        });
+      }
+    }
     shelf.resume();
     addEventListener('hashchange', arrive, { signal: pageSignal() });
   };
@@ -7792,8 +8066,15 @@ function setup({ el, key, stem, version }, number, onChange, progress) {
     if (explain) explain.hidden = !revealed && phase !== 'reference';
     for (const button of verdicts) button.hidden = phase !== 'reference';
     action.hidden = phase === 'reference';
+    indicateChoice();
     action.textContent = revealed ? '重做' : kind === 'self' ? '看参考答案' : '检查答案';
   }
+
+  function indicateChoice() {
+    const ready = field ? !!field.value.trim() : options.some((option) => option.input.checked);
+    action.classList.toggle('zx-btn--primary', !isRevealed() && ready);
+  }
+  el.addEventListener('input', indicateChoice);
 
   function clearAnswer() {
     for (const { input } of options) input.checked = false;
@@ -8152,7 +8433,7 @@ function openIndex(title, groups, filter = false, keyboard = false) {
     for (const [symbol, label, detail, action, alias = ''] of rows.filter(Boolean)) {
       const hint = !filter || symbol === 'note' || symbol === 'review';
       const shortcut = label === '本讲笔记' ? 'N' : shortcuts[symbol];
-      const body = h('span', null, h('b', null, label), hint && detail && h('small', null, detail));
+      const body = h('span', null, h('b', null, label), detail && h('small', { hidden: !hint }, detail));
       const suffix = filter ? shortcut && h('kbd', null, shortcut) : icon('next');
       const node =
         typeof action === 'string'
@@ -8165,7 +8446,7 @@ function openIndex(title, groups, filter = false, keyboard = false) {
         else if (node.href === location.href) arrive();
       };
       group.append(node);
-      items.push({ node, text: [label, detail, alias].join(' ').toLowerCase() });
+      items.push({ node, hint, text: [label, detail, alias].join(' ').toLowerCase() });
     }
     if (group.childElementCount > 1) list.append(group);
   }
@@ -8179,8 +8460,12 @@ function openIndex(title, groups, filter = false, keyboard = false) {
     });
     const empty = h('p', { role: 'status', hidden: true }, '没有匹配的工具。试试更短的词。');
     input.oninput = () => {
-      const q = input.value.trim().toLowerCase();
-      for (const { node, text } of items) node.hidden = !text.includes(q);
+      const words = wordsOf(input.value);
+      for (const { node, text, hint } of items) {
+        node.hidden = !words.every((word) => text.includes(word));
+        const detail = $('small', node);
+        if (detail) detail.hidden = !hint && !words.length;
+      }
       for (const group of list.children) group.hidden = !group.querySelector(':is(button,a):not([hidden])');
       empty.hidden = items.some(({ node }) => !node.hidden);
       scroller.scrollTop = 0;
@@ -8274,7 +8559,7 @@ function openTools({ settings, study, notes, search }, keyboard) {
         '查阅与练习',
         [
           page.home && ['book', '课程目录', '选择讲次', homeLink('zx-outline'), '全部课程'],
-          ['search', '搜索讲义', '按关键词查找段落', search, '查找 全文'],
+          ['search', '搜索讲义', '按关键词查找讲义或本讲', search, '查找 全文'],
           quiz && ['practice', '本讲小测', '按题目与作答记录跳转', openQuizIndex, '答题 测验 习题'],
           terms.length > 0 && ['book', '术语表', '查定义，回到出处', homeLink('zx-glossary'), '词典 名词'],
           hasExercises && [
@@ -8326,7 +8611,7 @@ function openTools({ settings, study, notes, search }, keyboard) {
         [
           ['type', '阅读外观', '主题、字体、字号与行距', () => settings(), '深色 黑体 纸张 夜间 栏宽 宽度 紧凑'],
           ['save', '学习资料与备份', '导出或恢复本课记录', () => settings('data'), '导入 进度 清除 私人资料'],
-          ['keys', '快捷键', '阅读与笔记编辑', () => settings('keys'), '帮助 键盘'],
+          ['keys', '快捷键', '阅读与笔记编辑', () => settings('keys'), '帮助 键盘 单键 关闭'],
           ['print', page.home ? '打印目录' : '打印本讲', '可在打印窗口另存为 PDF', () => print(), '导出']
         ]
       ]
@@ -9029,16 +9314,29 @@ function buildFoot(main, lesson, quizzes) {
     const score = quizScore(quizzes, state, history);
     slot.setAttribute('aria-pressed', String(Boolean(date)));
     slot.title = date ? '取消盖章' : '盖章，标记这一讲已读完';
+    slot.setAttribute('aria-label', slot.title);
     slot.replaceChildren(date ? seal('知序读毕', fresh) : '盖章');
     heading.textContent = date ? '这一讲读完了' : '读完了？盖个章';
-    detail.textContent = [
-      date ? `${date} 读毕` : '目录里会留下一枚小印',
-      score.total && `练习完成 ${score.completed} / ${score.total}`,
+    const jump = h(
+      'button.zx-quiz-review',
+      { type: 'button', 'aria-haspopup': 'dialog' },
+      `练习完成 ${score.completed} / ${score.total}`,
+      icon('next')
+    );
+    jump.onclick = openQuizIndex;
+    const details = [
+      date ? `${date} 读毕` : '在目录中标为已读',
       score.objective && `独立答对 ${score.right} / ${score.objective}`,
       score.pending && `${score.pending} 题待核验或重做`
-    ]
-      .filter(Boolean)
-      .join('　');
+    ];
+    detail.replaceChildren(
+      h('span', null, details[0]),
+      ...(score.total ? [jump] : []),
+      ...details
+        .slice(1)
+        .filter(Boolean)
+        .map((text) => h('span', null, text))
+    );
     markDone(page.file, Boolean(date));
   };
 
@@ -9052,7 +9350,13 @@ function buildFoot(main, lesson, quizzes) {
   });
 
   const link = (target, rel, label) =>
-    target && h('a', { href: ZHIXU.url(target.file), rel }, h('span', null, label), target.title);
+    target &&
+    h(
+      'a',
+      { href: ZHIXU.url(target.file), rel },
+      h('span', null, rel === 'prev' && icon('prev'), label, rel === 'next' && icon('next')),
+      target.title
+    );
   const pager =
     lesson &&
     h(
@@ -9060,69 +9364,18 @@ function buildFoot(main, lesson, quizzes) {
       { 'aria-label': '上一讲与下一讲' },
       link(lessons[lesson.number - 2], 'prev', '上一讲'),
       link(lessons[lesson.number], 'next', '下一讲') ??
-        link({ file: 'index.html', title: '回到目录' }, 'next', '全部读完')
+        link({ file: 'index.html', title: '回到目录' }, 'next', '最后一讲')
     );
 
   main.append(h('footer.zx-foot', null, h('div.zx-finish', null, slot, h('div', null, heading, detail)), pager));
   return paint;
 }
 
-// —— matching.js ——
-/* Use substring matching so search works with and without word boundaries. */
-
-const LIMIT = 30;
-const lower = (text) => text.toLowerCase();
-
-const wordsOf = (query) => lower(query).split(/\s+/).filter(Boolean);
-
-function searchHits(index, words) {
-  if (words.length === 0) return [];
-  return index
-    .map((entry) => {
-      const title = lower(entry.title);
-      const text = lower(entry.text);
-      if (!words.every((word) => title.includes(word) || text.includes(word))) return null;
-      return { entry, score: words.filter((word) => title.includes(word)).length };
-    })
-    .filter(Boolean)
-    .sort((a, b) => b.score - a.score)
-    .slice(0, LIMIT)
-    .map((hit) => hit.entry);
-}
-
-const FORMULA = '￼';
-
-function excerptOf(text, words) {
-  const hits = words.map((word) => lower(text).indexOf(word)).filter((at) => at >= 0);
-  const at = hits.length ? Math.min(...hits) : 0;
-  const from = Math.max(0, at - 16);
-  return ((from > 0 ? '…' : '') + text.slice(from, from + 72)).replaceAll(FORMULA, '[公式]');
-}
-
-function splitHits(text, words) {
-  text = text.replaceAll(FORMULA, '[公式]');
-  const pieces = [];
-  const haystack = lower(text);
-  let cursor = 0;
-  while (cursor < text.length) {
-    const next = words
-      .map((word) => ({ word, at: haystack.indexOf(word, cursor) }))
-      .filter((match) => match.at >= 0)
-      .sort((a, b) => a.at - b.at)[0];
-    if (!next) break;
-    if (next.at > cursor) pieces.push([text.slice(cursor, next.at), false]);
-    pieces.push([text.slice(next.at, next.at + next.word.length), true]);
-    cursor = next.at + next.word.length;
-  }
-  if (cursor < text.length) pieces.push([text.slice(cursor), false]);
-  return pieces;
-}
-
 // —— search.js ——
-/* Keyboard navigation and result selection for course search. */
-
+/* Keep the active option in the input. Only a window of the ranked index enters the DOM. */
 
 function setupSearch() {
+  const batch = 10;
   const input = h('input', {
     type: 'text',
     role: 'combobox',
@@ -9130,13 +9383,18 @@ function setupSearch() {
     'aria-expanded': 'false',
     'aria-autocomplete': 'list',
     enterkeyhint: 'search',
-    placeholder: '搜索全部讲义',
     'aria-label': '搜索',
     autocomplete: 'off',
     spellcheck: 'false'
   });
-  const note = h('p.zx-search-note', null, '输入关键词，在全部讲义里查找');
-  const results = h('ul.zx-results', { id: 'zx-results', role: 'listbox', 'aria-label': '搜索结果' });
+  const scope = h('div.zx-scope', { role: 'group', 'aria-label': '搜索范围' });
+  const count = h('span', { role: 'status' });
+  const note = h('p.zx-search-note', null);
+  const results = h('ul.zx-results', { id: 'zx-results', role: 'listbox', tabindex: -1, 'aria-label': '搜索结果' });
+  const previous = tool('prev', '上一页结果', () => move(-batch));
+  const next = tool('next', '下一页结果', () => move(batch));
+  const pages = h('span');
+  const footer = h('div.zx-result-pages', null, previous, pages, next);
   const el = dialog(
     'zx-dialog.zx-dialog--search',
     h(
@@ -9146,73 +9404,158 @@ function setupSearch() {
       input,
       tool('close', '关闭搜索', () => el.close())
     ),
+    h('div.zx-search-filters', null, scope, count),
     note,
-    results
+    results,
+    footer
   );
-  el.setAttribute('aria-label', '搜索全部讲义');
+  el.setAttribute('aria-label', '搜索讲义');
 
-  const select = (item) => {
-    for (const other of $$('.zx-result', results)) other.setAttribute('aria-selected', String(other === item));
-    input.setAttribute('aria-activedescendant', item.id);
-    item.scrollIntoView({ block: 'nearest' });
-  };
-
-  input.addEventListener('input', () => {
-    const words = wordsOf(input.value);
-    const hits = searchHits(searchIndex, words);
-    results.replaceChildren(
-      ...hits.map((hit, index) => h('li', { role: 'presentation' }, resultLink(hit, words, `zx-hit-${index + 1}`)))
-    );
-    input.setAttribute('aria-expanded', String(hits.length > 0));
-    input.removeAttribute('aria-activedescendant');
-    note.hidden = hits.length > 0;
-    note.textContent = words.length ? '没有找到。换一个更短的词试试' : '输入关键词，在全部讲义里查找';
-    if (hits.length) select($('.zx-result', results));
+  let localFile;
+  let hits = [];
+  let cursor = 0;
+  let words = [];
+  const scopes = ['全部讲义', '本讲'].map((label, index) => {
+    const button = h('button', { type: 'button' }, label);
+    button.onclick = () => {
+      localFile = index ? page.file : undefined;
+      refresh();
+      input.focus();
+    };
+    scope.append(button);
+    return button;
   });
 
-  input.addEventListener('keydown', (event) => {
-    const items = $$('.zx-result', results);
-    const index = items.findIndex((item) => item.getAttribute('aria-selected') === 'true');
-    if (!items.length || composing(event)) return;
+  function select(index) {
+    cursor = index;
+    for (const link of $$('.zx-result', results)) {
+      const active = Number(link.dataset.index) === index;
+      link.setAttribute('aria-selected', String(active));
+      if (active) {
+        input.setAttribute('aria-activedescendant', link.id);
+        link.scrollIntoView({ block: 'nearest' });
+      }
+    }
+  }
+
+  function display(index) {
+    const start = Math.floor(index / batch) * batch;
+    const end = Math.min(start + batch, hits.length);
+    input.removeAttribute('aria-activedescendant');
+    input.setAttribute('aria-expanded', String(!!hits.length));
+    results.hidden = !hits.length;
+    note.hidden = !!hits.length;
+    note.textContent = words.length
+      ? localFile
+        ? '本讲没有匹配，试试「全部讲义」。'
+        : '没有找到，换一个更短的词试试。'
+      : '输入关键词，用空格组合多个词。';
+    count.textContent = words.length ? hits.length + ' 条结果' : '';
+    results.replaceChildren(
+      ...hits
+        .slice(start, end)
+        .map((hit, i) => h('li', { role: 'presentation' }, resultLink(hit, words, start + i, hits.length)))
+    );
+    footer.hidden = hits.length <= batch;
+    pages.textContent = `${start + 1}–${end} / ${hits.length}`;
+    previous.disabled = start === 0;
+    next.disabled = end === hits.length;
+    results.scrollTop = 0;
+    select(index);
+  }
+
+  function refresh(restore) {
+    if (localFile !== page.file) localFile = undefined;
+    scopes[1].hidden = page.home;
+    scopes.forEach((button, i) => button.setAttribute('aria-pressed', String(i === Number(!!localFile))));
+    input.placeholder = localFile ? '搜索本讲' : '搜索全部讲义';
+    words = wordsOf(input.value);
+    hits = searchHits(localFile ? searchIndex.filter((item) => item.file === localFile) : searchIndex, words);
+    const index = restore ? hits.findIndex((item) => item.file === restore.file && item.id === restore.id) : -1;
+    display(Math.max(0, index));
+  }
+  function move(step) {
+    const index = Math.floor(cursor / batch) * batch + step;
+    display(index);
+    input.focus();
+  }
+  input.oninput = () => refresh();
+  input.onkeydown = (event) => {
+    if (!hits.length || composing(event) || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
     if (event.key === 'Enter') {
       event.preventDefault();
-      items[index].click();
+      $('.zx-result[aria-selected="true"]', results).click();
       return;
     }
-    const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
-    if (!step) return;
+    const delta = { ArrowDown: 1, ArrowUp: -1, PageDown: batch, PageUp: -batch }[event.key];
+    if (!delta) return;
     event.preventDefault();
-    select(items[(index + step + items.length) % items.length]);
-  });
+    const index =
+      Math.abs(delta) === 1
+        ? (cursor + delta + hits.length) % hits.length
+        : Math.max(0, Math.min(cursor + delta, hits.length - 1));
+    if (Math.floor(index / batch) === Math.floor(cursor / batch)) select(index);
+    else display(index);
+  };
 
-  results.addEventListener('click', (event) => {
+  results.onclick = (event) => {
     const link = event.target.closest('a');
-    if (!link) return;
+    if (!link || event.ctrlKey || event.shiftKey || event.metaKey || event.altKey) return;
+    cursor = Number(link.dataset.index);
+    const entry = hits[cursor];
+    carryFind(words, entry.file, entry.id, localFile ? 'lesson' : 'course');
     el.close();
-    if (link.href === location.href && !event.ctrlKey && !event.shiftKey && !event.metaKey && !event.altKey) {
+    if (link.href === location.href) {
       event.preventDefault();
       if (!ZHIXU.anchor()) scrollTo({ top: 0 });
       arrive();
     }
-  });
+  };
 
-  return () => show(el, () => input.select());
+  // Reuse the existing single-hop navigation record. Never keep a query history.
+  let incoming = ZHIXU.read(FIND_KEY, 'sessionStorage');
+  if (
+    incoming?.scope &&
+    incoming.file === page.file &&
+    (incoming.id || '') === ZHIXU.anchor() &&
+    Array.isArray(incoming.words)
+  ) {
+    input.value = incoming.words.join(' ');
+    if (incoming.scope === 'lesson') localFile = page.file;
+  } else incoming = null;
+  return () =>
+    show(el, () => {
+      refresh(incoming || hits[cursor]);
+      incoming = null;
+      input.select();
+    });
 }
 
-function resultLink(entry, words, id) {
+function resultLink(entry, words, index, total) {
   const lesson = lessonByFile(entry.file);
-  const where = entry.id ? `${lessonName(lesson)} ${lesson.title}` : lessonName(lesson);
-  const link = h(
+  const section = lesson.sections.findIndex((item) => item.id === entry.id);
+  const where =
+    section >= 0
+      ? `${lesson.number}.${section + 1} · ${lesson.title}`
+      : entry.id
+        ? `${lessonName(lesson)} · ${lesson.title}`
+        : lessonName(lesson);
+  return h(
     'a.zx-result',
-    { id, href: ZHIXU.url(entry.file, entry.id), role: 'option', 'aria-selected': 'false' },
+    {
+      id: `zx-hit-${index + 1}`,
+      href: ZHIXU.url(entry.file, entry.id),
+      role: 'option',
+      tabindex: -1,
+      'aria-selected': 'false',
+      'aria-setsize': total,
+      'aria-posinset': index + 1,
+      'data-index': index
+    },
+    h('small', null, where),
     h('b', null, highlight(entry.title, words)),
-    h('span', null, where, '　', highlight(excerptOf(entry.text, words), words))
+    h('span', null, highlight(excerptOf(entry.text, words), words))
   );
-
-  link.addEventListener('click', (event) => {
-    if (!event.ctrlKey && !event.metaKey && !event.shiftKey) carryFind(words, entry.file, entry.id);
-  });
-  return link;
 }
 
 function highlight(text, words) {
@@ -9223,7 +9566,7 @@ function highlight(text, words) {
 /* Map a visible selection to private, versioned evidence. Never serialize surrounding HTML. */
 
 const EXCERPT_UI =
-  '.zx-pair,.zx-back-to-task,.zx-resume,.zx-finish,.zx-foot,.zx-stepper-bar,.zx-visual-notice,.zx-revision-content,.zx-answers,.zx-find-banner,.zx-note-marker';
+  '.zx-dock,.zx-pair,.zx-back-to-task,.zx-resume,.zx-finish,.zx-foot,.zx-stepper-bar,.zx-visual-notice,.zx-revision-content,.zx-answers,.zx-find-banner,.zx-note-marker';
 const OMIT_EXCERPT =
   EXCERPT_UI +
   ',button, input, textarea, select, script, style, [hidden], [aria-hidden="true"]:not(.katex-html), .zx-answers, .zx-quiz-bar, .zx-revision-content, .zx-revision-tools, .zx-find-banner, .zx-note-marker, .zx-hint, .hint, .explain, .answer, .zx-study-figure, .katex-mathml, svg, .zx-meta, .zx-kicker';
@@ -9295,9 +9638,19 @@ function excerptPieces(scope, selection) {
   return pieces;
 }
 
-function readExcerpts(range) {
+// The desktop notebook shares the lesson grid. Its contents must never become a course citation.
+function courseSelection(range) {
   const main = $('main');
-  if (!main || !main.contains(range.commonAncestorContainer) || range.collapsed) return [];
+  if (!main || range.collapsed || !main.contains(range.commonAncestorContainer)) return false;
+  return [range.startContainer, range.endContainer].every((node) => {
+    const el = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
+    return !el?.closest(OMIT_EXCERPT);
+  });
+}
+
+function readExcerpts(range) {
+  if (!courseSelection(range)) return [];
+  const main = $('main');
   const records = [];
   const blocks = excerptBlocks();
   let last;
@@ -9394,7 +9747,7 @@ function selectionToolbar(add) {
         const sel = getSelection();
         if (!sel?.rangeCount || sel.isCollapsed || $('dialog:modal')) return;
         const range = sel.getRangeAt(0);
-        if (!$('main')?.contains(range.commonAncestorContainer)) return;
+        if (!courseSelection(range)) return;
         const rect = range.getBoundingClientRect();
         if (!rect.width || rect.bottom <= 0 || rect.top >= innerHeight) return;
         bar.hidden = false;
@@ -9786,7 +10139,7 @@ function studyTool() {
   const name = '研读与提问';
   const tool = h(
     'button.zx-tool.zx-study-tool',
-    { type: 'button', 'aria-label': name, title: name + ' · Q' },
+    { type: 'button', 'aria-label': name, title: name },
     icon('study'),
     h('span.zx-study-label', null, '研读'),
     badge
@@ -9829,7 +10182,7 @@ function studyTool() {
         if (!commit(data)) return studyNotice('摘录未保存，请检查存储空间或刷新页面。');
         refresh();
       }
-      if (!ask) return studyNotice('研读 · 已摘录 ' + data.draft.refs.length + ' 处，按 Q 查看。');
+      if (!ask) return studyNotice('研读 · 已摘录 ' + data.draft.refs.length + ' 处，可在「研读」中查看。');
     }
     studyDialog(data, commit, refresh);
   }
@@ -9995,10 +10348,15 @@ function restyle(change) {
 function appearance() {
   const inputs = [];
   const warning = h('p.zx-pref-warning', { role: 'alert' });
-  const choose = (name, value) => {
-    setPref(name, value);
+  const widthHint = h('span');
+  const reset = h('button.zx-reset-type', { type: 'button' }, '恢复默认外观');
+  reset.onclick = () => restyle(() => choose(ZHIXU.appearanceDefaults));
+  const choose = (changes) => {
+    setPrefs(changes);
     const saved = ZHIXU.prefs();
-    warning.textContent = saved[name] === value ? '' : '浏览器未能保存偏好。请检查本地存储权限。';
+    warning.textContent = Object.entries(changes).every(([key, value]) => saved[key] === value)
+      ? ''
+      : '浏览器未能保存偏好。请检查本地存储权限。';
     sync(saved);
   };
   const [theme, font, leading, measure] = CHOICES.map(({ name, legend, options }) => {
@@ -10006,8 +10364,8 @@ function appearance() {
       const input = h('input', { type: 'radio', name: `zx-${name}`, value });
       inputs.push({ name, input });
       input.addEventListener('change', () => {
-        if (name === 'theme') restyle(() => choose(name, value));
-        else choose(name, value);
+        if (name === 'theme') restyle(() => choose({ [name]: value }));
+        else choose({ [name]: value });
       });
       const swatch = name === 'theme' && h('span.zx-swatch', { 'aria-hidden': 'true', 'data-tone': value });
       return h('label', null, input, swatch, label);
@@ -10022,34 +10380,49 @@ function appearance() {
     'aria-label': '正文字号'
   });
   const sizeLabel = h('output');
-  size.addEventListener('input', () => choose('size', Number(size.value)));
+  size.addEventListener('input', () => choose({ size: Number(size.value) }));
 
+  function updateWidth() {
+    const limit = Number(getComputedStyle(root).getPropertyValue('--line-limit'));
+    const actual = $('main > .zx-head')?.clientWidth;
+    const fitted = Math.floor(actual / Number(size.value));
+    widthHint.textContent =
+      `栏宽上限约 ${limit} 字` + (fitted && fitted < limit ? `，当前约 ${fitted} 字` : '，窄屏自动缩短');
+  }
+  addEventListener('resize', () => {
+    if (widthHint.checkVisibility()) updateWidth();
+  });
   function sync(prefs = ZHIXU.prefs()) {
     for (const { name, input } of inputs) input.checked = prefs[name] === input.value;
     size.value = String(prefs.size);
     sizeLabel.textContent = `${size.value} px`;
+    updateWidth();
   }
   sync();
   addEventListener('storage', (event) => {
     if (event.key === 'zhixu:prefs') sync();
   });
-  return h(
-    'div.zx-appearance',
-    null,
-    theme,
-    font,
-    h('fieldset.zx-field', null, h('legend', null, '正文字号'), h('div.zx-size', null, size, sizeLabel)),
-    leading,
-    measure,
-    h(
-      'div.zx-specimen',
-      { role: 'group', 'aria-label': '字体与行距预览' },
-      '先观察，再试着解释。',
-      h('br'),
-      h('span', { lang: 'en' }, 'What makes this work?')
-    ),
-    warning
-  );
+  return {
+    updateWidth,
+    el: h(
+      'div.zx-appearance',
+      null,
+      theme,
+      font,
+      h('fieldset.zx-field', null, h('legend', null, '正文字号'), h('div.zx-size', null, size, sizeLabel)),
+      leading,
+      measure,
+      h(
+        'div.zx-specimen',
+        { role: 'group', 'aria-label': '字体与行距预览' },
+        '先观察一个例子，再试着解释它。',
+        h('br'),
+        h('span', { lang: 'en' }, 'What makes this work?')
+      ),
+      h('div.zx-type-foot', null, widthHint, reset),
+      warning
+    )
+  };
 }
 
 function shortcuts(label, bindings) {
@@ -10105,41 +10478,70 @@ function setupSettings() {
     )
   );
   const look = appearance();
-  const keys = shortcuts('阅读快捷键', SHORTCUTS);
-  const editor = shortcuts('笔记编辑器快捷键（即时排版支持输入 / 唤出快速插入）', EDITOR_SHORTCUTS);
-  const body = h('div.zx-dialog-body', null, look, data, keys, editor);
-  const sections = [look, data, keys];
-  const jumps = sections.map((section, i) => {
-    const button = action(['阅读外观', '学习资料', '快捷键'][i], () => jump(section));
-    section.querySelector('legend').tabIndex = -1;
+  const single = h('input', { type: 'checkbox' });
+  const message = h('p.zx-pref-warning', { role: 'alert' });
+  single.onchange = () => {
+    const requested = single.checked;
+    setPref('singleKeys', requested);
+    single.checked = root.dataset.keys !== 'off';
+    message.textContent = single.checked === requested ? '' : '浏览器未能保存偏好。';
+  };
+  addEventListener('storage', (event) => {
+    if (event.key === 'zhixu:prefs') single.checked = root.dataset.keys !== 'off';
+  });
+  const keys = h(
+    'div.zx-shortcut-page',
+    null,
+    h('label', null, single, '启用单键快捷键'),
+    h('p', null, `关闭后仍可用 ${COMMAND_KEY} K 搜索，用 Esc 退出。`),
+    message,
+    shortcuts('阅读快捷键', SHORTCUTS),
+    shortcuts('笔记编辑器快捷键（即时排版支持输入 / 唤出快速插入）', EDITOR_SHORTCUTS)
+  );
+  const panels = [look.el, data, keys].map((part, i) =>
+    h(
+      'div',
+      {
+        role: 'tabpanel',
+        id: 'zx-prefs-' + i,
+        'aria-labelledby': 'zx-pref-tab-' + i,
+        hidden: true
+      },
+      part
+    )
+  );
+  const body = h('div.zx-dialog-body', null, panels);
+  const tabs = ['阅读外观', '学习资料', '快捷键'].map((label, i) => {
+    const button = action(label, () => activate(i));
+    button.id = 'zx-pref-tab-' + i;
+    button.setAttribute('role', 'tab');
+    button.setAttribute('aria-controls', panels[i].id);
+    button.onkeydown = (event) => {
+      const index = { ArrowLeft: (i + 2) % 3, ArrowRight: (i + 1) % 3, Home: 0, End: 2 }[event.key];
+      if (!Number.isInteger(index) || event.ctrlKey || event.altKey || event.metaKey) return;
+      event.preventDefault();
+      activate(index);
+    };
     return button;
   });
   const el = panel(
     'zx-dialog.zx-settings',
     '外观与设置',
-    h('nav.zx-settings-nav', { 'aria-label': '跳到设置分组' }, jumps),
+    h('div.zx-settings-nav', { role: 'tablist', 'aria-label': '设置分组' }, tabs),
     body
   );
-  el.setAttribute('aria-label', '外观与设置');
-
-  // Keep every control reachable by scrolling, including outside the selected section.
-  function jump(section) {
-    section.querySelector('legend').focus({ preventScroll: true });
-    body.scrollTop = section.offsetTop - look.offsetTop;
-  }
-  function highlight() {
-    const index = sections.findLastIndex((part) => part.offsetTop <= body.scrollTop + look.offsetTop + 2);
-    jumps.forEach((button, i) => {
-      if (i === index) button.setAttribute('aria-current', 'location');
-      else button.removeAttribute('aria-current');
+  function activate(index) {
+    tabs.forEach((button, i) => {
+      panels[i].hidden = i !== index;
+      button.tabIndex = i === index ? 0 : -1;
+      button.setAttribute('aria-selected', String(i === index));
     });
+    body.scrollTop = 0;
+    tabs[index].focus({ preventScroll: true });
+    if (index === 0) look.updateWidth();
+    if (index === 2) single.checked = root.dataset.keys !== 'off';
   }
-  body.addEventListener('scroll', highlight);
-  return (target) =>
-    show(el, () => {
-      jump(target === 'data' ? data : target === 'keys' ? keys : look);
-      highlight();
-    });
+  return (target) => show(el, () => activate(target === 'data' ? 1 : target === 'keys' ? 2 : 0));
 }
 
 const FORMAT = 2;
@@ -10418,6 +10820,7 @@ function bindKeys() {
       $('.zx-focus-tool').click();
       return;
     }
+    if (root.dataset.keys === 'off') return;
     const action = keys[event.key];
     if (!action) return;
     event.preventDefault();

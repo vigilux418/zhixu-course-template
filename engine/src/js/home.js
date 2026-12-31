@@ -1,12 +1,12 @@
 /* Assemble the cover, course outline, review list and glossary. */
 
-import { $, h, icon } from './dom.js';
+import { $, $$, h, icon } from './dom.js';
 import { course, lessonByFile, lessonName, lessons, minutesText, page, searchIndex, terms } from './course.js';
 import { answersOf } from './record-shape.js';
 import { progressLabel } from './attempts.js';
 import { attempts, record, onAttemptChange } from './store.js';
 import { seal } from './seal.js';
-import { arrive } from './find.js';
+import { arrive, navigationReady } from './find.js';
 import { carryFind } from './search-state.js';
 import { recallShelf } from './recall.js';
 import { practiceList, practicePairs } from './practice.js';
@@ -24,12 +24,12 @@ export function renderHome() {
   const target = allDone ? lessons[0] : last && !isDone(last) ? last : lessons.find((lesson) => !isDone(lesson));
   const started = doneCount > 0 || Boolean(last);
 
-  const resume =
-    !allDone &&
-    last === target &&
-    searchIndex.find(
-      (section) => section.file === target.file && section.id && section.id === state.place[target.file]
-    );
+  const saved = new Map(
+    searchIndex
+      .filter((section) => section.id && section.id === state.place[section.file])
+      .map((section) => [section.file, section])
+  );
+  const resume = !allDone && saved.get(target.file);
   const goLabel = allDone ? '从头重温' : started ? '继续阅读' : '开始阅读';
   const length = lessons.reduce((sum, lesson) => sum + lesson.minutes, 0);
   const exercises = h('details.zx-index-fold.zx-part', { id: 'zx-exercises' });
@@ -74,7 +74,9 @@ export function renderHome() {
       h(
         'div.zx-start',
         null,
-        resume && h('span.zx-place', null, lessonName(target) + ' · ' + resume.title),
+        started &&
+          !allDone &&
+          h('span.zx-place', null, lessonName(target), ' · ', resume ? resume.title : target.title),
         h('a.zx-btn.zx-btn--primary.zx-cover-go', { href: ZHIXU.url(target.file, resume?.id) }, goLabel, icon('arrow')),
         summary,
         revisit,
@@ -85,13 +87,27 @@ export function renderHome() {
 
   // A Back traversal should restore the reader's expanded outlines for this entry.
   const restored = history.state?.zhixuExpanded;
+  function rememberOutline(changes) {
+    try {
+      history.replaceState({ ...history.state, ...changes }, '');
+    } catch {
+      // Sandboxed files and browser rate limits can disable history writes.
+    }
+  }
   const expanded = new Set(Array.isArray(restored) ? restored : []);
   const row = (lesson) => {
     const chapters = lesson.sections;
+    const place = !isDone(lesson) && saved.get(lesson.file);
     const name = 'zx-sections-' + lesson.number;
     const button = h(
       'button.zx-reveal-sections',
-      { type: 'button', 'aria-expanded': 'false', 'aria-controls': name, 'aria-label': lesson.title + '的小节' },
+      {
+        type: 'button',
+        'aria-expanded': 'false',
+        'aria-controls': name,
+        'aria-label': lesson.title + ' · ' + chapters.length + ' 小节'
+      },
+      h('span', null, chapters.length + ' 小节'),
       icon('next')
     );
     const sections = h('ol.zx-section-links', { id: name, hidden: true });
@@ -119,12 +135,15 @@ export function renderHome() {
     button.onclick = () => {
       toggle();
       if (sections.hidden) expanded.delete(lesson.file);
-      else expanded.add(lesson.file);
-      try {
-        history.replaceState({ ...history.state, zhixuExpanded: [...expanded] }, '');
-      } catch {
-        /* Sandboxed files or rate limits can disable history writes. Keep the outline usable. */
+      else {
+        expanded.add(lesson.file);
+        // Keep the disclosure in view when it opens near the bottom of a phone.
+        const preview = sections.children[1] || sections.firstElementChild;
+        const missing = preview.getBoundingClientRect().bottom + 12 - innerHeight;
+        const room = button.getBoundingClientRect().top - $('.zx-header').offsetHeight - 8;
+        if (missing > 0 && room > 0) scrollBy({ top: Math.min(room, missing), behavior: 'instant' });
       }
+      rememberOutline({ zhixuExpanded: [...expanded] });
     };
     return h(
       'li.zx-entry',
@@ -134,10 +153,23 @@ export function renderHome() {
         { href: ZHIXU.url(lesson.file) },
         h('span.zx-row-n', null, String(lesson.number).padStart(2, '0')),
         h('span.zx-row-t', null, lesson.title),
-        h('span.zx-row-m', null, isDone(lesson) ? '已读' : lesson.minutes > 0 && lesson.minutes + ' 分钟'),
+        h(
+          'span.zx-row-m',
+          null,
+          isDone(lesson) ? [icon('check'), '已读'] : lesson.minutes > 0 && lesson.minutes + ' 分钟'
+        ),
         lesson.description && h('span.zx-row-d', null, lesson.description)
       ),
-      chapters.length > 0 && [button, sections]
+      chapters.length > 0 && button,
+      place &&
+        h(
+          'a.zx-continue',
+          { href: ZHIXU.url(lesson.file, place.id) },
+          icon('bookmark'),
+          h('span', null, '上次读到 · ', place.title),
+          icon('next')
+        ),
+      chapters.length > 0 && sections
     );
   };
   const units = course.units.map((unit) =>
@@ -187,12 +219,34 @@ export function renderHome() {
   home.addEventListener('click', (event) => {
     if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     const link = event.target.closest('a');
+    if (link?.closest('.zx-entry')) {
+      // Opening a chapter can add resume links above this row. Pixels alone no longer identify the departure.
+      rememberOutline({
+        zhixuDeparture: { href: link.getAttribute('href'), kind: link.className, top: link.getBoundingClientRect().top }
+      });
+    }
     if (link && link.hash && link.href === location.href) arrive();
   });
   $('main').replaceWith(home);
 
   return () => {
     arrive();
+    const previous = history.state?.zhixuDeparture;
+    if (previous) {
+      rememberOutline({ zhixuDeparture: null });
+      const link = $$('.zx-entry a', home).find(
+        (item) => item.className === previous.kind && item.getAttribute('href') === previous.href
+      );
+      if (link && Number.isFinite(previous.top)) {
+        navigationReady().then(() => {
+          if (!link.isConnected || !link.checkVisibility()) return;
+          const box = link.getBoundingClientRect();
+          const desired = Math.max($('.zx-header').offsetHeight + 4, Math.min(previous.top, innerHeight - box.height));
+          scrollBy({ top: box.top - desired, behavior: 'instant' });
+          link.focus({ preventScroll: true });
+        });
+      }
+    }
     shelf.resume();
     addEventListener('hashchange', arrive, { signal: pageSignal() });
   };

@@ -5,7 +5,7 @@ import { page } from './course.js';
 import { onClear, pageSignal } from './boot.js';
 
 const EXCERPT_UI =
-  '.zx-pair,.zx-back-to-task,.zx-resume,.zx-finish,.zx-foot,.zx-stepper-bar,.zx-visual-notice,.zx-revision-content,.zx-answers,.zx-find-banner,.zx-note-marker';
+  '.zx-dock,.zx-pair,.zx-back-to-task,.zx-resume,.zx-finish,.zx-foot,.zx-stepper-bar,.zx-visual-notice,.zx-revision-content,.zx-answers,.zx-find-banner,.zx-note-marker';
 const OMIT_EXCERPT =
   EXCERPT_UI +
   ',button, input, textarea, select, script, style, [hidden], [aria-hidden="true"]:not(.katex-html), .zx-answers, .zx-quiz-bar, .zx-revision-content, .zx-revision-tools, .zx-find-banner, .zx-note-marker, .zx-hint, .hint, .explain, .answer, .zx-study-figure, .katex-mathml, svg, .zx-meta, .zx-kicker';
@@ -77,9 +77,19 @@ function excerptPieces(scope, selection) {
   return pieces;
 }
 
-export function readExcerpts(range) {
+// The desktop notebook shares the lesson grid. Its contents must never become a course citation.
+function courseSelection(range) {
   const main = $('main');
-  if (!main || !main.contains(range.commonAncestorContainer) || range.collapsed) return [];
+  if (!main || range.collapsed || !main.contains(range.commonAncestorContainer)) return false;
+  return [range.startContainer, range.endContainer].every((node) => {
+    const el = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
+    return !el?.closest(OMIT_EXCERPT);
+  });
+}
+
+export function readExcerpts(range) {
+  if (!courseSelection(range)) return [];
+  const main = $('main');
   const records = [];
   const blocks = excerptBlocks();
   let last;
@@ -176,7 +186,7 @@ export function selectionToolbar(add) {
         const sel = getSelection();
         if (!sel?.rangeCount || sel.isCollapsed || $('dialog:modal')) return;
         const range = sel.getRangeAt(0);
-        if (!$('main')?.contains(range.commonAncestorContainer)) return;
+        if (!courseSelection(range)) return;
         const rect = range.getBoundingClientRect();
         if (!rect.width || rect.bottom <= 0 || rect.top >= innerHeight) return;
         bar.hidden = false;

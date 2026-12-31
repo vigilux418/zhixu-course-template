@@ -257,7 +257,7 @@ test('Search indexing separates blocks and omits solutions and math source', () 
   assert.equal(search[3].text, '算法是明确的步骤。');
   assert.equal(search[4].text, '');
 
-  assert.match(search[5].text, /^回顾算法，再看二分查找与。 ￼ ￼ 行内公式 ￼ 不编号。 ￼ 区间减半 def search/);
+  assert.match(search[5].text, /^回顾算法，再看二分查找与图 1-1。 ￼ ￼ 行内公式 ￼ 不编号。 ￼ 区间减半 def search/);
   assert.match(search[5].text, /每次排除多少？ 一个 一半 为什么要求有序？$/);
   assert.doesNotMatch(search[5].text, /提示|解析|参考答案|lfloor|log|坐标标签/);
 });

@@ -342,7 +342,7 @@ export function studyTool() {
   const name = '研读与提问';
   const tool = h(
     'button.zx-tool.zx-study-tool',
-    { type: 'button', 'aria-label': name, title: name + ' · Q' },
+    { type: 'button', 'aria-label': name, title: name },
     icon('study'),
     h('span.zx-study-label', null, '研读'),
     badge
@@ -385,7 +385,7 @@ export function studyTool() {
         if (!commit(data)) return studyNotice('摘录未保存，请检查存储空间或刷新页面。');
         refresh();
       }
-      if (!ask) return studyNotice('研读 · 已摘录 ' + data.draft.refs.length + ' 处，按 Q 查看。');
+      if (!ask) return studyNotice('研读 · 已摘录 ' + data.draft.refs.length + ' 处，可在「研读」中查看。');
     }
     studyDialog(data, commit, refresh);
   }

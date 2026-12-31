@@ -37,16 +37,31 @@
     grid-area: 1/2/7/3;
     margin: 0;
     padding: 0;
-    font-size: max(14px, 0.82em);
+    font: 400 max(14px, 0.8em)/1.75 var(--font-sans);
     color: var(--muted);
     list-style: none;
+    counter-reset: goal;
+  }
+  .zx-head > .goals > li {
+    position: relative;
+    padding-left: 28px;
+  }
+  .zx-head > .goals > li::before {
+    position: absolute;
+    left: 0;
+    top: 0.28em;
+    counter-increment: goal;
+    content: counter(goal, decimal-leading-zero);
+    font: 500 var(--ui-xs)/1.5 var(--font-ui);
+    font-variant-numeric: tabular-nums;
+    color: var(--accent);
   }
   .goals::before {
     margin-left: 0;
   }
   .goals li {
-    margin: 10px 0;
-    text-wrap: balance;
+    margin: 9px 0;
+    text-wrap: pretty;
   }
 }
 .recap li {
@@ -977,9 +992,9 @@ caption[data-label]::before {
 .zx-opt {
   position: relative;
   display: grid;
-  grid-template-columns: 1.6em minmax(0, 1fr) 1.1em;
-  gap: var(--s-2);
-  padding: 0.4em 0.6em;
+  grid-template-columns: 1.6em minmax(0, 1fr) auto;
+  gap: 0 0.65em;
+  padding: 0.45em 0.55em;
   border-radius: var(--r-1);
   cursor: pointer;
   transition: background-color var(--dur-1);
@@ -989,13 +1004,13 @@ caption[data-label]::before {
   content: counter(zx-opt, upper-alpha);
   display: grid;
   place-items: center;
-  width: 1.6em;
-  height: 1.6em;
+  width: 2em;
+  height: 2em;
+  margin-top: calc((var(--lh-body) - 1.6) * 0.625em);
   border: 1px solid var(--rule-strong);
   border-radius: var(--r-pill);
   color: var(--muted);
-  font-family: var(--font-sans);
-  font-weight: 700;
+  font: 570 0.8em/1 var(--font-ui);
 }
 
 .quiz[data-kind='multi'] .zx-opt::before {
@@ -1008,7 +1023,7 @@ caption[data-label]::before {
   color: var(--on-accent);
 }
 
-.zx-opt::after {
+li[data-mark] > .zx-opt::after {
   content: '';
   align-self: center;
   width: 1.1em;
@@ -1554,6 +1569,7 @@ main dfn[tabindex] {
   align-items: center;
   gap: 10px;
 }
+.zx-quiz-review,
 .zx-quiz-jump {
   display: inline-flex;
   gap: 5px;
@@ -1566,10 +1582,12 @@ main dfn[tabindex] {
   font-weight: 600;
   cursor: pointer;
 }
+.zx-quiz-review:hover,
 .zx-quiz-jump:hover {
   text-decoration: underline;
   text-underline-offset: 0.22em;
 }
+.zx-quiz-review .zx-icon,
 .zx-quiz-jump .zx-icon {
   width: 16px;
   height: 16px;
@@ -1650,8 +1668,28 @@ main dfn[tabindex] {
 }
 
 .zx-finish-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px 15px;
   color: var(--muted);
-  font-size: var(--ui-md);
+  font: 400 var(--ui-md)/1.7 var(--font-ui);
+  font-variant-numeric: tabular-nums;
+}
+.zx-finish-note .zx-quiz-review {
+  padding-inline: 0;
+}
+@media (max-width: 540px) {
+  .zx-finish {
+    gap: 16px;
+  }
+  .zx-finish .zx-seal-slot {
+    width: 68px;
+    height: 68px;
+  }
+  .zx-finish-note {
+    font-size: var(--ui-sm);
+  }
 }
 
 .zx-seal-slot {
@@ -1743,13 +1781,19 @@ main dfn[tabindex] {
 }
 
 .zx-pager > a > span {
-  display: block;
-  color: var(--muted);
-  font-family: var(--font-sans);
-  font-size: var(--ui-sm);
-  font-weight: 400;
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  color: var(--accent);
+  font: 500 var(--ui-sm)/1.8 var(--font-ui);
 }
-
+.zx-pager span .zx-icon {
+  width: 15px;
+  height: 15px;
+}
+.zx-pager > [rel='next'] span {
+  justify-content: flex-end;
+}
 .zx-pager > [rel='next'] {
   grid-column: 2;
   text-align: right;

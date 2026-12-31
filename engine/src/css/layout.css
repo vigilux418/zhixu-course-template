@@ -250,7 +250,7 @@ html.zx-past .zx-running {
   .zx-header .zx-find:hover {
     box-shadow: inset 0 0 0 1px var(--rule-strong);
   }
-  .zx-find kbd {
+  html:not([data-keys='off']) .zx-find kbd {
     display: block;
     margin-left: auto;
     border: 1px solid var(--rule);
@@ -417,7 +417,7 @@ html.zx-focus .zx-header .zx-focus-tool:focus-visible {
 }
 
 .zx-nav-link:hover {
-  background: var(--wash);
+  background: color-mix(in srgb, var(--ink) 5%, transparent);
   color: var(--ink);
 }
 
@@ -433,18 +433,12 @@ html.zx-focus .zx-header .zx-focus-tool:focus-visible {
   font-weight: 650;
 }
 
-.zx-nav-link.is-done::after,
-.zx-row.is-done > .zx-row-m::before {
-  content: '';
-  display: inline-block;
+.zx-read-check {
+  display: none;
+}
+.zx-nav-link.is-done .zx-read-check {
+  display: inline-flex;
   align-self: center;
-  width: 9px;
-  height: 9px;
-  margin-right: var(--s-1);
-  border-radius: var(--r-0);
-  background: var(--seal);
-  rotate: -8deg;
-  print-color-adjust: exact;
 }
 
 .zx-nav .zx-toc {
@@ -453,9 +447,12 @@ html.zx-focus .zx-header .zx-focus-tool:focus-visible {
 }
 
 .zx-toc a {
-  display: block;
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
   margin-left: -1px;
-  padding: 0.62em var(--s-2) 0.62em calc(var(--s-4) - var(--bar));
+  padding: 0.62em var(--s-2) 0.62em 12px;
+  border-radius: 0 5px 5px 0;
   border-left: var(--bar) solid transparent;
   color: var(--muted);
   font-size: var(--ui-md);
@@ -463,15 +460,22 @@ html.zx-focus .zx-header .zx-focus-tool:focus-visible {
   text-decoration: none;
 }
 
+.zx-toc-n {
+  flex: none;
+  min-width: 3ch;
+  font: 500 var(--ui-sm)/1.5 var(--font-ui);
+  font-variant-numeric: tabular-nums;
+}
 .zx-toc a:hover {
-  background: var(--wash);
+  background: color-mix(in srgb, var(--ink) 5%, transparent);
   color: var(--ink);
 }
 
 .zx-toc a.is-active {
   border-left-color: var(--accent);
-  color: var(--accent);
-  font-weight: 700;
+  color: var(--accent-strong);
+  background: var(--accent-wash);
+  font-weight: 620;
 }
 
 html.zx-js main {
@@ -526,9 +530,14 @@ html.zx-js main > * {
 .zx-reading-links a {
   display: flex;
   align-items: center;
-  color: var(--muted);
+  gap: 3px;
+  color: var(--accent);
   min-height: 36px;
   text-decoration: none;
+}
+.zx-reading-links svg {
+  width: 14px;
+  height: 14px;
 }
 .zx-reading-links a:hover {
   color: var(--accent);
@@ -542,7 +551,7 @@ html.zx-js main > * {
 }
 @media (max-width: 390px) {
   .zx-reading-links {
-    gap: 12px;
+    gap: 9px;
     font-size: var(--ui-sm);
   }
 }

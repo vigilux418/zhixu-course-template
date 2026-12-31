@@ -175,16 +175,29 @@ function buildFoot(main, lesson, quizzes) {
     const score = quizScore(quizzes, state, history);
     slot.setAttribute('aria-pressed', String(Boolean(date)));
     slot.title = date ? '取消盖章' : '盖章，标记这一讲已读完';
+    slot.setAttribute('aria-label', slot.title);
     slot.replaceChildren(date ? seal('知序读毕', fresh) : '盖章');
     heading.textContent = date ? '这一讲读完了' : '读完了？盖个章';
-    detail.textContent = [
-      date ? `${date} 读毕` : '目录里会留下一枚小印',
-      score.total && `练习完成 ${score.completed} / ${score.total}`,
+    const jump = h(
+      'button.zx-quiz-review',
+      { type: 'button', 'aria-haspopup': 'dialog' },
+      `练习完成 ${score.completed} / ${score.total}`,
+      icon('next')
+    );
+    jump.onclick = openQuizIndex;
+    const details = [
+      date ? `${date} 读毕` : '在目录中标为已读',
       score.objective && `独立答对 ${score.right} / ${score.objective}`,
       score.pending && `${score.pending} 题待核验或重做`
-    ]
-      .filter(Boolean)
-      .join('　');
+    ];
+    detail.replaceChildren(
+      h('span', null, details[0]),
+      ...(score.total ? [jump] : []),
+      ...details
+        .slice(1)
+        .filter(Boolean)
+        .map((text) => h('span', null, text))
+    );
     markDone(page.file, Boolean(date));
   };
 
@@ -198,7 +211,13 @@ function buildFoot(main, lesson, quizzes) {
   });
 
   const link = (target, rel, label) =>
-    target && h('a', { href: ZHIXU.url(target.file), rel }, h('span', null, label), target.title);
+    target &&
+    h(
+      'a',
+      { href: ZHIXU.url(target.file), rel },
+      h('span', null, rel === 'prev' && icon('prev'), label, rel === 'next' && icon('next')),
+      target.title
+    );
   const pager =
     lesson &&
     h(
@@ -206,7 +225,7 @@ function buildFoot(main, lesson, quizzes) {
       { 'aria-label': '上一讲与下一讲' },
       link(lessons[lesson.number - 2], 'prev', '上一讲'),
       link(lessons[lesson.number], 'next', '下一讲') ??
-        link({ file: 'index.html', title: '回到目录' }, 'next', '全部读完')
+        link({ file: 'index.html', title: '回到目录' }, 'next', '最后一讲')
     );
 
   main.append(h('footer.zx-foot', null, h('div.zx-finish', null, slot, h('div', null, heading, detail)), pager));

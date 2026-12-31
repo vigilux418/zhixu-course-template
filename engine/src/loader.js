@@ -41,11 +41,15 @@
     }
   }
 
+  var appearanceDefaults = Object.freeze({
+    theme: 'auto',
+    font: 'serif',
+    size: 18,
+    leading: 'normal',
+    measure: 'normal'
+  });
   function prefs() {
-    return Object.assign(
-      { theme: 'auto', font: 'serif', size: 18, side: true, leading: 'normal', measure: 'normal' },
-      read('zhixu:prefs')
-    );
+    return Object.assign({ side: true }, appearanceDefaults, read('zhixu:prefs'));
   }
 
   function applyPrefs() {
@@ -58,6 +62,7 @@
     var restore = changed && window.ZHIXU.keepPlace && window.ZHIXU.keepPlace();
     var theme = forcedTheme || current.theme;
     root.dataset.theme = theme === 'auto' ? (systemDark.matches ? 'dark' : 'light') : theme;
+    root.dataset.keys = current.singleKeys === false ? 'off' : 'on';
     root.dataset.font = current.font;
     root.dataset.leading = current.leading;
     root.dataset.measure = current.measure;
@@ -280,6 +285,7 @@
     read: read,
     write: write,
     prefs: prefs,
+    appearanceDefaults: appearanceDefaults,
     applyPrefs: applyPrefs,
     fail: fail,
     url: url,

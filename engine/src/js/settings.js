@@ -10,7 +10,7 @@ import {
 import { emptyQuestion, isStudy, readStudy, saveStudy } from './study-data.js';
 /* Reader preferences, keyboard shortcuts and local backup management. */
 
-import { download, h, root, today } from './dom.js';
+import { $, download, h, root, today } from './dom.js';
 import { showWorkingNotes } from './working-view.js';
 import { practicePairs } from './practice.js';
 import { validRecallBackup } from './recall-state.js';
@@ -18,7 +18,7 @@ import { course } from './course.js';
 import { panel, show } from './dialogs.js';
 import { rebuild } from './boot.js';
 import { filled, isRecord, isAttempts } from './record-shape.js';
-import { readAttempts, saveAttempts, readCourseRecord, saveRecord, setPref } from './store.js';
+import { readAttempts, saveAttempts, readCourseRecord, saveRecord, setPref, setPrefs } from './store.js';
 import { beforeNoteRecordChange } from './notebook.js';
 
 const CHOICES = [
@@ -142,10 +142,15 @@ function restyle(change) {
 function appearance() {
   const inputs = [];
   const warning = h('p.zx-pref-warning', { role: 'alert' });
-  const choose = (name, value) => {
-    setPref(name, value);
+  const widthHint = h('span');
+  const reset = h('button.zx-reset-type', { type: 'button' }, '恢复默认外观');
+  reset.onclick = () => restyle(() => choose(ZHIXU.appearanceDefaults));
+  const choose = (changes) => {
+    setPrefs(changes);
     const saved = ZHIXU.prefs();
-    warning.textContent = saved[name] === value ? '' : '浏览器未能保存偏好。请检查本地存储权限。';
+    warning.textContent = Object.entries(changes).every(([key, value]) => saved[key] === value)
+      ? ''
+      : '浏览器未能保存偏好。请检查本地存储权限。';
     sync(saved);
   };
   const [theme, font, leading, measure] = CHOICES.map(({ name, legend, options }) => {
@@ -153,8 +158,8 @@ function appearance() {
       const input = h('input', { type: 'radio', name: `zx-${name}`, value });
       inputs.push({ name, input });
       input.addEventListener('change', () => {
-        if (name === 'theme') restyle(() => choose(name, value));
-        else choose(name, value);
+        if (name === 'theme') restyle(() => choose({ [name]: value }));
+        else choose({ [name]: value });
       });
       const swatch = name === 'theme' && h('span.zx-swatch', { 'aria-hidden': 'true', 'data-tone': value });
       return h('label', null, input, swatch, label);
@@ -169,34 +174,49 @@ function appearance() {
     'aria-label': '正文字号'
   });
   const sizeLabel = h('output');
-  size.addEventListener('input', () => choose('size', Number(size.value)));
+  size.addEventListener('input', () => choose({ size: Number(size.value) }));
 
+  function updateWidth() {
+    const limit = Number(getComputedStyle(root).getPropertyValue('--line-limit'));
+    const actual = $('main > .zx-head')?.clientWidth;
+    const fitted = Math.floor(actual / Number(size.value));
+    widthHint.textContent =
+      `栏宽上限约 ${limit} 字` + (fitted && fitted < limit ? `，当前约 ${fitted} 字` : '，窄屏自动缩短');
+  }
+  addEventListener('resize', () => {
+    if (widthHint.checkVisibility()) updateWidth();
+  });
   function sync(prefs = ZHIXU.prefs()) {
     for (const { name, input } of inputs) input.checked = prefs[name] === input.value;
     size.value = String(prefs.size);
     sizeLabel.textContent = `${size.value} px`;
+    updateWidth();
   }
   sync();
   addEventListener('storage', (event) => {
     if (event.key === 'zhixu:prefs') sync();
   });
-  return h(
-    'div.zx-appearance',
-    null,
-    theme,
-    font,
-    h('fieldset.zx-field', null, h('legend', null, '正文字号'), h('div.zx-size', null, size, sizeLabel)),
-    leading,
-    measure,
-    h(
-      'div.zx-specimen',
-      { role: 'group', 'aria-label': '字体与行距预览' },
-      '先观察，再试着解释。',
-      h('br'),
-      h('span', { lang: 'en' }, 'What makes this work?')
-    ),
-    warning
-  );
+  return {
+    updateWidth,
+    el: h(
+      'div.zx-appearance',
+      null,
+      theme,
+      font,
+      h('fieldset.zx-field', null, h('legend', null, '正文字号'), h('div.zx-size', null, size, sizeLabel)),
+      leading,
+      measure,
+      h(
+        'div.zx-specimen',
+        { role: 'group', 'aria-label': '字体与行距预览' },
+        '先观察一个例子，再试着解释它。',
+        h('br'),
+        h('span', { lang: 'en' }, 'What makes this work?')
+      ),
+      h('div.zx-type-foot', null, widthHint, reset),
+      warning
+    )
+  };
 }
 
 function shortcuts(label, bindings) {
@@ -252,41 +272,70 @@ export function setupSettings() {
     )
   );
   const look = appearance();
-  const keys = shortcuts('阅读快捷键', SHORTCUTS);
-  const editor = shortcuts('笔记编辑器快捷键（即时排版支持输入 / 唤出快速插入）', EDITOR_SHORTCUTS);
-  const body = h('div.zx-dialog-body', null, look, data, keys, editor);
-  const sections = [look, data, keys];
-  const jumps = sections.map((section, i) => {
-    const button = action(['阅读外观', '学习资料', '快捷键'][i], () => jump(section));
-    section.querySelector('legend').tabIndex = -1;
+  const single = h('input', { type: 'checkbox' });
+  const message = h('p.zx-pref-warning', { role: 'alert' });
+  single.onchange = () => {
+    const requested = single.checked;
+    setPref('singleKeys', requested);
+    single.checked = root.dataset.keys !== 'off';
+    message.textContent = single.checked === requested ? '' : '浏览器未能保存偏好。';
+  };
+  addEventListener('storage', (event) => {
+    if (event.key === 'zhixu:prefs') single.checked = root.dataset.keys !== 'off';
+  });
+  const keys = h(
+    'div.zx-shortcut-page',
+    null,
+    h('label', null, single, '启用单键快捷键'),
+    h('p', null, `关闭后仍可用 ${COMMAND_KEY} K 搜索，用 Esc 退出。`),
+    message,
+    shortcuts('阅读快捷键', SHORTCUTS),
+    shortcuts('笔记编辑器快捷键（即时排版支持输入 / 唤出快速插入）', EDITOR_SHORTCUTS)
+  );
+  const panels = [look.el, data, keys].map((part, i) =>
+    h(
+      'div',
+      {
+        role: 'tabpanel',
+        id: 'zx-prefs-' + i,
+        'aria-labelledby': 'zx-pref-tab-' + i,
+        hidden: true
+      },
+      part
+    )
+  );
+  const body = h('div.zx-dialog-body', null, panels);
+  const tabs = ['阅读外观', '学习资料', '快捷键'].map((label, i) => {
+    const button = action(label, () => activate(i));
+    button.id = 'zx-pref-tab-' + i;
+    button.setAttribute('role', 'tab');
+    button.setAttribute('aria-controls', panels[i].id);
+    button.onkeydown = (event) => {
+      const index = { ArrowLeft: (i + 2) % 3, ArrowRight: (i + 1) % 3, Home: 0, End: 2 }[event.key];
+      if (!Number.isInteger(index) || event.ctrlKey || event.altKey || event.metaKey) return;
+      event.preventDefault();
+      activate(index);
+    };
     return button;
   });
   const el = panel(
     'zx-dialog.zx-settings',
     '外观与设置',
-    h('nav.zx-settings-nav', { 'aria-label': '跳到设置分组' }, jumps),
+    h('div.zx-settings-nav', { role: 'tablist', 'aria-label': '设置分组' }, tabs),
     body
   );
-  el.setAttribute('aria-label', '外观与设置');
-
-  // Keep every control reachable by scrolling, including outside the selected section.
-  function jump(section) {
-    section.querySelector('legend').focus({ preventScroll: true });
-    body.scrollTop = section.offsetTop - look.offsetTop;
-  }
-  function highlight() {
-    const index = sections.findLastIndex((part) => part.offsetTop <= body.scrollTop + look.offsetTop + 2);
-    jumps.forEach((button, i) => {
-      if (i === index) button.setAttribute('aria-current', 'location');
-      else button.removeAttribute('aria-current');
+  function activate(index) {
+    tabs.forEach((button, i) => {
+      panels[i].hidden = i !== index;
+      button.tabIndex = i === index ? 0 : -1;
+      button.setAttribute('aria-selected', String(i === index));
     });
+    body.scrollTop = 0;
+    tabs[index].focus({ preventScroll: true });
+    if (index === 0) look.updateWidth();
+    if (index === 2) single.checked = root.dataset.keys !== 'off';
   }
-  body.addEventListener('scroll', highlight);
-  return (target) =>
-    show(el, () => {
-      jump(target === 'data' ? data : target === 'keys' ? keys : look);
-      highlight();
-    });
+  return (target) => show(el, () => activate(target === 'data' ? 1 : target === 'keys' ? 2 : 0));
 }
 
 const FORMAT = 2;

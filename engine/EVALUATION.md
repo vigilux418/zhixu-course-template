@@ -2,6 +2,25 @@
 
 This document separates design evidence, software verification and writing trials. The examples and grading cases are synthetic. No private course materials, transcripts or conversation logs are required.
 
+## 6.13 · Finding a place again
+
+The [6.13 release](https://github.com/vigilux418/zhixu-course-template/releases/tag/v6.13.0-lts) includes the comparison viewer and reproducibility records. The comparison uses the 6.12 public algorithms example and fresh offline Chromium contexts. See [decisions](ROADMAP.md) and [navigation contracts](DESIGN.md). The 16-scene viewer includes 96 captures. Three widths and two versions are available for each scene. The narrow note example uses 320 × 568. Most other 320 px captures use 844 px of height.
+
+| Observation | 6.12 | 6.13 |
+| --- | ---: | ---: |
+| Reachable index entries for the stress query 的 | 30 / 33 | 33 / 33 |
+| Active entry after a pointer chose result 25 and search reopened | 1 | 25 |
+| Editor height after reopening a saved note, 320 × 568 | 0 px | 265 px |
+| Same operation at 390 × 844 | 258 px | 423 px |
+| Same operation at 640 × 320 | 0 px | 126 px |
+| Same operation at 1440 × 960 | 558 px | 627 px |
+| Active outline row visible after navigating deep into 96 synthetic sections | 0 / 5 | 5 / 5 |
+
+- Four independent AI reviews covered navigation, search and preferences, notebook interaction and cross-feature integration. An early candidate misdirected a lesson-title search and exposed an inert Tab stop. Another failed to account for the added height of resume links and lost the active row on leaving Focus. Rotation at the bottom moved readers to an earlier section. A disabled shortcut still appeared in a notice. A selection in a private docked preview could enter a local study draft as a lecture citation. No request was sent. Repairs were replayed with synthetic data. Directory navigation required a separate check after native history restoration.
+- The 132 title and text probes at two widths use one result per indexed entry in each pass. All reached the intended destination. 126 highlighted a range. Six title probes used the opening heading because the short title can differ from the displayed heading. The checks measure neither recall against arbitrary queries nor subjective search quality.
+- The sample retained all four lesson fingerprints, 16 question grades and four delayed grades. Format 2 backups traveled through separate contexts in both directions, including an unfinished decision. Source text and scoring were unchanged. The standalone increased from 14,935,727 to 14,960,711 bytes. No new runtime dependency or network service is required.
+- The selected bounds sweep spans five pages, 19 widths and three sets of preferences. The 12 page and 20 panel accessibility scans use a subset of axe rules. Three additional notebook observations flagged scrollable regions. Chromium keyboard checks reached and scrolled the quotation and moved within the rich editor. Preserve these observations for assistive technology review. No screen-reader certification, hardware phone, IME or human preference test was performed.
+
 ## 6.12 · Reading and returning to a section
 
 The 6.11 local checkout and peeled tag matched remote main. The previous release had five assets matching the local digest and byte count. See the [design record](ROADMAP.md) and the [offline viewer and independent reports](https://github.com/vigilux418/zhixu-course-template/releases/tag/v6.12.0-lts).

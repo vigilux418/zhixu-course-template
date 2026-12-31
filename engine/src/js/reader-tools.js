@@ -1,5 +1,6 @@
 /* The index contains actions and public question stems only. Read grades at opening time. */
 import { $, $$, composing, h, icon, root } from './dom.js';
+import { wordsOf } from './matching.js';
 import { lessons, page, terms } from './course.js';
 import { panel, show, studyNotice } from './dialogs.js';
 import { attempts, record } from './store.js';
@@ -24,7 +25,7 @@ function openIndex(title, groups, filter = false, keyboard = false) {
     for (const [symbol, label, detail, action, alias = ''] of rows.filter(Boolean)) {
       const hint = !filter || symbol === 'note' || symbol === 'review';
       const shortcut = label === '本讲笔记' ? 'N' : shortcuts[symbol];
-      const body = h('span', null, h('b', null, label), hint && detail && h('small', null, detail));
+      const body = h('span', null, h('b', null, label), detail && h('small', { hidden: !hint }, detail));
       const suffix = filter ? shortcut && h('kbd', null, shortcut) : icon('next');
       const node =
         typeof action === 'string'
@@ -37,7 +38,7 @@ function openIndex(title, groups, filter = false, keyboard = false) {
         else if (node.href === location.href) arrive();
       };
       group.append(node);
-      items.push({ node, text: [label, detail, alias].join(' ').toLowerCase() });
+      items.push({ node, hint, text: [label, detail, alias].join(' ').toLowerCase() });
     }
     if (group.childElementCount > 1) list.append(group);
   }
@@ -51,8 +52,12 @@ function openIndex(title, groups, filter = false, keyboard = false) {
     });
     const empty = h('p', { role: 'status', hidden: true }, '没有匹配的工具。试试更短的词。');
     input.oninput = () => {
-      const q = input.value.trim().toLowerCase();
-      for (const { node, text } of items) node.hidden = !text.includes(q);
+      const words = wordsOf(input.value);
+      for (const { node, text, hint } of items) {
+        node.hidden = !words.every((word) => text.includes(word));
+        const detail = $('small', node);
+        if (detail) detail.hidden = !hint && !words.length;
+      }
       for (const group of list.children) group.hidden = !group.querySelector(':is(button,a):not([hidden])');
       empty.hidden = items.some(({ node }) => !node.hidden);
       scroller.scrollTop = 0;
@@ -146,7 +151,7 @@ function openTools({ settings, study, notes, search }, keyboard) {
         '查阅与练习',
         [
           page.home && ['book', '课程目录', '选择讲次', homeLink('zx-outline'), '全部课程'],
-          ['search', '搜索讲义', '按关键词查找段落', search, '查找 全文'],
+          ['search', '搜索讲义', '按关键词查找讲义或本讲', search, '查找 全文'],
           quiz && ['practice', '本讲小测', '按题目与作答记录跳转', openQuizIndex, '答题 测验 习题'],
           terms.length > 0 && ['book', '术语表', '查定义，回到出处', homeLink('zx-glossary'), '词典 名词'],
           hasExercises && [
@@ -198,7 +203,7 @@ function openTools({ settings, study, notes, search }, keyboard) {
         [
           ['type', '阅读外观', '主题、字体、字号与行距', () => settings(), '深色 黑体 纸张 夜间 栏宽 宽度 紧凑'],
           ['save', '学习资料与备份', '导出或恢复本课记录', () => settings('data'), '导入 进度 清除 私人资料'],
-          ['keys', '快捷键', '阅读与笔记编辑', () => settings('keys'), '帮助 键盘'],
+          ['keys', '快捷键', '阅读与笔记编辑', () => settings('keys'), '帮助 键盘 单键 关闭'],
           ['print', page.home ? '打印目录' : '打印本讲', '可在打印窗口另存为 PDF', () => print(), '导出']
         ]
       ]

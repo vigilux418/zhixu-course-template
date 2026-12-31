@@ -91,7 +91,7 @@ test('Search requires every term and prioritizes title matches', async () => {
   assert.deepEqual(wordsOf('  二分   Left\t查找 '), ['二分', 'left', '查找']);
 });
 
-test('Search limits results to 30', async () => {
+test('Rank the complete index before paginating results', async () => {
   const { searchHits } = await load('matching');
   const many = Array.from({ length: 50 }, (unused, n) => ({
     file: `${n}.html`,
@@ -100,14 +100,15 @@ test('Search limits results to 30', async () => {
     text: '排序'
   }));
   const hits = searchHits(many, ['排序']);
-  assert.equal(hits.length, 30);
+  assert.equal(hits.length, many.length);
+  assert.equal(hits.at(-1).file, '49.html');
   assert.equal(hits[0].file, '0.html');
 });
 
 test('Excerpts include the first match and mark truncated text', async () => {
   const { excerptOf } = await load('matching');
   const text = `${'前'.repeat(40)}命中的词${'后'.repeat(80)}`;
-  assert.equal(excerptOf(text, ['命中']), `…${'前'.repeat(16)}命中的词${'后'.repeat(52)}`);
+  assert.equal(excerptOf(text, ['命中']), `…${'前'.repeat(16)}命中的词${'后'.repeat(52)}…`);
   assert.equal(
     excerptOf('开头就命中，后面还有字。', ['开头']),
     '开头就命中，后面还有字。',

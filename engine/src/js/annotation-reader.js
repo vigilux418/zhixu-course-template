@@ -4,6 +4,7 @@ import { lessonAnnotations, listAnnotations } from './annotation-store.js';
 import { annotationLesson, matchAnnotationTarget } from './annotation-targets.js';
 import { noteButton } from './note-composer.js';
 import { recoveredNotes } from './note-drafts.js';
+import { wordsOf } from './matching.js';
 
 export function startAnnotationReader(file, groups, signal, openMarker) {
   let revision = 0;
@@ -113,9 +114,20 @@ export function createAnnotationReader(
     h('summary', null, '按位置浏览'),
     h('div.zx-note-targets', null, sections, sectionNote, blocks, blockNote)
   );
+  const input = h('input', {
+    type: 'search',
+    'aria-label': '搜索批注、改写和原文',
+    placeholder: '搜索批注、改写和原文',
+    autocomplete: 'off'
+  });
+  const count = h('span', { role: 'status' });
+  const filter = h('div.zx-note-filter', null, icon('search'), input, count);
   const targets = h('div.zx-note-targets', null, follow, browseLocations);
-  const list = h('div.zx-note-list', { tabindex: '0', 'aria-label': '批注列表' });
-  const el = h('div.zx-annotation-reader', { hidden: true }, targets, list);
+  const list = h('div.zx-note-list', { role: 'region', tabindex: '0', 'aria-label': '批注列表' });
+  const empty = h('p.zx-note-context', { hidden: true }, '没有匹配的内容，试试其他关键词。');
+  const el = h('div.zx-annotation-reader', { hidden: true }, filter, targets, list);
+  const searchable = new Map();
+  const revisionsTitle = h('p.zx-note-group-title');
   const current = new Map();
   let area;
   let selected;
@@ -175,7 +187,7 @@ export function createAnnotationReader(
   }
 
   function syncFollowing() {
-    follow.disabled = !wideScreen.matches;
+    follow.hidden = !wideScreen.matches;
     follow.setAttribute('aria-pressed', String(following && wideScreen.matches));
     if (!el.hidden && following && wideScreen.matches && !watching) {
       watching = new AbortController();
@@ -195,9 +207,52 @@ export function createAnnotationReader(
     syncFollowing();
   }
 
+  // Filter the rendered list in place. Rebuilding Markdown previews on every key loses scroll and focus.
+  function applyFilter() {
+    const words = wordsOf(input.value);
+    let matched = 0;
+    let revisions = 0;
+    for (const [entry, text] of searchable) {
+      entry.hidden = !words.every((word) => text.includes(word));
+      if (entry.hidden) continue;
+      matched++;
+      if (entry.hasAttribute('data-revision')) revisions++;
+    }
+    filter.hidden = !searchable.size && !input.value;
+    count.textContent = words.length ? `${matched} / ${searchable.size} 条` : `${matched} 条`;
+    revisionsTitle.hidden = !revisions;
+    revisionsTitle.textContent = `个人改写（${revisions}）`;
+    empty.hidden = !words.length || matched > 0;
+  }
+
+  function clearFilter() {
+    if (el.hidden || !input.value) return false;
+    input.value = '';
+    applyFilter();
+    list.scrollTop = 0;
+    return true;
+  }
+  input.addEventListener('input', () => {
+    pauseFollowing();
+    applyFilter();
+    list.scrollTop = 0;
+  });
+  input.addEventListener('keydown', (event) => {
+    if (event.key !== 'ArrowDown' || event.isComposing || event.keyCode === 229) return;
+    const first = list
+      .querySelector('article:not([hidden])')
+      ?.querySelector(':scope > button, .zx-note-actions > button:not([hidden])');
+    if (first) {
+      event.preventDefault();
+      first.focus();
+    }
+  });
   follow.addEventListener('click', () => {
     following = !following;
-    if (following) align(undefined);
+    if (following) {
+      clearFilter();
+      align(undefined);
+    }
     syncFollowing();
   });
   for (const event of ['wheel', 'touchmove', 'pointerdown', 'keydown']) {
@@ -214,6 +269,7 @@ export function createAnnotationReader(
   wideScreen.addEventListener('change', syncFollowing, { signal: ctx.signal });
   sections.addEventListener('change', () => {
     pauseFollowing();
+    clearFilter();
     chooseGroup(sections.value);
     align(current.get(area) ?? area?.items.map((item) => current.get(item)).find(Boolean));
   });
@@ -236,8 +292,13 @@ export function createAnnotationReader(
     const listBlockCount = ctx.groups.reduce((max, group) => Math.max(max, group.items.length), 0);
     const ordered = [...rows].sort((a, b) => position(a.target) - position(b.target));
     current.clear();
+    searchable.clear();
     const children = [];
     const previews = [];
+    function add(entry, row) {
+      children.push(entry);
+      searchable.set(entry, `${row.anchor.quote}\n${row.markdown}`.toLowerCase());
+    }
     for (const { row, target } of ordered) {
       const label =
         target?.anchor.kind === 'section'
@@ -251,8 +312,8 @@ export function createAnnotationReader(
       open.addEventListener('click', () => edit(row, target));
       const locate = noteButton('跳到原文', { hidden: !target, 'data-note-jump': '' });
       locate.addEventListener('click', () => jump(target));
-      entry.append(text, open, locate);
-      children.push(entry);
+      entry.append(text, h('div.zx-note-actions', null, open, locate));
+      add(entry, row);
       previews.push({ text, markdown: row.markdown });
       if (target && !current.has(target)) current.set(target, entry);
     }
@@ -275,12 +336,12 @@ export function createAnnotationReader(
         edit(row, destination === ctx.file ? matchAnnotationTarget(ctx.groups, row.anchor) : undefined)
       );
       entry.append(resume);
-      children.push(entry);
+      add(entry, { ...row, markdown: draft.markdown });
     }
     const revisionItems = ctx.revisions?.entries() ?? [];
     if (revisionItems.length) {
       const candidates = ctx.groups.flatMap((section) => section.items);
-      children.push(h('p.zx-note-group-title', null, `个人改写（${revisionItems.length}）`));
+      children.push(revisionsTitle);
       for (const { row, target, state } of revisionItems) {
         const badge = REVISION_STATE_LABEL[state] ?? state;
         const prefix = target
@@ -336,18 +397,19 @@ export function createAnnotationReader(
           actions.append(del);
         }
         entry.append(text, actions);
-        children.push(entry);
+        add(entry, row);
         previews.push({ text, markdown: row.markdown });
       }
     }
     if (ctx.unavailable()) {
       children.unshift(h('p.zx-note-context', null, '浏览器当前无法访问批注存储，仍可写草稿并导出 Markdown。'));
     } else if (!children.length) {
-      children.push(h('p.zx-note-context', null, '选择一个小节或段落，写下第一条批注。'));
+      children.push(h('p.zx-note-context', null, '按位置浏览，或在正文的段落菜单中写批注。'));
     }
     const top = list.scrollTop;
     const selectedId = selected?.dataset.annotation;
-    list.replaceChildren(...children);
+    list.replaceChildren(...children, empty);
+    applyFilter();
     list.scrollTop = top;
     selected = children.find((entry) => selectedId && entry.dataset.annotation === selectedId);
     selected?.setAttribute('aria-current', 'true');
@@ -363,14 +425,22 @@ export function createAnnotationReader(
     if (watching) queue();
   }
 
-  function showReader(target) {
+  function showReader(target, id) {
     el.hidden = false;
     browseLocations.open = false;
     const section = target?.anchor.section ?? ctx.place()?.id ?? ctx.groups[0]?.anchor.section ?? '';
     if (target) pauseFollowing();
     if (!area || target || following) chooseGroup(section);
     refresh();
-    if (target) align(current.get(target));
+    const edited = id && [...searchable.keys()].find((entry) => entry.dataset.annotation === id);
+    if (edited?.hidden || (target && !edited)) clearFilter();
+    if (target || edited) {
+      selected?.removeAttribute('aria-current');
+      selected = undefined;
+      align(edited ?? current.get(target));
+      list.focus({ preventScroll: true });
+    }
+    if (!searchable.size && !ctx.unavailable()) browseLocations.open = true;
     syncFollowing();
   }
 
@@ -398,5 +468,14 @@ export function createAnnotationReader(
   }
 
   ctx.signal.addEventListener('abort', hideReader, { once: true });
-  return { el, activate: showReader, hide: hideReader, refresh, queue, pause: pauseFollowing, refreshArchived };
+  return {
+    el,
+    activate: showReader,
+    hide: hideReader,
+    refresh,
+    queue,
+    pause: pauseFollowing,
+    clearFilter,
+    refreshArchived
+  };
 }

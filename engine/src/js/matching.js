@@ -1,6 +1,5 @@
 /* Use substring matching so search works with and without word boundaries. */
 
-const LIMIT = 30;
 const lower = (text) => text.toLowerCase();
 
 export const wordsOf = (query) => lower(query).split(/\s+/).filter(Boolean);
@@ -16,7 +15,6 @@ export function searchHits(index, words) {
     })
     .filter(Boolean)
     .sort((a, b) => b.score - a.score)
-    .slice(0, LIMIT)
     .map((hit) => hit.entry);
 }
 
@@ -26,7 +24,9 @@ export function excerptOf(text, words) {
   const hits = words.map((word) => lower(text).indexOf(word)).filter((at) => at >= 0);
   const at = hits.length ? Math.min(...hits) : 0;
   const from = Math.max(0, at - 16);
-  return ((from > 0 ? '…' : '') + text.slice(from, from + 72)).replaceAll(FORMULA, '[公式]');
+  const snippet = text.slice(from, from + 72);
+  const more = from + 72 < text.length;
+  return ((from > 0 ? '…' : '') + snippet + (more ? '…' : '')).replaceAll(FORMULA, '[公式]');
 }
 
 export function splitHits(text, words) {

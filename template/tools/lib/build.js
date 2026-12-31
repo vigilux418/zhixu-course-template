@@ -9,11 +9,12 @@ const { lessonEntry, searchEntries } = require('./lesson');
 const { checkCourse } = require('./check');
 
 function renderData(lessons) {
+  const byFile = new Map(lessons.map((lesson) => [lesson.file, lesson]));
   const data = {
     lessons: Object.fromEntries(lessons.map((lesson) => [lesson.file, lessonEntry(lesson)])),
 
     terms: [...glossary(lessons)].map(([term, { def, file, element }]) => ({ term, def, file, id: anchorOf(element) })),
-    search: lessons.flatMap(searchEntries)
+    search: lessons.flatMap((lesson) => searchEntries(lesson, byFile))
   };
   return `window.ZHIXU_DATA = ${JSON.stringify(data, null, 2)};\n`;
 }

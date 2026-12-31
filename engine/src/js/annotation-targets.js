@@ -216,6 +216,9 @@ export function annotationLesson(file) {
 export function revealAnnotationTarget(target) {
   const element = target.element;
   reveal(element);
+  const destination = (target.anchor.kind === 'section' && $(':scope > h2', element)) || element;
+  destination.tabIndex = -1;
+  destination.focus({ preventScroll: true });
   const top = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--header-h')) + 20;
   scrollBy(0, element.getBoundingClientRect().top - top);
 }

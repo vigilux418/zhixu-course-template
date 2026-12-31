@@ -4,7 +4,9 @@ Write a course in semantic HTML. Open [index.html](index.html) in Chrome or Edge
 
 The included Chinese course explores algorithms in four lessons. Try [binary search](02-binary-search.html#binary-demo) or [compare growth rates](03-time-complexity.html#fig-growth). Lessons can contain English, Chinese or both. Developer tools use English. The reader controls are in Chinese.
 
-Open a lesson or expand its row to jump to a section. **继续阅读** returns to the saved section of the current unfinished lesson. Click the quiz count to choose a task. **外观** previews the typeface, size and spacing.
+Open a lesson or expand its row to choose a section. **上次读到** returns to each unfinished lesson’s saved section. Select the quiz count at either end of the lesson to choose a task.
+
+Search with `/` or `Ctrl K`. Use **本讲** to narrow the results. Arrow keys move between entries, `Page Down` advances ten and `Enter` opens the selection. **外观** previews the typography. **外观 → 快捷键** can disable single-character commands.
 
 Press `F` in a lesson to read with fewer controls. On a narrow screen choose **工具 → 专注阅读**. Use **退出专注** to return. Press `?` for tools, then try `错题` for review, `批注` for annotations or `备份` for backups.
 
@@ -18,7 +20,7 @@ On a later local date open **隔日练习** in the contents, or choose **提前�
 
 ## Study a question
 
-Select a passage and choose **摘录**. Collect evidence across lessons, include a diagram step and press `Q`. Save a review card, try it again with the answer hidden, or export it as Markdown. [Direct model questions](template/TUTOR.md) require an explicitly started local companion and a configured provider. Standalone reading needs neither.
+In **笔记 → 段落批注**, filter the list using words from the note or its original quote. Select a passage in the lesson and choose **摘录**. Collect evidence across lessons, include a diagram step and press `Q`. Save a review card, try it again with the answer hidden, or export it as Markdown. [Direct model questions](template/TUTOR.md) require an explicitly started local companion and a configured provider. Standalone reading needs neither.
 
 ## Create a course
 

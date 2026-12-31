@@ -289,21 +289,32 @@ function startsNewBlock(element) {
   return isBlock(element) || ['td', 'th', 'caption', 'br'].includes(element.name);
 }
 
-function indexText(node) {
+// Empty references acquire a visible label in the reader. Do not merge the words on their two sides.
+function indexReference(node, source, byFile) {
+  const [file, id] = attr(node, 'href').split('#');
+  const target = file ? byFile.get(file) : source;
+  if (!target) return ' ';
+  if (!id) return file ? `第 ${target.number} 讲《${target.title}》` : ' ';
+  const index = numberedSections(target).findIndex((section) => attr(section, 'id') === id);
+  return index < 0 ? target.labels.get(id) || ' ' : `${target.number}.${index + 1} 节`;
+}
+
+function indexText(node, source, byFile) {
   if (isText(node)) return node.value;
   if (!node.children) return '';
   if (hasClass(node, 'math')) return ` ${FORMULA} `;
   if (isUnindexed(node)) return '';
-  const text = node.children.map(indexText).join('');
+  if (node.name === 'a' && attr(node, 'href') && !textOf(node).trim() && !childElements(node).length)
+    return indexReference(node, source, byFile);
+  const text = node.children.map((child) => indexText(child, source, byFile)).join('');
   return startsNewBlock(node) ? ` ${text} ` : text;
 }
 
-function searchText(nodes) {
-  const text = nodes.map(indexText).join('');
-  return collapse(text.replaceAll(/ ?￼ ?/gu, FORMULA));
-}
-
-function searchEntries(lesson) {
+function searchEntries(lesson, byFile) {
+  const searchText = (nodes) => {
+    const text = nodes.map((node) => indexText(node, lesson, byFile)).join('');
+    return collapse(text.replaceAll(/ ?￼ ?/gu, FORMULA));
+  };
   const { file, main, sections } = lesson;
   if (!main) return [];
   const introEnd = sections.length ? main.children.indexOf(sections[0]) : main.children.length;

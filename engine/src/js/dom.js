@@ -32,6 +32,7 @@ export function parse(html) {
 const ICONS = {
   tools:
     '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+  bookmark: '<path d="M6 3h12v18l-6-4-6 4z"/>',
   book: '<path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/>',
   review: '<path d="M3 5v6h6M4 10a8 8 0 1 1 2 8M12 8v5l3 2"/>',
   practice: '<rect x="4" y="3" width="16" height="18" rx="3"/><path d="M8 12l3 3 5-6"/>',

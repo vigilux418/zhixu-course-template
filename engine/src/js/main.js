@@ -146,6 +146,7 @@ function bindKeys() {
       $('.zx-focus-tool').click();
       return;
     }
+    if (root.dataset.keys === 'off') return;
     const action = keys[event.key];
     if (!action) return;
     event.preventDefault();
