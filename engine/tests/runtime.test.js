@@ -347,3 +347,56 @@ test('Versioned history is bounded and malformed event backups are rejected', as
     assert.equal(isAttempts({ file: { key: [bad] } }), false);
   assert.equal(isAttempts({ file: { key: Array(9).fill(entry) } }), false);
 });
+
+test('A later decision needs both current submissions and a saved first selection before a reason', async () => {
+  const { recallState, chooseRecall, validRecallBackup } = await load('recall-state');
+  const { appendAttempt } = await load('attempts');
+  const { isAttempts } = await load('record-shape');
+  const day = '2028-02-29',
+    later = '2028-03-01',
+    file = 'one.html',
+    grade = 'g1-1111111111111111';
+  const tasks = ['a', 'b'].map((quiz) => ({ file, quiz, grade }));
+  const pair = {
+    tasks,
+    decision: '?' + '𝒙'.repeat(63),
+    recall: { grade, choices: ['1', '2'], reasons: ['x', 'y'], answer: 'a', reason: 'b' }
+  };
+  const journal = {};
+  const task = (key) => ({ file, id: key, key, version: grade, stem: key });
+  const read = (date = later) => recallState(pair, journal, date);
+  appendAttempt(journal, task('a'), day, 'wrong', 'a');
+  appendAttempt(journal, task('b'), day, 'hint');
+  assert.equal(read(), undefined);
+  appendAttempt(journal, task('b'), day, 'correct', 'b');
+  assert.equal(read(day).mode, false);
+  assert.equal(read().mode, true);
+  const { stamp } = read();
+  assert.equal(chooseRecall(pair, journal, later, stamp, 'z'), false);
+  assert.ok(chooseRecall(pair, journal, later, stamp, 'a'));
+  assert.equal(read().step, 'reason');
+  assert.equal(chooseRecall(pair, journal, later, stamp, 'b'), false);
+  const locked = read();
+  appendAttempt(journal, task('b'), later, 'reference');
+  assert.equal(chooseRecall(pair, journal, later, locked.stamp, 'b'), false);
+  assert.equal(read().mode, false);
+  assert.ok(chooseRecall(pair, journal, later, read().stamp, 'b'));
+  assert.equal(read().done, false);
+  assert.equal(read().step, 'report');
+  const tomorrow = '2028-03-02';
+  assert.equal(read(tomorrow).step, 'answer');
+  assert.ok(chooseRecall(pair, journal, tomorrow, read(tomorrow).stamp, 'a'));
+  assert.ok(chooseRecall(pair, journal, tomorrow, read(tomorrow).stamp, 'b'));
+  assert.equal(read('2028-03-03').done, true);
+  assert.ok(isAttempts(journal));
+  assert.ok(validRecallBackup(journal, [pair]));
+  assert.equal(journal[file]['@recall:a'][0].stem, '?' + '𝒙'.repeat(39));
+  assert.equal(read(tomorrow).previous.delayed, false);
+  const damaged = structuredClone(journal);
+  damaged[file]['@recall:a'][0].given = 'p:z';
+  assert.equal(validRecallBackup(damaged, [pair]), false);
+  pair.recall.grade = 'g1-2222222222222222';
+  assert.equal(read(tomorrow).step, 'answer');
+  tasks[0].grade = pair.recall.grade;
+  assert.equal(read(tomorrow), undefined);
+});

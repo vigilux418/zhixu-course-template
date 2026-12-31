@@ -6,6 +6,7 @@ const { TEMPLATE_DIR, COURSE_FILE, DATA_FILE, INDEX_FILE, readText, isFile, isIn
 const { parse, applyEdits, escapeHtml } = require('./html');
 const { attr, getAttr, hasClass, descendants } = require('./dom');
 const { schemeOf, localPath } = require('./refs');
+const { readingSource } = require('./lesson');
 const { generate } = require('./build');
 
 const EXPORT_DIR = 'export';
@@ -151,7 +152,9 @@ function pack(root, { templateDir = TEMPLATE_DIR } = {}) {
   if (!result.ok) return { result, file: null, summary: '', large: false };
 
   const pages = [INDEX_FILE, ...files];
-  const sources = new Map(lessons.map((lesson) => [lesson.file, { title: lesson.title, source: lesson.source }]));
+  const sources = new Map(
+    lessons.map((lesson) => [lesson.file, { title: lesson.title, source: readingSource(lesson) }])
+  );
   sources.set(INDEX_FILE, {
     title: course.title,
     source: outputs.get(INDEX_FILE)

@@ -3,6 +3,7 @@
 const { attr, attrText, closest, collapse, hasClass, is, textOf, childElements } = require('./dom');
 const { isRecap, sectionHeading } = require('./anatomy');
 const { problem } = require('./review');
+const { checkRecalls } = require('./rules-recall');
 
 const FIELDS = new Set(['data-transfer', 'data-revisit', 'data-decision', 'data-contrast']);
 
@@ -111,6 +112,7 @@ function checkTransfers(lessons, reportFor) {
       const route = pair(lessons, used, lesson, element, reportFor(lesson.file));
       if (route) (lesson.transfers ??= []).push(route);
     }
+    checkRecalls(lesson, lessons, reportFor(lesson.file));
   }
 }
 

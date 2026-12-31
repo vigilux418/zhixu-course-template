@@ -2,7 +2,7 @@
 /* Extract metadata and validation targets from a single lesson. */
 const path = require('path');
 const { createHash } = require('node:crypto');
-const { parse } = require('./html');
+const { parse, applyEdits } = require('./html');
 const fs = require('node:fs');
 const { localPath } = require('./refs');
 const { localFile } = require('./release');
@@ -135,9 +135,11 @@ function countMatches(text, pattern) {
   return [...text.matchAll(pattern)].length;
 }
 
+const isRecall = (node) => is(node, 'div', 'recall');
+
 function readingMinutes(lesson) {
   if (!lesson.main) return 1;
-  const prose = textExcept(lesson.main, (element) => element.name === 'pre');
+  const prose = textExcept(lesson.main, (element) => element.name === 'pre' || isRecall(element));
   const codeLines = [...descendants(lesson.main)]
     .filter((element) => element.name === 'pre')
     .reduce((sum, pre) => sum + codeLineCount(pre), 0);
@@ -151,7 +153,10 @@ function readingMinutes(lesson) {
 
 function wordCount(lesson) {
   if (!lesson.main) return 0;
-  const prose = textExcept(lesson.main, (element) => element.name === 'pre' || hasClass(element, 'math'));
+  const prose = textExcept(
+    lesson.main,
+    (element) => element.name === 'pre' || hasClass(element, 'math') || isRecall(element)
+  );
   return countMatches(prose, /\p{Script=Han}/gu) + countMatches(prose, /[A-Za-z0-9]+/g);
 }
 
@@ -163,6 +168,7 @@ function sectionTitle(section) {
 const quizKey = (quiz) => attr(quiz, 'id') || `q${hash(quizParts(quiz).stemText)}`;
 
 const shortDigest = (text) => createHash('sha256').update(text).digest('hex').slice(0, 16);
+const gradingVersion = (grading) => 'g1-' + shortDigest(JSON.stringify(grading));
 
 /* Keep typography out of prose identity. Preserve punctuation in code, formulas and numeric expressions. */
 function gradingText(node) {
@@ -225,14 +231,36 @@ function quizVersion(quiz) {
       ? [...new Set(answer.split('|').map((item) => item.normalize('NFKC').trim().toLowerCase()))].sort()
       : explains.map(gradingProse);
   const grading = [rule, attr(quiz, 'data-grade-version')?.trim() || '', stem, choices, expected];
-  return 'g1-' + shortDigest(JSON.stringify(grading));
+  return gradingVersion(grading);
+}
+
+/* Standalone bodies and passage identities share the same reading source. Remove a declaration's
+   own line ending only when it occupies complete lines. Keep the full source for audit and review. */
+function readingSource({ source, recalls }) {
+  if (!recalls) return source;
+  const closing = /<\/div[\t\n\f\r ]*>/iy;
+  const edits = [];
+  for (const node of recalls.keys()) {
+    closing.lastIndex = node.contentEnd;
+    if (!closing.test(source)) continue;
+    let start = node.offset,
+      end = closing.lastIndex;
+    const line = source.lastIndexOf('\n', start - 1) + 1;
+    const newline = /^[ \t]*\r?\n/.exec(source.slice(end));
+    if (newline && /^[ \t]*$/.test(source.slice(line, start))) {
+      start = line;
+      end += newline[0].length;
+    }
+    edits.push({ start, end, text: '' });
+  }
+  return applyEdits(source, edits);
 }
 
 function lessonEntry(lesson) {
   return {
     title: lesson.title,
     description: lesson.description,
-    sourceVersion: shortDigest(lesson.source),
+    sourceVersion: shortDigest(readingSource(lesson)),
     minutes: readingMinutes(lesson),
     sections: numberedSections(lesson).map((section) => ({ id: attr(section, 'id'), title: sectionTitle(section) })),
     labels: Object.fromEntries(lesson.labels),
@@ -247,6 +275,7 @@ function lessonEntry(lesson) {
 
 function isUnindexed(element) {
   return (
+    isRecall(element) ||
     hasClass(element, 'hint') ||
     hasClass(element, 'explain') ||
     is(element, 'details', 'answer') ||
@@ -292,4 +321,14 @@ function searchEntries(lesson) {
   return entries;
 }
 
-module.exports = { quizKey, quizVersion, loadLesson, numberedSections, lessonEntry, wordCount, searchEntries };
+module.exports = {
+  quizKey,
+  quizVersion,
+  gradingVersion,
+  loadLesson,
+  numberedSections,
+  readingSource,
+  lessonEntry,
+  wordCount,
+  searchEntries
+};

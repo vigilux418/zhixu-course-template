@@ -4,10 +4,10 @@ import { dict, own } from './plain.js';
 const VERDICTS = ['correct', 'redo-correct', 'assisted', 'wrong', 'self-right', 'self-wrong'];
 const HELP = ['hint', 'solution', 'reference', 'ai'];
 const MAX_EDITIONS = 4;
-const MAX_EVENTS = 8;
+export const MAX_EVENTS = 8;
 const MAX_GIVEN = 256;
-const verdictOf = (events) => events.findLast((event) => VERDICTS.includes(event.type));
-const helpOf = (events) => events.findLast((event) => HELP.includes(event.type));
+export const verdictOf = (events) => events.findLast((event) => VERDICTS.includes(event.type));
+export const helpOf = (events) => events.findLast((event) => HELP.includes(event.type));
 
 export function isAttemptList(events) {
   if (!Array.isArray(events) || !events.length || events.length > MAX_EDITIONS * MAX_EVENTS) return false;
@@ -36,7 +36,7 @@ export function isAttemptList(events) {
   });
 }
 
-function historyFor(history, file, key) {
+export function historyFor(history, file, key) {
   return own(own(history, file) ?? dict(), key) ?? [];
 }
 

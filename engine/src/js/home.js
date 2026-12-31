@@ -9,6 +9,7 @@ import { seal } from './seal.js';
 import { stairPlan } from './stairs.js';
 import { arrive } from './find.js';
 import { carryFind } from './search-state.js';
+import { recallShelf } from './recall.js';
 import { practiceList } from './practice.js';
 import { pageSignal } from './boot.js';
 
@@ -30,8 +31,10 @@ export function renderHome() {
       : ['开始阅读'];
   const overview = h('div.zx-overview');
   const summary = h('a.zx-cover-review', { href: ZHIXU.url(page.file, REVIEW_ID) });
+  const shelf = recallShelf();
   function refresh(data = record()) {
     const history = attempts();
+    shelf.refresh(history);
     const wrong = wrongAnswers(data, history);
     summary.hidden = !wrong.length;
     summary.textContent = wrong.length ? `${wrong.length} 道小测待回顾` : '';
@@ -60,6 +63,7 @@ export function renderHome() {
     ),
 
     summary,
+    shelf.el,
     allDone && h('div.zx-cover-seal', null, seal('全书读毕')),
     course.author && h('p.zx-cover-author', null, course.author)
   );

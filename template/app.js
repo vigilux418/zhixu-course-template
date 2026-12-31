@@ -5850,7 +5850,7 @@ function rangesOf(scope, words, skipSelector) {
 const returnKey = 'zhixu:revisit:' + course.id;
 const books = new Map(lessons.map((lesson) => [lesson.file, lesson]));
 const practicePairs = lessons.flatMap((source) =>
-  (source.transfers || []).flatMap(({ from, to, toFile, viaFile, via, decision, contrast, questions }) => {
+  (source.transfers || []).flatMap(({ from, to, toFile, viaFile, via, decision, contrast, questions, recall }) => {
     const target = books.get(toFile);
     const section = books.get(viaFile)?.sections.find((item) => item.id === via);
     if (!source.quizVersions?.[from] || !target?.quizVersions?.[to] || !section) return [];
@@ -5869,7 +5869,8 @@ const practicePairs = lessons.flatMap((source) =>
         title: section.title,
         decision,
         contrast,
-        questions
+        questions,
+        recall
       }
     ];
   })
@@ -6039,7 +6040,8 @@ function practicePanel(pair, index, items) {
   panel.append(
     h('div.zx-reflect', null, '两题都要先判断什么？哪条条件变了？'),
     h('div.zx-compare-action', null, toggle, note),
-    slot
+    slot,
+    pair.recall && h('a.zx-recall-link', { href: ZHIXU.url('index.html', 'zx-recall') }, '去目录查看隔日练习')
   );
   return panel;
 }
@@ -6066,6 +6068,357 @@ function attachPractice(quizzes) {
   return refresh;
 }
 
+// —— recall-state.js ——
+/* Two selections share a reserved journal key. An outcome is committed before reasons are visible.
+   The prefix in given records practice (p) or a later local date (d). A dash means undecided. */
+
+const recallOptions = 'abcdef';
+function validDay(at) {
+  const time = Date.parse(at + 'T00:00:00Z');
+  return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === at;
+}
+
+function validPick(value, list) {
+  return value === '-' || (value?.length === 1 && recallOptions.slice(0, list.length).includes(value));
+}
+
+function parseRecall(last, item) {
+  if (!last?.given || !/^[dp]:[a-f-]{1,2}$/.test(last.given) || !validDay(last.at)) return;
+  const [mode, , answer, reason] = last.given;
+  if (!item) return { answer, reason, delayed: mode === 'd' };
+  if (!validPick(answer, item.choices) || (reason && !validPick(reason, item.reasons))) return;
+  const right = answer === item.answer && (!reason || reason === item.reason);
+  if (right ? !['correct', 'redo-correct'].includes(last.type) : last.type !== 'wrong') return;
+  return { answer, reason, delayed: mode === 'd', at: last.at, right };
+}
+
+function followsLock(result, lock) {
+  return lock && !lock.reason && lock.answer === result.answer && (!result.delayed || lock.delayed);
+}
+
+/* Called only after validating the general attempt schema. Check known editions against their actual
+   options and keys. A bounded history may start with a result whose lock has already been evicted. */
+function validRecallBackup(history, pairs) {
+  const definitions = new Map();
+  for (const pair of pairs) {
+    if (!pair.recall) continue;
+    const [source] = pair.tasks;
+    definitions.set(source.file + '#@recall:' + source.quiz, pair.recall);
+  }
+  for (const [file, entries] of Object.entries(history)) {
+    for (const [key, events] of Object.entries(entries)) {
+      if (!key.startsWith('@recall:')) continue;
+      const item = definitions.get(file + '#' + key);
+      const previous = new Map();
+      for (const event of events) {
+        if (event.id !== key.slice(8) || !['correct', 'redo-correct', 'wrong'].includes(event.type)) return false;
+        const current = item?.grade === event.version;
+        const result = parseRecall(event, current ? item : null);
+        if (!result) return false;
+        const lock = previous.get(event.version);
+        if (result.reason) {
+          if (lock ? !followsLock(result, lock) : events.filter((e) => e.version === event.version).length < MAX_EVENTS)
+            return false;
+        } else if (lock && !lock.reason) return false;
+        previous.set(event.version, result);
+      }
+    }
+  }
+  return true;
+}
+
+function recallState(pair, history, day) {
+  const item = pair.recall;
+  if (!item) return;
+  const dates = [];
+  for (const task of pair.tasks) {
+    const events = historyFor(history, task.file, task.quiz).filter((e) => e.version === task.grade);
+    const attempt = verdictOf(events);
+    if (!attempt?.given?.trim() || !validDay(attempt.at)) return;
+    dates.push(attempt.at);
+    const help = helpOf(events);
+    if (help && !validDay(help.at)) return;
+    if (help) dates.push(help.at);
+  }
+  const [source] = pair.tasks;
+  const target = {
+    file: source.file,
+    key: '@recall:' + source.quiz,
+    version: item.grade,
+    id: source.quiz,
+    // The author limit counts code points. The existing journal limit counts UTF-16 units.
+    stem: pair.decision.slice(0, 80).replace(/[\uD800-\uDBFF]$/, '')
+  };
+  const events = historyFor(history, target.file, target.key).filter((e) => e.version === item.grade);
+  const last = parseRecall(events.at(-1), item);
+  if (events.length && !last) return;
+  if (last?.reason) {
+    const lock = parseRecall(events.at(-2), item);
+    if (!followsLock(last, lock)) return;
+  }
+  const exposure = dates.sort().at(-1);
+  const pending = last && !last.reason;
+  const done = last?.delayed && last.reason && last.right;
+  const waiting = last?.reason && last.at >= day;
+  const delayed = pending ? last.delayed && exposure < last.at && last.at <= day : exposure < day;
+  const step = pending ? 'reason' : done || waiting ? 'report' : 'answer';
+  const mode = step === 'report' ? last.delayed : delayed;
+  const stamp = JSON.stringify([day, step, mode, exposure, events.at(-1)]);
+  return {
+    target,
+    step,
+    mode,
+    last,
+    previous: step === 'report' ? parseRecall(events.at(-3), item) : undefined,
+    done: Boolean(done),
+    stamp
+  };
+}
+
+/* Check against the latest local record under the reader's lock. Never advance from stale UI. */
+function chooseRecall(pair, history, day, stamp, pick) {
+  const state = recallState(pair, history, day);
+  if (!state || state.stamp !== stamp || state.step === 'report') return false;
+  const item = pair.recall;
+  const second = state.step === 'reason';
+  if (!validPick(pick, second ? item.reasons : item.choices)) return false;
+  const answer = second ? state.last.answer : pick;
+  const right = answer === item.answer && (!second || pick === item.reason);
+  const given = (state.mode ? 'd:' : 'p:') + answer + (second ? pick : '');
+  appendAttempt(history, state.target, day, right ? 'correct' : 'wrong', given);
+  return true;
+}
+
+// —— recall.js ——
+/* The shelf is a view of the course journal. It owns neither a schedule nor a separate score. */
+
+const recallPairs = practicePairs.filter((pair) => pair.recall);
+const pickText = (list, code) => (code === '-' ? '暂时不确定' : list[code.charCodeAt(0) - 97]);
+function recallButton(text, action, primary = false) {
+  const el = h(primary ? 'button.zx-btn.zx-btn--primary' : 'button.zx-btn', { type: 'button' }, text);
+  el.onclick = action;
+  return el;
+}
+
+function resultLines(label, list, selected, key) {
+  const correct = selected === key;
+  return h(
+    'div.zx-recall-check',
+    { 'data-match': String(correct) },
+    h('strong', null, label + (correct ? '正确' : selected === '-' ? '未确定' : '需再想想')),
+    h('div', null, '你选了「', pickText(list, selected), '」'),
+    !correct && h('div', null, '应选「', pickText(list, key), '」')
+  );
+}
+
+function recallReport(pair, state) {
+  const { last, previous } = state;
+  const item = pair.recall;
+  const outcome = last.answer === item.answer;
+  const reason = last.reason === item.reason;
+  const advice =
+    outcome && reason
+      ? '结论和理由都对。'
+      : outcome
+        ? '结论选对了。看看哪条条件能支持它。'
+        : reason
+          ? '理由选对了。再用它推一次结论。'
+          : '先看适用条件，再推结论。';
+  return h(
+    'div.zx-recall-report',
+    null,
+    h('p.zx-recall-advice', null, advice),
+    resultLines('结论', item.choices, last.answer, item.answer),
+    resultLines('理由', item.reasons, last.reason, item.reason),
+    previous?.reason &&
+      h(
+        'details.zx-recall-previous',
+        null,
+        h('summary', null, '对照上次的选择 · ', previous.at, previous.delayed ? ' 隔日' : ' 提前试做'),
+        h('p', null, '上次结论「', pickText(item.choices, previous.answer), '」'),
+        h('p', null, '上次理由「', pickText(item.reasons, previous.reason), '」')
+      ),
+    h('p.zx-recall-explain', null, item.explanation),
+    h('a', { href: ZHIXU.url(pair.viaFile, pair.via) }, '回看「' + pair.title + '」'),
+    h(
+      'p.zx-recall-info',
+      null,
+      last.at,
+      state.done ? ' · 已完成隔日练习' : ' · 改天再试同一题。先来这里，再看原题和变式。'
+    )
+  );
+}
+
+function recallForm(pair, state, submit) {
+  const item = pair.recall;
+  const second = state.step === 'reason';
+  const options = second ? item.reasons : item.choices;
+  const group = h('fieldset', null, h('legend', null, second ? '哪条理由成立？' : '你的结论是什么？'));
+  for (const [index, text] of [...options, '暂时不确定'].entries()) {
+    const value = index === options.length ? '-' : String.fromCharCode(97 + index);
+    group.append(
+      h(
+        'label',
+        null,
+        h('input', { type: 'radio', name: 'selection', value, autocomplete: 'off', required: true }),
+        h('span', null, text)
+      )
+    );
+  }
+  const button = h('button.zx-btn.zx-btn--primary', { type: 'submit' }, second ? '核对两步' : '锁定结论，选理由');
+  const status = h('div', { role: 'alert' });
+  const form = h(
+    'form',
+    null,
+    second && h('p.zx-recall-locked', null, '已锁定「', pickText(item.choices, state.last.answer), '」'),
+    group,
+    h(
+      'p.zx-recall-info',
+      null,
+      second ? '提交后再看解析，关闭可稍后继续。' : '锁定后本次不能改选，第二步才会显示理由。'
+    ),
+    button,
+    status
+  );
+  form.onsubmit = async (event) => {
+    event.preventDefault();
+    if (button.disabled) return;
+    button.disabled = true;
+    const pick = new FormData(form).get('selection');
+    const commit = () => {
+      if (!form.closest('dialog')?.open) return false;
+      const journal = readAttempts();
+      return chooseRecall(pair, journal, today(), state.stamp, pick) && saveAttempts(journal);
+    };
+    let saved;
+    try {
+      saved = navigator.locks ? await navigator.locks.request('zhixu:recall:' + course.id, commit) : commit();
+    } catch {
+      saved = false;
+    }
+    if (!form.isConnected) return;
+    if (saved) submit();
+    else {
+      status.textContent = '未保存。请检查存储空间，或关闭后重新打开以同步记录。';
+      button.disabled = false;
+      status.scrollIntoView({ block: 'nearest' });
+    }
+  };
+  return form;
+}
+
+function recallShelf() {
+  const el = h('section.zx-recall-shelf', { id: 'zx-recall', 'aria-label': '隔日练习', hidden: true });
+  const title = h('strong');
+  const subtitle = h('p');
+  const actions = h('div');
+  el.append(title, subtitle, actions);
+  let active, modal, body, stamp, returnTo;
+
+  function open(pair, opener) {
+    returnTo = opener;
+    active = pair;
+    body = h('div.zx-dialog-body');
+    modal = panel('zx-dialog.zx-recall', '隔日练习', body);
+    modal.setAttribute('aria-label', '隔日练习');
+    const current = modal;
+    current.onclose = () => {
+      current.remove();
+      if (modal !== current) return;
+      active = modal = body = stamp = null;
+      if (el.isConnected && !returnTo?.isConnected) actions.querySelector('button')?.focus({ preventScroll: true });
+    };
+    show(modal, () => refresh(attempts(), true));
+  }
+  function refresh(history, fromHere = false) {
+    const day = today();
+    const rows = recallPairs.flatMap((pair) => {
+      const state = recallState(pair, history, day);
+      return state ? [{ pair, ...state }] : [];
+    });
+    const resume = rows.filter((x) => x.step === 'reason');
+    const due = rows.filter((x) => x.step === 'answer' && x.mode);
+    const early = rows.filter((x) => x.step === 'answer' && !x.mode);
+    const reports = rows.filter((x) => x.step === 'report');
+    const waiting = reports.filter((x) => !x.done).length;
+    const queue = [...resume, ...due, ...early];
+    const next = queue[0];
+    el.hidden = !rows.length;
+    title.textContent = resume.length
+      ? '继续选理由'
+      : due.length
+        ? '隔日练习 · ' + due.length + ' 题待做'
+        : waiting || early.length
+          ? '隔日练习 · 明天再来'
+          : '隔日练习 · 两步都答对了';
+    subtitle.textContent = resume.length
+      ? '结论已锁定，接着完成第二步。'
+      : due.length
+        ? '先选结论，再选理由。做过的题会标为重做。'
+        : early.length
+          ? '今天做过相关小测或看过帮助。提前试做会看到题目，隔天可重做。'
+          : waiting
+            ? '先来这里重做，再看原题和变式。'
+            : '可以回看自己的选择和解析。';
+    const buttons = [];
+    function launch(entry, text, primary) {
+      const button = recallButton(text, () => open(entry.pair, button), primary);
+      buttons.push(button);
+    }
+    if (next)
+      launch(
+        next,
+        resume.length ? '继续作答' : due.length ? '开始练习' : '提前试做',
+        Boolean(due.length || resume.length)
+      );
+    if (reports.length) launch(reports[0], '查看记录（' + reports.length + '）');
+    actions.replaceChildren(...buttons);
+    if (!modal?.open) return;
+    const row = rows.find((x) => x.pair === active);
+    if (!row || (!fromHere && stamp !== row.stamp)) {
+      active = null;
+      body.replaceChildren(h('p', { role: 'alert' }, '日期或作答记录已变化。请关闭后从目录重新进入。'));
+      return;
+    }
+    if (!fromHere) return;
+    stamp = row.stamp;
+    const report = row.step === 'report';
+    const mode = row.mode ? '隔日' : '提前试做';
+    const stage = report ? '核对两步' : row.step === 'reason' ? '2 / 2　选理由' : '1 / 2　选结论';
+    const heading = h('h3', { tabindex: '-1' }, mode, ' · ', stage, row.step === 'answer' && row.last && ' · 重做');
+    body.replaceChildren(
+      heading,
+      h('p.zx-recall-question', null, active.recall.prompt),
+      report ? recallReport(active, row) : recallForm(active, row, () => refresh(attempts(), true))
+    );
+    if (report) {
+      const index = reports.findIndex((x) => x.pair === active);
+      const go = (item) => {
+        active = item.pair;
+        refresh(attempts(), true);
+      };
+      body.append(
+        h(
+          'div.zx-recall-actions',
+          null,
+          index > 0 && recallButton('上一条', () => go(reports[index - 1])),
+          index + 1 < reports.length && recallButton('下一条', () => go(reports[index + 1])),
+          next &&
+            recallButton(
+              next.step === 'reason' ? '继续选理由' : next.mode ? '下一题' : '提前试做下一题',
+              () => go(next),
+              next.mode
+            ),
+          !next && recallButton('回到目录', () => closePanel(modal))
+        )
+      );
+    }
+    body.scrollTop = 0;
+    heading.focus({ preventScroll: true });
+  }
+  return { el, refresh };
+}
+
 // —— home.js ——
 /* Assemble the cover, course outline, review list and glossary. */
 
@@ -6088,8 +6441,10 @@ function renderHome() {
       : ['开始阅读'];
   const overview = h('div.zx-overview');
   const summary = h('a.zx-cover-review', { href: ZHIXU.url(page.file, REVIEW_ID) });
+  const shelf = recallShelf();
   function refresh(data = record()) {
     const history = attempts();
+    shelf.refresh(history);
     const wrong = wrongAnswers(data, history);
     summary.hidden = !wrong.length;
     summary.textContent = wrong.length ? `${wrong.length} 道小测待回顾` : '';
@@ -6118,6 +6473,7 @@ function renderHome() {
     ),
 
     summary,
+    shelf.el,
     allDone && h('div.zx-cover-seal', null, seal('全书读毕')),
     course.author && h('p.zx-cover-author', null, course.author)
   );
@@ -7661,6 +8017,8 @@ async function renderLesson() {
   const file = page.file;
   const title = document.title;
 
+  // Author declarations belong only to the compiled return exercise, never to reading targets.
+  $$('div.recall[hidden]', main).forEach((el) => el.remove());
   const quizzes = readQuizzes(main);
   const tasks = readTasks(main);
   const targetGroups = snapshotAnnotationTargets(main);
@@ -9033,6 +9391,7 @@ async function restore(text) {
     if (
       !Object.keys(filled(null)).every((k) => Object.hasOwn(payload.record, k)) ||
       !isAttempts(payload.attempts) ||
+      !validRecallBackup(payload.attempts, practicePairs) ||
       !isStudy(payload.study)
     )
       return '作答或研读记录无效。';

@@ -24,8 +24,8 @@ const DEFAULT_PORT = 4173;
 const INDENT = ' '.repeat(2);
 const COMMAND_HELP = [
   [
-    'review [lesson...] [--examples] [--key]',
-    'Export quiz prompts and optionally worked problems. Use --key after solving.'
+    'review [lesson...] [--examples] [--first | --key]',
+    'Export quizzes and delayed questions. Withhold reason choices with --first. Use --key after solving.'
   ],
   ['build [lesson...]', 'Validate lessons, escape code and math, then generate index.html and course/data.js.'],
   ['check [--json]', 'Validate without writing files. Use --json for machine-readable results.'],
@@ -144,9 +144,16 @@ function selectedLessons(args) {
 function runReview(args) {
   const withKey = takeFlag(args, '--key');
   const examples = takeFlag(args, '--examples');
+  const first = takeFlag(args, '--first');
+  if (first && withKey) throw new UsageError('Use --first before solving and --key only after both selections.');
   const scope = selectedLessons(args);
   if (!scope) return 1;
-  console.log(JSON.stringify(require('./lib/review').reviewPacket(scope.selected, withKey, examples), null, 2));
+  const packet = require('./lib/review').reviewPacket(scope.selected, withKey, examples);
+  if (first) {
+    packet.mode = 'first';
+    for (const question of packet.questions) delete question.reasons;
+  }
+  console.log(JSON.stringify(packet, null, 2));
   return 0;
 }
 

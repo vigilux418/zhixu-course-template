@@ -39,6 +39,7 @@ function mapLesson(lesson, terms, order, numbers) {
     }
     if (hasClass(el, 'exam') && hasClass(el, 'callout')) mark('exam', 'Trace the cue, first move and retry.');
     if (el.name === 'figure') mark('figure', attr(el, 'id'));
+    if (lesson.recalls?.has(el)) mark('recall', `Q${numbers.get(el).number} for #${attr(el, 'data-for')}`);
     if (el.name === 'details' && !closest(el.parent, (n) => is(n, 'div', 'example') || is(n, 'div', 'quiz')))
       mark('manual disclosure', collapse(textOf(childElements(el)[0])));
     if (is(el, 'div', 'example') || is(el, 'div', 'quiz')) {
@@ -73,6 +74,19 @@ function legacyGrading(node, source) {
   return digest([attr(node, 'data-answer'), choices]);
 }
 
+function validTransfers(value) {
+  return (
+    value === undefined ||
+    (Array.isArray(value) &&
+      value.every(
+        (pair) =>
+          typeof pair?.from === 'string' &&
+          (pair.recall === undefined ||
+            (typeof pair.recall?.grade === 'string' && /^g1-[a-f0-9]{16}$/.test(pair.recall.grade)))
+      ))
+  );
+}
+
 function compare(report, filename, sources) {
   let base;
   try {
@@ -89,6 +103,7 @@ function compare(report, filename, sources) {
           typeof l?.file !== 'string' ||
           typeof l.revision !== 'string' ||
           !Array.isArray(l.anchors) ||
+          !validTransfers(l.transfers) ||
           !Array.isArray(l.questions) ||
           l.questions.some((q) => typeof q?.id !== 'string' || typeof q.grading !== 'string')
       )
@@ -123,6 +138,14 @@ function compare(report, filename, sources) {
           : lesson.questions[index].grading;
         if (now !== previous) regrade.push(key);
       }
+    }
+    const recalls = new Map(lesson.transfers?.map((pair) => [pair.from, pair.recall?.grade]));
+    for (const pair of old.transfers ?? []) {
+      if (!pair.recall) continue;
+      const key = `${old.file} recall ${pair.from}`;
+      const grade = recalls.get(pair.from);
+      if (!grade) lost.push(key);
+      else if (grade !== pair.recall.grade) regrade.push(key);
     }
     current.delete(old.file);
   }

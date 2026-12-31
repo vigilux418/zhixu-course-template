@@ -274,6 +274,22 @@ print(total_size([120, [40, [8, 2]], 30]))</code></pre>
   <p class="hint">从 <code>factorial(4)</code> 开始，一层层写到命中边界为止。</p>
   <div class="explain"><p>依次是 <code>factorial(4)</code>、<code>factorial(3)</code>、<code>factorial(2)</code>、<code>factorial(1)</code>，共 4 次；到 <code>factorial(1)</code> 命中边界，不再向下调用。</p></div>
 </div>
+<div class="recall" hidden data-for="q1lad273" data-answer="d" data-reason="b">
+  <p>绘图函数画(n) 每次进入都领一张新纸和一支笔。纸用过就留作作品，笔到本次调用返回时才归还，可以再领。n 等于 1 时画一个点就返回。n 大于 1 时先在自己的纸上画一条线，再调用两次画(n−1)，等第一次返回才开始第二次，两次都结束后自己才返回。从画(3) 开始，最少要备多少张纸、多少支笔？</p>
+  <ol>
+    <li>3 张纸、3 支笔</li>
+    <li>4 张纸、3 支笔</li>
+    <li>7 张纸、7 支笔</li>
+    <li>7 张纸、3 支笔</li>
+  </ol>
+  <ol>
+    <li>两次子调用错开了，后一次可以接着用前一次的纸和笔。</li>
+    <li>纸按进入次数算，笔按同时未返回的调用峰值算。</li>
+    <li>只有画点时才消耗纸，画线的调用只占用笔。</li>
+    <li>每次进入都要领一套，等最外层结束才能把笔收回来。</li>
+  </ol>
+  <p class="explain">画(3) 自己用一张纸。它请两次画(2) 各画一条线，每次画(2) 又请两次画(1) 各画一个点。共用 1 + 2 + 4 = 7 张纸。第一个点落笔时，画(3)、画(2)、画(1) 各握一支笔，少一支也不行。这个点画完就归还一支，第二个点能接着用。另一趟画(2) 也按这个顺序借还，所以三支就够。</p>
+</div>
 <div class="quiz" id="qput8on">
   <p>若 <code>n &lt;= 1</code> 时返回 1，否则返回 <code>n * factorial(n - 1)</code>，请不运行代码，写出 <code>factorial(4)</code> 向下调用与向上返回的全过程，再对照解析。</p>
   <div class="explain"><p>向下：<code>factorial(4)</code> 等 <code>factorial(3)</code>，<code>factorial(3)</code> 等 <code>factorial(2)</code>，<code>factorial(2)</code> 等 <code>factorial(1)</code>。向上：<code>factorial(1)</code> 返回 1，接着是 <span class="math">2 \times 1 = 2</span>、<span class="math">3 \times 2 = 6</span>、<span class="math">4 \times 6 = 24</span>。如果你写下的顺序与此一致，说明已经看懂了<a href="#fig-call-stack"></a>。</p></div>

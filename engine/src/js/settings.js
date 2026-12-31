@@ -11,6 +11,8 @@ import { emptyQuestion, isStudy, readStudy, saveStudy } from './study-data.js';
 /* Reader preferences, keyboard shortcuts and local backup management. */
 
 import { download, h, root, today } from './dom.js';
+import { practicePairs } from './practice.js';
+import { validRecallBackup } from './recall-state.js';
 import { course } from './course.js';
 import { panel, show } from './dialogs.js';
 import { rebuild } from './boot.js';
@@ -302,6 +304,7 @@ async function restore(text) {
     if (
       !Object.keys(filled(null)).every((k) => Object.hasOwn(payload.record, k)) ||
       !isAttempts(payload.attempts) ||
+      !validRecallBackup(payload.attempts, practicePairs) ||
       !isStudy(payload.study)
     )
       return '作答或研读记录无效。';

@@ -1,0 +1,91 @@
+'use strict';
+/* A delayed question has two independent lists. Compile the exact text once for the reader and blind review. */
+const { attr, collapse, hasClass, isText, significantChildren, textOf } = require('./dom');
+const { gradingVersion, quizVersion } = require('./lesson');
+
+// Preserve glyph variants for display. They cannot distinguish alternatives or make a blank label usable.
+function visibleText(value) {
+  return collapse(value.replace(/[\p{Default_Ignorable_Code_Point}\u2800]/gu, '')).normalize('NFC');
+}
+
+function plain(node, limit) {
+  if (!node.children.every(isText)) return;
+  const value = collapse(textOf(node)).normalize('NFC');
+  if (!/[^\p{C}\p{M}\s]/u.test(visibleText(value)) || /[\p{Cc}\p{Cf}]/u.test(value) || [...value].length > limit)
+    return;
+  return value;
+}
+
+function options(list) {
+  const items = significantChildren(list);
+  if (items.length < 2 || items.length > 6 || items.some((item) => item.name !== 'li' || item.attrs.length)) return;
+  const labels = items.map((item) => plain(item, 240));
+  if (labels.every(Boolean) && new Set(labels.map(visibleText)).size === labels.length) return labels;
+}
+
+function compile(node, lesson, lessons, routes, report) {
+  const error = (message) => report.error(node, 'quiz/recall', message);
+  if (
+    node.name !== 'div' ||
+    attr(node, 'class') !== 'recall' ||
+    !['', 'hidden'].includes(attr(node, 'hidden')) ||
+    (node.parent !== lesson.main && !lesson.sections.includes(node.parent))
+  )
+    return error('Put a hidden div.recall directly under main or a top-level section.');
+  const pair = routes.get(attr(node, 'data-for'));
+  if (!pair) return error('Set data-for to the first quiz ID of a valid pair in this lesson.');
+  if (pair.recall) return error('Each pair can have only one recall exercise.');
+
+  if (node.children.some((part) => part.type === 'comment' || part.children?.some((child) => child.type === 'comment')))
+    return error('Keep comments outside the recall declaration.');
+  const parts = significantChildren(node);
+  const [stem, first, second, feedback] = parts;
+  if (
+    parts.length !== 4 ||
+    stem.name !== 'p' ||
+    first.name !== 'ol' ||
+    second.name !== 'ol' ||
+    feedback.name !== 'p' ||
+    stem.attrs.length ||
+    first.attrs.length ||
+    second.attrs.length ||
+    feedback.attrs.length !== 1 ||
+    attr(feedback, 'class') !== 'explain'
+  )
+    return error('Use exactly p, ol, ol and p.explain in order. Do not add other attributes.');
+  const prompt = plain(stem, 480);
+  const explanation = plain(feedback, 720);
+  if (!prompt || !explanation)
+    return error('Write a plain-text question (1–480 characters) and explanation (1–720 characters).');
+  if (pair.questions.some((item) => visibleText(item.prompt) === visibleText(prompt)))
+    return error('Give the recall question a new prompt distinct from both paired questions.');
+
+  const choices = options(first);
+  const reasons = options(second);
+  if (!choices || !reasons) return error('Each ol needs 2–6 distinct plain-text li options of 1–240 characters each.');
+  if ([...choices, ...reasons].some((text) => visibleText(text) === '暂时不确定'))
+    return error('Remove the undecided option. The reader appends it to both lists.');
+  const answer = attr(node, 'data-answer');
+  const reason = attr(node, 'data-reason');
+  const inRange = (key, list) => key?.length === 1 && 'abcdef'.slice(0, list.length).includes(key);
+  if (!inRange(answer, choices) || !inRange(reason, reasons))
+    return error('Set data-answer and data-reason to one lowercase letter each within the respective list.');
+  if (node.attrs.length !== 5)
+    return error('Only class, hidden, data-for, data-answer and data-reason are allowed on div.recall.');
+
+  const endpoint = (file, id) => [file, id, quizVersion(lessons.get(file).ids.get(id))];
+  const task = { prompt, choices, reasons, answer, reason };
+  const grade = gradingVersion(['recall', endpoint(lesson.file, pair.from), endpoint(pair.toFile, pair.to), task]);
+  pair.recall = { ...task, explanation, grade };
+  (lesson.recalls ??= new Map()).set(node, pair.recall);
+}
+
+function checkRecalls(lesson, lessons, report) {
+  const routes = new Map(lesson.transfers?.map((pair) => [pair.from, pair]));
+  for (const node of lesson.elements) {
+    if (hasClass(node, 'recall') || attr(node, 'data-for') !== undefined || attr(node, 'data-reason') !== undefined)
+      compile(node, lesson, lessons, routes, report);
+  }
+}
+
+module.exports = { checkRecalls };

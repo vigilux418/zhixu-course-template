@@ -7,8 +7,8 @@ import { progressLabel, quizProgress } from './attempts.js';
 
 const returnKey = 'zhixu:revisit:' + course.id;
 const books = new Map(lessons.map((lesson) => [lesson.file, lesson]));
-const practicePairs = lessons.flatMap((source) =>
-  (source.transfers || []).flatMap(({ from, to, toFile, viaFile, via, decision, contrast, questions }) => {
+export const practicePairs = lessons.flatMap((source) =>
+  (source.transfers || []).flatMap(({ from, to, toFile, viaFile, via, decision, contrast, questions, recall }) => {
     const target = books.get(toFile);
     const section = books.get(viaFile)?.sections.find((item) => item.id === via);
     if (!source.quizVersions?.[from] || !target?.quizVersions?.[to] || !section) return [];
@@ -27,7 +27,8 @@ const practicePairs = lessons.flatMap((source) =>
         title: section.title,
         decision,
         contrast,
-        questions
+        questions,
+        recall
       }
     ];
   })
@@ -197,7 +198,8 @@ function practicePanel(pair, index, items) {
   panel.append(
     h('div.zx-reflect', null, '两题都要先判断什么？哪条条件变了？'),
     h('div.zx-compare-action', null, toggle, note),
-    slot
+    slot,
+    pair.recall && h('a.zx-recall-link', { href: ZHIXU.url('index.html', 'zx-recall') }, '去目录查看隔日练习')
   );
   return panel;
 }

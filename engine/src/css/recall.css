@@ -1,0 +1,139 @@
+.zx-recall-shelf {
+  max-width: 30em;
+  margin-top: var(--s-5);
+  padding-top: var(--s-4);
+  border-top: 1px solid var(--rule);
+  font-size: var(--t-md);
+  scroll-margin-top: calc(var(--header-h) + var(--s-4));
+}
+
+.zx-recall-shelf > p,
+.zx-recall-info {
+  margin: var(--s-2) 0 var(--s-3);
+  color: var(--muted);
+  font-family: var(--font-sans);
+  font-weight: 400;
+  font-size: var(--ui-md);
+  line-height: var(--lh-snug);
+}
+
+.zx-recall-shelf > div,
+.zx-recall-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+}
+
+.zx-recall-link {
+  display: inline-block;
+  margin-top: var(--s-3);
+}
+
+.zx-recall {
+  width: min(640px, calc(100vw - 2 * var(--s-3)));
+  line-height: var(--lh-snug);
+  overflow-wrap: anywhere;
+}
+
+.zx-recall h3 {
+  margin: 0;
+  color: var(--accent);
+  font-size: var(--ui-md);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.zx-recall-question,
+.zx-recall-explain {
+  margin: var(--s-3) 0 var(--s-4);
+  color: var(--ink);
+  font: var(--w-body) var(--t-md) / var(--lh-body) var(--font-read);
+}
+
+.zx-recall fieldset {
+  display: grid;
+  gap: var(--s-2);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.zx-recall legend,
+.zx-recall-advice {
+  margin: 0 0 var(--s-3);
+  padding: 0;
+  color: var(--ink);
+  font-size: var(--ui-lg);
+  font-weight: 650;
+}
+.zx-recall label {
+  display: flex;
+  gap: var(--s-3);
+  align-items: baseline;
+  padding: var(--s-3);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-2);
+  color: var(--text);
+  font-size: var(--ui-lg);
+  cursor: pointer;
+}
+.zx-recall input {
+  flex: none;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.zx-recall label:hover {
+  border-color: var(--rule-strong);
+  background: var(--wash);
+}
+.zx-recall label:has(input:checked) {
+  border-color: var(--accent);
+  background: var(--accent-wash);
+  color: var(--accent-strong);
+}
+
+.zx-recall-check,
+.zx-recall-locked {
+  margin: 0 0 var(--s-3);
+  padding-left: var(--s-3);
+  border-left: var(--bar) solid var(--rule-strong);
+  font-size: var(--t-sm);
+}
+.zx-recall-check[data-match='true'] {
+  border-color: var(--good);
+}
+.zx-recall-check[data-match='true'] strong {
+  color: var(--good);
+}
+.zx-recall-check[data-match='false'] {
+  border-color: var(--mark);
+}
+.zx-recall-check[data-match='false'] strong {
+  color: var(--mark);
+}
+.zx-recall a {
+  display: inline-block;
+  color: var(--accent);
+  text-underline-offset: 0.22em;
+  padding-block: var(--s-1);
+}
+
+.zx-recall-previous summary {
+  color: var(--accent);
+  cursor: pointer;
+  padding-block: var(--s-2);
+}
+.zx-recall-previous p {
+  margin: var(--s-1) 0;
+}
+.zx-recall [role='alert'] {
+  color: var(--bad);
+}
+@media (max-width: 480px) {
+  .zx-recall .zx-dialog-body {
+    padding: var(--s-4);
+  }
+  .zx-recall {
+    max-height: calc(100dvh - 2 * var(--s-3));
+  }
+}

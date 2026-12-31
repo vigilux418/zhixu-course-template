@@ -32,6 +32,7 @@ const CLASSES = new Set([
   'cards',
   'example',
   'quiz',
+  'recall',
   'hint',
   'explain',
   'stepper',

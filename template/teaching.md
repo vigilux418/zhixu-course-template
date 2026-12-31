@@ -22,6 +22,8 @@ Apply these moves within each substantial difficulty, including the last one. Va
 
 For a likely misapplication, write the tempting shortcut privately. Construct two small cases where that shortcut succeeds once and fails once. Ask what stays the same and which fact forces a different decision. Work out both answers before writing the contrast. If both are independently gradable, link the questions and an exact teaching section using *Paired practice* in the component guide. Make the second solvable on direct entry without the first answer. Keep the decision label and the linked heading neutral. Leave an essay, proof or genuinely open interpretation open.
 
+When a later decision matters, use *Delayed practice* to move the distinction into a new setting. State all the givens there. Derive one outcome and one reason separately. Check each with a counterexample to the closest alternative. Keep the reason valid even if the reader picked the wrong result. Inspect option lengths and overlaps for guessing cues. A learner who was right for the wrong reason needs to see the step that rules out that reason.
+
 ## Pick the checks the subject calls for
 
 | If the reader must… | Make the hard part visible |

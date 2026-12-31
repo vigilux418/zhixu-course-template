@@ -24,7 +24,7 @@ const INVENTORY = [
     `
     anatomy audit browser build charref check checkup contract course dom drawing escape export files html lesson
     look outline pack plain preview refs release report review rules-code rules-course rules-document rules-examples
-    rules-links rules-markup rules-media rules-structure rules-text rules-transfers rules-widgets scaffold tokenizer trace visual zip
+    rules-links rules-markup rules-media rules-recall rules-structure rules-text rules-transfers rules-widgets scaffold tokenizer trace visual zip
   `,
     '.js'
   ),

@@ -8,6 +8,8 @@ The included Chinese course explores algorithms in four lessons. Try [binary sea
 
 Open [the maximum number of guesses](02-binary-search.html#q1tu21k5). Submit an answer, follow **试试变式** and count two actual search paths. Return to the explanation from either task. Once both have been attempted, use **展开对照** to compare your responses and the rule that changed. The home page suggests what to retry. [Author a pair](template/AGENTS.md#paired-practice) with four HTML attributes.
 
+Return to the contents on a later local date and open **隔日练习**. Decide first, then choose the reason. A wrong reason gets its own correction even when the outcome was right. **提前试做** shows the task early. That attempt stays separate and the same task returns for practice. [Write a delayed question](template/AGENTS.md#delayed-practice) or [review one without reason cues](template/AGENTS.md#8-independent-review).
+
 ## Study a question
 
 Select a passage and choose **摘录**. Collect evidence across lessons, include a diagram step and press `Q`. Save a review card, try it again with the answer hidden, or export it as Markdown. [Direct model questions](template/TUTOR.md) require an explicitly started local companion and a configured provider. Standalone reading needs neither.
@@ -39,14 +41,14 @@ Use [the editorial prompt](template/teaching.md) to plan an explanation. [Drawin
 node template/tools/zx.js draw visuals/transit-static.json
 node template/tools/zx.js visual visuals/projection.json --shots export/projection --json
 node template/tools/zx.js audit 03-time-complexity
-node template/tools/zx.js review 03-time-complexity --examples
+node template/tools/zx.js review 02-binary-search --examples --first
 ```
 
-Use the private reading map to find examples, later definitions and disclosures to check by hand. Supply any missing givens. Solve before adding `--key` to the same review command. See the [review procedure](template/AGENTS.md#8-independent-review) and [evaluation](engine/EVALUATION.md).
+Use the private reading map to find examples, later definitions and disclosures to check by hand. Supply any missing givens. Save the outcomes, remove `--first` to see reason choices, then check both against `--key`. See the [review procedure](template/AGENTS.md#8-independent-review) and [evaluation](engine/EVALUATION.md).
 
 ## Read and annotate
 
-Return to **错题回顾** for missed questions and changed tasks. Self-reports and correct answers after help are separate from unaided results. A hint, solution, comparison or in-reader model request marks that task as assisted for the local calendar day.
+Return to **小测回顾** for missed questions and changed tasks. Self-reports and correct answers after help are separate from unaided results. A hint, solution, comparison or in-reader model request marks that task as assisted for the local calendar day.
 
 Press `/` to search, `[` or `]` to change lessons and `N` to take notes. Right-click a paragraph or use its **…** menu to annotate or privately revise it. In the editor, `Ctrl+/` switches between rich text and Markdown. `Ctrl+Alt+P` toggles preview. Expand the source editor on a wide screen for live side-by-side preview.
 

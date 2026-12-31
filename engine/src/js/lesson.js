@@ -26,6 +26,8 @@ export async function renderLesson() {
   const file = page.file;
   const title = document.title;
 
+  // Author declarations belong only to the compiled return exercise, never to reading targets.
+  $$('div.recall[hidden]', main).forEach((el) => el.remove());
   const quizzes = readQuizzes(main);
   const tasks = readTasks(main);
   const targetGroups = snapshotAnnotationTargets(main);

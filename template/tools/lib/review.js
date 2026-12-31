@@ -112,6 +112,11 @@ function problem(node, kind) {
 /* The private editor's map and the solver's anonymous questions must share the same order. */
 function* reviewItems(lesson, examples) {
   for (const node of lesson.elements) {
+    const recall = lesson.recalls?.get(node);
+    if (recall) {
+      yield { node, kind: 'recall', parts: { ...recall, needsContext: [] } };
+      continue;
+    }
     if (!task(node)) continue;
     const kind = is(node, 'div', 'quiz') ? 'quiz' : 'example';
     if (kind === 'quiz' || examples) yield { node, kind, parts: problem(node, kind) };
@@ -130,24 +135,27 @@ function reviewPacket(lessons, withKey = false, examples = false) {
         manual.push({ kind, file: lesson.file, line: node.line });
         continue;
       }
-      const { prompt, choices, needsContext, hints, solution } = parts;
+      const { prompt, choices, needsContext, hints, solution, reasons } = parts;
       const question = {
         number: questions.length + 1,
-        ...(examples && { kind }),
+        ...((examples || reasons) && { kind }),
         prompt,
         choices,
+        ...(reasons && { reasons }),
         needsContext
       };
+      if (reasons) hash.update(parts.grade);
       hash.update(JSON.stringify(question));
       if (withKey) {
         const location = [lesson.file, anchorOf(node)].filter(Boolean).join('#');
         question.key = {
           location,
           line: node.line,
-          id: attr(node, 'id') || null,
+          id: reasons ? attr(node, 'data-for') : attr(node, 'id') || null,
           answer: kind === 'example' ? null : (attr(node, 'data-answer') ?? null),
-          hint: extract(hints, new Set(), true),
-          explanation: extract(solution, new Set(), true)
+          ...(reasons && { reason: parts.reason }),
+          hint: reasons ? '' : extract(hints, new Set(), true),
+          explanation: reasons ? parts.explanation : extract(solution, new Set(), true)
         };
       }
       questions.push(question);

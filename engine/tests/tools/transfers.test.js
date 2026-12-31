@@ -76,3 +76,96 @@ test('Broken links fail the build and export without publishing a dead route', (
   assert.doesNotMatch(result.outputs.get('course/data.js'), /"transfers"/);
   assert.equal(lib('pack').pack(root).file, null);
 });
+
+const recall = `<div class="recall" hidden data-for="first" data-answer="b" data-reason="a">
+  <p>How many edges join a chain of four nodes?</p>
+  <ol><li>Four</li><li>Three</li></ol>
+  <ol><li>Count the gaps</li><li>Count the nodes</li></ol>
+  <p class="explain">Each node except the first has one incoming edge.</p>
+</div>`;
+
+test('The reader and blind solver receive the same two lists. The hidden exercise never enters lesson search.', () => {
+  const build = (extra) => lib('build').generate(makeCourse(pages(extra + source, target)));
+  const course = build(recall);
+  assert.deepEqual(course.result.problems, []);
+  const data = (result) => JSON.parse(result.outputs.get('course/data.js').slice('window.ZHIXU_DATA = '.length, -2));
+  const { lessons, search } = data(course);
+  const plain = data(build(''));
+  assert.deepEqual(search, plain.search);
+  assert.equal(lessons['a.html'].sourceVersion, plain.lessons['a.html'].sourceVersion);
+  assert.deepEqual(lessons['a.html'].quizVersions, plain.lessons['a.html'].quizVersions);
+  const { prompt, choices, reasons, answer, reason, explanation, grade } = lessons['a.html'].transfers[0].recall;
+  assert.match(grade, /^g1-[0-9a-f]{16}$/);
+  const packet = (key) => lib('review').reviewPacket(course.lessons, key, true);
+  const blind = packet(false);
+  const keyed = packet(true);
+  assert.equal(blind.edition, keyed.edition);
+  const question = { number: 1, kind: 'recall', prompt, choices, reasons, needsContext: [] };
+  assert.deepEqual(blind.questions[0], question);
+  assert.deepEqual(lib('review').reviewPacket(course.lessons).questions[0], question);
+  assert.doesNotMatch(JSON.stringify(blind), /incoming|first|Reverse|"answer"|"reason"|a\.html/);
+  assert.deepEqual([answer, reason], ['b', 'a']);
+  assert.deepEqual(keyed.questions[0].key, {
+    location: 'a.html#part',
+    line: course.lessons[0].ids.get('part').line + 2,
+    id: 'first',
+    answer,
+    reason,
+    hint: '',
+    explanation
+  });
+  const points = lib('audit').audit(course).lessons[0].sections[1].points;
+  assert.deepEqual(
+    points.filter((p) => ['quiz', 'recall'].includes(p.kind)).map((p) => p.note),
+    ['Q1 for #first', 'Q2']
+  );
+});
+
+test('Recall follows both grading versions and the new decision and reason, independently of feedback', () => {
+  const { audit } = lib('audit');
+  const root = makeCourse(pages(source + recall, target));
+  const file = require('node:path').join(root, 'baseline.json');
+  require('node:fs').writeFileSync(file, JSON.stringify(audit(lib('check').checkCourse(root))));
+  const changes = (extra, one = source, two = target) =>
+    audit(lib('check').checkCourse(makeCourse(pages(one + extra, two))), file).changes;
+  const key = 'a.html recall first';
+  assert.deepEqual(changes('').lost, [key]);
+  assert.deepEqual(changes(recall.replace('Each node', 'Every node')).regrade, []);
+  for (const value of ['answer="b"', 'reason="a"', 'Four', 'gaps', 'four']) {
+    const replacement = { 'answer="b"': 'answer="a"', 'reason="a"': 'reason="b"' }[value] || 'edited';
+    assert.deepEqual(changes(recall.replace(value, replacement)).regrade, [key]);
+  }
+  assert.deepEqual(changes(recall, source.replace('3', '4')).regrade, ['a.html quiz first', key]);
+  assert.deepEqual(changes(recall, source, target.replace('3', '4')).regrade, [key, 'b.html quiz next']);
+});
+
+test('Recall is hidden, uniquely paired and restricted to plain text with two valid keys', () => {
+  for (const item of [
+    '<p data-reason="a">A</p>',
+    '<p data-for="first">A</p>',
+    recall + recall,
+    `<aside>${recall}</aside>`,
+    recall.replace('first', 'next'),
+    recall.replace(' hidden', '\u00a0hidden'),
+    recall.replace(' hidden', ''),
+    recall.replace('hidden', 'hidden="until-found"'),
+    recall.replace('class="recall"', 'class="recall quiz"'),
+    recall.replace('answer="b"', 'answer="a,b"'),
+    recall.replace('reason="a"', 'reason="c"'),
+    recall.replace('Three', ' Four '),
+    recall.replace('Three', 'Four&#xfe0f;'),
+    recall.replace('Three', '&#x3164;'),
+    recall.replace('Three', '暂时不确定&#xfe0e;'),
+    recall.replace('<p>How', '<!-- safe --!></div><!-- end --><p>How'),
+    recall.replace('Count the gaps', '暂时不确定'),
+    recall.replace('Three', '<b>Three</b>'),
+    recall.replace('Four', '\u200b'),
+    recall.replace('<ol>', '<ol reversed>'),
+    recall.replace(/How many.*?\?/, 'Count?')
+  ]) {
+    assert.ok(
+      problemsOf(pages(source + item, target)).some((p) => p.rule === 'quiz/recall' && p.level === 'error'),
+      item
+    );
+  }
+});

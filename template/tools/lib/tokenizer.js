@@ -2,11 +2,12 @@
 /* Tokenize HTML while retaining offsets for actionable diagnostics. */
 const { decodeCharRefs } = require('./charref');
 
-const TAG_OPEN = /<(\/?)([a-zA-Z][a-zA-Z0-9-]*)(?=[\s/>]|$)/y;
-const DOCTYPE_OPEN = /<!doctype(?=[\s>]|$)/iy;
-const WHITESPACE = /\s*/y;
-const ATTR_NAME = /=?[^\s/>=]*/y;
-const UNQUOTED_VALUE = /[^\s>]*/y;
+// In HTML a non-breaking space belongs to the name or value. It cannot separate a hidden attribute.
+const TAG_OPEN = /<(\/?)([a-zA-Z][a-zA-Z0-9-]*)(?=[\t\n\f\r />]|$)/y;
+const DOCTYPE_OPEN = /<!doctype(?=[\t\n\f\r >]|$)/iy;
+const WHITESPACE = /[\t\n\f\r ]*/y;
+const ATTR_NAME = /=?[^\t\n\f\r />=]*/y;
+const UNQUOTED_VALUE = /[^\t\n\f\r >]*/y;
 
 class Tokenizer {
   constructor(source, report) {
@@ -24,7 +25,7 @@ class Tokenizer {
   }
 
   readRawText(name) {
-    const closing = new RegExp(`</${name}(?=[\\s/>]|$)`, 'ig');
+    const closing = new RegExp(`</${name}(?=[\\t\\n\\f\\r />]|$)`, 'ig');
     closing.lastIndex = this.pos;
     const found = closing.exec(this.source);
     const token = { type: 'text', offset: this.pos, end: found ? found.index : this.source.length };
@@ -79,6 +80,8 @@ class Tokenizer {
   readComment() {
     const offset = this.pos;
     this.skipPast('-->', offset + 2, offset, 'comment');
+    if (this.source.slice(offset + 4, this.pos).includes('--!>'))
+      this.report(offset, 'html/comment', 'Close the comment with -->.');
     return { type: 'comment', offset, end: this.pos };
   }
 
@@ -98,7 +101,11 @@ class Tokenizer {
       this.report(offset, 'html/unclosed', 'Unterminated tag. Check for a missing > or closing attribute quote.');
       return null;
     }
-    if (slash) return { type: 'end', name, offset, end: this.pos };
+    if (slash) {
+      if (!/^[\t\n\f\r ]*>$/.test(this.source.slice(offset + name.length + 2, this.pos)))
+        this.report(offset, 'html/end-tag', 'Remove attributes and trailing slashes from the closing tag.');
+      return { type: 'end', name, offset, end: this.pos };
+    }
     return { type: 'start', name, attrs, selfClosing: closer === '/>', offset, end: this.pos };
   }
 

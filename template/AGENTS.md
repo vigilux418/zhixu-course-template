@@ -369,6 +369,29 @@ data-contrast="For any match, equality ends the search. For the first match, kee
 - Write 1–360 characters of plain text for the contrast. State the shared test, the condition that changes, what now fails and how to decide. After both current questions have a recorded submission, readers can reveal the author's comparison and the text of their answers. Diagrams and external givens still require the original question. The comparison counts as help on both questions for that local day. There is no mastery grade.
 - Inspect the routes in `audit`, verify each task in `review` before opening its key, and actually try the pair in both orders. Validate a wrong answer, a return from the teaching section and a correct retry. Pair labels and feedback travel inside the HTML. Treat it as self-study material.
 
+#### Delayed practice
+
+Consider one additional question when applying the idea to a new setting is a learning goal. Use a new context where the old shortcut fails. A reader must be able to solve this item without either lesson, the label or the linked explanation. Start by computing the answer with **no options**. Choose one plausible error per distractor. Include a reason that remains valid even after a wrong first choice. Save the detailed derivation and a check against the tempting error for the explanation.
+
+Place this optional sibling directly in `main` or a top-level section of the **first** lesson. In this example the source quiz has `id="any-match"` and its variant asks for the first match.
+
+```html
+<div class="recall" hidden data-for="any-match" data-answer="b" data-reason="a">
+  <p>Prices never fall as shelf numbers increase from 1 to 8. Shelf 3 costs $5, shelf 6 costs $7. Which shelves could be the last affordable one with $5?</p>
+  <ol><li>Only 3</li><li>3 through 5</li><li>3 through 6</li></ol>
+  <ol>
+    <li>The first rise above $5 may occur at any shelf from 4 to 6.</li>
+    <li>Each successive shelf must cost strictly more than the previous one.</li>
+    <li>The last observed price above budget is still a candidate.</li>
+  </ol>
+  <p class="explain">Shelf 3 qualifies. Shelf 6 and all later shelves are too expensive. On shelves 4 and 5 try the prices (6,6), (5,6) or (5,5). These give last affordable shelves 3, 4 and 5. A price can stay the same, so finding $5 once does not settle the question.</p>
+</div>
+```
+
+Use exactly these elements and attributes with plain text inside `p` and `li`. No nested markup or comments. Each list has 2–6 distinct choices of at most 240 characters. Use one lowercase letter per key in list order. Keep the question within 480 characters and feedback within 720. The reader adds its own undecided option. The compiler normalizes whitespace and Unicode NFC. Avoid references to option letters, wording copied across tiers, answer-length cues and alternatives that differ only in typography.
+
+The reader offers the exercise from the contents after both paired submissions. A later local date than the latest paired submissions and tracked help qualifies. Same-day work is a preview. The learner locks the outcome before seeing reasons. A return after a preview or an error uses the **same** problem. Both selections must be correct on a delayed try to retire it. No points enter the lesson total. Never describe a published task as an unseen test.
+
 ### 5.13 Step-by-step demonstrations
 
 ```html
@@ -449,6 +472,8 @@ Run these commands from the course root. Use the same lesson filters throughout 
 
 ```sh
 node template/tools/zx.js audit
+node template/tools/zx.js review --examples --first > ../outcomes.json
+# Freeze the first choices before releasing the reasons.
 node template/tools/zx.js review --examples > ../questions.json
 # Record independent attempts before running the next command.
 node template/tools/zx.js review --examples --key > ../solutions.json
@@ -456,9 +481,9 @@ node template/tools/zx.js audit --against ../before.json
 ```
 
 1. Use the Q numbers from `audit` to locate the source for `review --examples`. Give a fresh solver the questions and the minimum referenced facts. Check `needsContext`, especially `section` for shared givens. Supply neutral copies of figures, table headings, units and prerequisites. Keep keys, filenames, titles and editorial notes private. Inspect for answers embedded in prose.
-2. A `div.example` with a prompt followed by a single direct `details.answer` can join quizzes in the packet. Disclosures including summaries, text after the answer and nested solutions are withheld. `manualExamples` counts examples without a usable split. `manualQuizzes` flags quizzes withheld due to hidden context, nesting or an empty extraction. Use the map to review these and any trailing content. Inspect these, standalone proof disclosures, unmarked exercises and any omitted content separately. Plain `review` retains quiz-only numbering.
+2. A `div.example` with a prompt followed by a single direct `details.answer` can join quizzes in the packet. Disclosures including summaries, text after the answer and nested solutions are withheld. `manualExamples` counts examples without a usable split. `manualQuizzes` flags quizzes withheld due to hidden context, nesting or an empty extraction. Use the map to review these and any trailing content. Inspect these, standalone proof disclosures, unmarked exercises and any omitted content separately. Plain `review` includes quizzes and delayed questions. The latter carry `kind: "recall"`. For these items, first send just their entries from the `--first` packet. Keep related practice items apart until both selections are frozen. Check the edition and numbering across all three packets. Confirm that one and only one reason works. Record a counterexample to every alternative. The keyed entry uses the source quiz ID with a separate `reason` key.
 3. Require a justification for each clause of each choice. Accept the possibility of no valid option or several defensible answers. Then compare editions, numbering, text, reasoning, hints and keys. Recheck the full solution including images in the source. A change to the selected source invalidates the packet. Check external evidence and media separately. Retest the failure and a nearby case.
-4. Compare against a full pre-edit `audit --json`. Lost course identity, files, anchors or quiz keys return exit code 1. Inspect `reread` for changed lessons and `regrade` for changed answers or options under an existing key. Preserve an implicit key as an explicit ID when rewording the same problem. Give a different task a new ID. The check cannot prove that arbitrary paragraph annotations still match or that a destination still teaches the right thing.
+4. Compare against a full pre-edit `audit --json`. Lost course identity, files, anchors, quiz keys or delayed questions return exit code 1. Inspect `reread` for changed lessons and `regrade` for changed answers or options under an existing key. Preserve an implicit key as an explicit ID when rewording the same problem. Give a different task a new ID. The check cannot prove that arbitrary paragraph annotations still match or that a destination still teaches the right thing.
 
 ## 9. Acceptance
 
@@ -466,7 +491,7 @@ Run a full `build`. Resolve all errors. Use `look`, inspect the figures and any 
 
 ## Publication and upgrades
 
-- Run `build` after edits. The directory reader depends on the generated `course/data.js`. Keep the course ID, lesson files and quiz IDs stable. Correcting a key, changing a choice, moving a diagram marker or changing a local quiz image can invalidate a result. Use `data-grade-version="2"` on the quiz and increment it if a changed premise lies outside its markup. Check `audit --against` before publishing. An old unversioned score is retained as historical evidence.
+- Run `build` after edits. The directory reader depends on the generated `course/data.js`. Keep the course ID, lesson files and quiz IDs stable. Correcting a key, changing a choice, moving a diagram marker or changing a local quiz image can invalidate a result. Use `data-grade-version="2"` on the quiz and increment it if a changed premise lies outside its markup. Check `audit --against` before publishing. An old unversioned score is retained as historical evidence. A delayed question depends on the identities and grading versions of both endpoints and its own text, ordered choices and two keys. Changing only its feedback preserves the result.
 - In an interactive visual, set `document.body.dataset.zxEvidence` to a short plain-text description of the **current observation** on each transition. Keep it within 600 UTF-16 units. Do not include unopened values, later reasoning or personal data. Clear it when there is no meaningful observation. Check the caption, keyboard path, text alternative and first frame before showing a solution.
 - Run `node template/tools/zx.js pack` for a standalone file or `node template/tools/zx.js export --format zip` for a complete editable directory. Review the actual lesson source and attachments. Use only trusted input. Put linked assets under `images/`, `media/` or `files/`. A ZIP includes the lesson HTML as written, including comments. It does not follow symlinks or include unrelated workspace files. ZIP32 allows at most 65,534 entries here and requires each file and the total archive to stay below 4 GiB.
 - To publish editable diagram sources, add an explicit `data-source="visuals/name.json"` to the figure and keep its reviewed inputs in the allowed directories. Rebuild interactive figures before publishing. Use `data-source="inline"` for a hand-drawn static figure. Otherwise the inline rendering travels without a separate specification. Never put private notes or secrets in published sources.

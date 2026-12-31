@@ -18,12 +18,24 @@ function exampleFile(index) {
   return `example-${String(index + 1).padStart(2, '0')}.html`;
 }
 
-const files = Object.fromEntries(
-  examples.map(({ html }, index) => [
+// Exercise the paired-practice attributes from the guide with the optional sibling in its example.
+const transfer = agents.match(/^data-transfer="02-search\.html#first-copy"[\s\S]*?^data-contrast=.*$/m)[0];
+const pairedQuiz = `<div class="quiz" id="any-match" data-answer="yes" ${transfer}><p>May a search for any 4 stop on a match?</p></div>`;
+const files = Object.fromEntries([
+  ['01-order.html', stub('discard')],
+  ...examples.map(({ html }, index) => [
     exampleFile(index),
-    html.startsWith('<!doctype') ? `${html}\n` : fragmentPage(html)
-  ])
-);
+    html.startsWith('<!doctype')
+      ? `${html}\n`
+      : fragmentPage(html.includes('data-for="any-match"') ? pairedQuiz + html : html)
+  ]),
+  [
+    '02-search.html',
+    fragmentPage(
+      '<div class="quiz" id="first-copy" data-answer="no"><p>May a search for the first 4 always stop on a match?</p></div>'
+    )
+  ]
+]);
 files['02-binary-search.html'] = stub('idea');
 files['03-time-complexity.html'] = stub('intro', 'big-o');
 const problems = problemsOf(files);
