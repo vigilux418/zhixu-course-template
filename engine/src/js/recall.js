@@ -1,8 +1,16 @@
 /* The shelf is a view of the course journal. It owns neither a schedule nor a separate score. */
 import { h, today } from './dom.js';
-import { course } from './course.js';
+import {
+  protectWorking,
+  recallLock,
+  recallNote,
+  workingForm,
+  workingText,
+  observation,
+  unsavedWorking
+} from './working-view.js';
 import { panel, show, closePanel } from './dialogs.js';
-import { practicePairs } from './practice.js';
+import { practicePairs, recallSource, takeReportReturn } from './practice.js';
 import { chooseRecall, recallState } from './recall-state.js';
 import { attempts, readAttempts, saveAttempts } from './store.js';
 
@@ -25,7 +33,7 @@ function resultLines(label, list, selected, key) {
   );
 }
 
-function recallReport(pair, state) {
+function recallReport(pair, state, note) {
   const { last, previous } = state;
   const item = pair.recall;
   const outcome = last.answer === item.answer;
@@ -44,16 +52,22 @@ function recallReport(pair, state) {
     h('p.zx-recall-advice', null, advice),
     resultLines('结论', item.choices, last.answer, item.answer),
     resultLines('理由', item.reasons, last.reason, item.reason),
+    observation(item, last.reason),
+    workingText(note),
     previous?.reason &&
       h(
         'details.zx-recall-previous',
         null,
         h('summary', null, '对照上次的选择 · ', previous.at, previous.delayed ? ' 隔日' : ' 提前试做'),
         h('p', null, '上次结论「', pickText(item.choices, previous.answer), '」'),
-        h('p', null, '上次理由「', pickText(item.reasons, previous.reason), '」')
+        h('p', null, '上次理由「', pickText(item.reasons, previous.reason), '」'),
+        workingText(recallNote(pair, state.previousDay), true)
       ),
     h('p.zx-recall-explain', null, item.explanation),
-    h('a', { href: ZHIXU.url(pair.viaFile, pair.via) }, '回看「' + pair.title + '」'),
+    item.evidence && h('div.zx-recall-source', null, h('strong', null, '讲义原文'), h('p', null, item.evidence)),
+    recallSource(pair, last),
+    item.checks &&
+      (note === null ? h('p', { role: 'alert' }, '推理笔记无法读取，请检查备份。') : workingForm(pair, state, note)),
     h(
       'p.zx-recall-info',
       null,
@@ -106,7 +120,7 @@ function recallForm(pair, state, submit) {
     };
     let saved;
     try {
-      saved = navigator.locks ? await navigator.locks.request('zhixu:recall:' + course.id, commit) : commit();
+      saved = await recallLock(commit);
     } catch {
       saved = false;
     }
@@ -136,6 +150,7 @@ export function recallShelf() {
     modal = panel('zx-dialog.zx-recall', '隔日练习', body);
     modal.setAttribute('aria-label', '隔日练习');
     const current = modal;
+    protectWorking(current);
     current.onclose = () => {
       current.remove();
       if (modal !== current) return;
@@ -168,7 +183,7 @@ export function recallShelf() {
     subtitle.textContent = resume.length
       ? '结论已锁定，接着完成第二步。'
       : due.length
-        ? '先选结论，再选理由。做过的题会标为重做。'
+        ? '先想清依据，再选结论和理由。做过的题会标为重做。'
         : early.length
           ? '今天做过相关小测或看过帮助。提前试做会看到题目，隔天可重做。'
           : waiting
@@ -190,6 +205,15 @@ export function recallShelf() {
     if (!modal?.open) return;
     const row = rows.find((x) => x.pair === active);
     if (!row || (!fromHere && stamp !== row.stamp)) {
+      if (unsavedWorking(body)) {
+        const field = body.querySelector('textarea');
+        const alert = h('p', { role: 'alert' }, '日期或作答记录已变化。请复制未保存的文字，关闭后从目录重新进入。');
+        field.readOnly = true;
+        body.replaceChildren(alert, h('div.zx-working', null, field));
+        field.focus();
+        field.select();
+        return;
+      }
       active = null;
       body.replaceChildren(h('p', { role: 'alert' }, '日期或作答记录已变化。请关闭后从目录重新进入。'));
       return;
@@ -198,16 +222,25 @@ export function recallShelf() {
     stamp = row.stamp;
     const report = row.step === 'report';
     const mode = row.mode ? '隔日' : '提前试做';
-    const stage = report ? '核对两步' : row.step === 'reason' ? '2 / 2　选理由' : '1 / 2　选结论';
+    const note = recallNote(active, row.writtenOn);
+    const derive = row.step === 'answer' && active.recall.checks && note === undefined;
+    const stage = derive ? '独立推理' : report ? '核对两步' : row.step === 'reason' ? '2 / 2　选理由' : '1 / 2　选结论';
     const heading = h('h3', { tabindex: '-1' }, mode, ' · ', stage, row.step === 'answer' && row.last && ' · 重做');
     body.replaceChildren(
       heading,
       h('p.zx-recall-question', null, active.recall.prompt),
-      report ? recallReport(active, row) : recallForm(active, row, () => refresh(attempts(), true))
+      ...(!report && note === null ? [h('p', { role: 'alert' }, '推理笔记无法读取，仍可选择作答。')] : []),
+      ...(!report && note?.before ? [workingText(note)] : []),
+      report
+        ? recallReport(active, row, note)
+        : derive
+          ? workingForm(active, row, note, () => refresh(attempts(), true))
+          : recallForm(active, row, () => refresh(attempts(), true))
     );
     if (report) {
       const index = reports.findIndex((x) => x.pair === active);
       const go = (item) => {
+        if (unsavedWorking(body) && !confirm('还有未保存的推理，仍要离开吗？')) return;
         active = item.pair;
         refresh(attempts(), true);
       };
@@ -230,5 +263,12 @@ export function recallShelf() {
     body.scrollTop = 0;
     heading.focus({ preventScroll: true });
   }
-  return { el, refresh };
+  function resume() {
+    const back = takeReportReturn();
+    if (!back) return;
+    const pair = recallPairs.find((p) => p.recall.grade === back.report);
+    const state = pair && recallState(pair, attempts(), today());
+    if (state?.step === 'report' && state.last.at === back.at) open(pair);
+  }
+  return { el, refresh, resume };
 }

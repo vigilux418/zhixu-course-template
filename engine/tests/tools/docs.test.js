@@ -22,7 +22,12 @@ function exampleFile(index) {
 const transfer = agents.match(/^data-transfer="02-search\.html#first-copy"[\s\S]*?^data-contrast=.*$/m)[0];
 const pairedQuiz = `<div class="quiz" id="any-match" data-answer="yes" ${transfer}><p>May a search for any 4 stop on a match?</p></div>`;
 const files = Object.fromEntries([
-  ['01-order.html', stub('discard')],
+  [
+    '01-order.html',
+    lessonPage(
+      section('<p>In nondecreasing order the next value never falls. Consecutive values can be equal.</p>', 'discard')
+    )
+  ],
   ...examples.map(({ html }, index) => [
     exampleFile(index),
     html.startsWith('<!doctype')

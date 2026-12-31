@@ -3895,7 +3895,7 @@ html:has(dialog:modal) :is(.zx-header, .zx-progress) {
   font-size: var(--ui-lg);
   font-weight: 650;
 }
-.zx-recall label {
+.zx-recall fieldset label {
   display: flex;
   gap: var(--s-3);
   align-items: baseline;
@@ -3911,11 +3911,11 @@ html:has(dialog:modal) :is(.zx-header, .zx-progress) {
   margin: 0;
   accent-color: var(--accent);
 }
-.zx-recall label:hover {
+.zx-recall fieldset label:hover {
   border-color: var(--rule-strong);
   background: var(--wash);
 }
-.zx-recall label:has(input:checked) {
+.zx-recall fieldset label:has(input:checked) {
   border-color: var(--accent);
   background: var(--accent-wash);
   color: var(--accent-strong);
@@ -3957,6 +3957,78 @@ html:has(dialog:modal) :is(.zx-header, .zx-progress) {
 }
 .zx-recall [role='alert'] {
   color: var(--bad);
+}
+
+.zx-working {
+  margin-block: var(--s-4);
+  font-family: var(--font-sans);
+}
+.zx-working label {
+  display: block;
+  color: var(--ink);
+  font-size: var(--t-md);
+  font-weight: 600;
+  margin-bottom: var(--s-2);
+}
+.zx-working textarea {
+  display: block;
+  width: 100%;
+  min-height: 6em;
+  padding: var(--s-3);
+  background: var(--paper);
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--r-2);
+  color: var(--ink);
+  font: var(--w-body) var(--t-md) / var(--lh-body) var(--font-read);
+  resize: vertical;
+}
+.zx-working textarea:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.zx-working textarea::placeholder {
+  color: var(--muted);
+}
+.zx-working button:disabled {
+  opacity: 0.56;
+  cursor: default;
+}
+.zx-working [role='status']:not(:empty) {
+  font-size: var(--ui-md);
+  margin-top: var(--s-2);
+}
+.zx-observation,
+.zx-working-text,
+.zx-recall-source {
+  margin: var(--s-4) 0;
+  font-size: var(--ui-md);
+  color: var(--muted);
+}
+.zx-working-text {
+  padding-left: var(--s-3);
+  border-left: var(--bar) solid var(--rule-strong);
+}
+.zx-observation {
+  background: var(--accent-wash);
+  padding: var(--s-3) var(--s-4);
+  color: var(--accent-strong);
+  border-radius: var(--r-2);
+}
+.zx-observation p,
+.zx-recall-source p,
+.zx-working-text p {
+  white-space: pre-wrap;
+  color: var(--text);
+  margin: var(--s-1) 0 0;
+  font: var(--w-body) var(--t-md) / var(--lh-body) var(--font-read);
+}
+.zx-recall-source {
+  margin-bottom: 0;
+  border-top: 1px solid var(--rule);
+  padding-top: var(--s-3);
+}
+.zx-recall-source p {
+  font-family: var(--font-kai);
 }
 @media (max-width: 480px) {
   .zx-recall .zx-dialog-body {

@@ -281,6 +281,7 @@
     need: need,
     next: next,
     onTurn: null,
+    allowTraversal: null,
     arrived: arrived,
     missing: missing
   };
@@ -310,7 +311,7 @@
     });
 
     addEventListener('popstate', function () {
-      if (location.hash) return;
+      if (location.hash || (ZHIXU.allowTraversal && !ZHIXU.allowTraversal())) return;
       rememberScroll();
       settleRoute();
       pendingScroll = savedScroll();

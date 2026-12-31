@@ -2,6 +2,20 @@
 
 This document separates design evidence, software verification and writing trials. The examples and grading cases are synthetic. No private course materials, transcripts or conversation logs are required.
 
+## 6.10 · Could I explain it before seeing the choices?
+
+[6.9](https://github.com/vigilux418/zhixu-course-template/releases/tag/v6.9.0-lts) supplied alternatives on the first screen. In the four sample tasks the new opening withholds both lists. The reader can record an explanation or skip. After submitting both choices the reader can test a selected rule and write a second account. See the [decision record](ROADMAP.md), [author contract](../template/AGENTS.md#delayed-practice) and [release evidence](https://github.com/vigilux418/zhixu-course-template/releases/tag/v6.10.0-lts).
+
+| Question | Evidence and repair |
+| --- | --- |
+| What survives? | At intake the prior remote branch, peeled tag and five asset sizes and digests matched the local edition. The new build preserved four passage fingerprints, 16 ordinary grades and four delayed grades. Separate Chromium contexts passed a real backup through 6.9, including a study draft edit. A second replay carried the first explanation and locked decision back and forth before the revision. Nine malformed imports left the original notes and attempts intact. |
+| Are the examples sound? | Two independent AI solvers derived all four results without alternatives, then evaluated the choices before seeing keys. A pooled maximum was clarified to concern only new readings. The final solver and a separate reviewer verified the 15 checks and four quotations. Independent small models enumerated weather batches and carriage triples and traced the drawer and call sequences. |
+| Can an author catch a broken link? | A reviewer rejected 34 malformed inputs and accepted nine controls. Six selections were compared across four review modes. A changed referenced section affected a filtered edition. A stale quote blocked both exports. Uniqueness is limited to eligible prose. Logical relevance and the order of checks require review. |
+| What does the reader see? | With synthetic prerequisites, 19 Chromium runs covered every reason plus four undecided responses, all verdict combinations in aggregate and the absence of unrelated checks. Real paired submissions, retry, source return, local Markdown, scoped accessibility and overflow probes covered desktop and narrow layouts. Four simulated provider protocols kept a private marker out of requests. |
+| What broke in review? | A note saved before midnight could disappear from view. Settings now retrieves even unfinished and historical notes. Browser Back in a packed course could drop a draft. A first interception came too late. Checking at the loader restored the correct history entry on cancellation. A two-tab replay caught an intermediate DOM string in place of prose. A single-file Markdown link also needed its own book filename. All four failures were retested. |
+
+The release uses the existing test commands and dependencies. The extra probes live in the evaluation download. Desktop Chromium with simulated dates and viewports cannot substitute for a physical phone, an assistive technology user, a paid provider or a human retention study. The two versions of a note are self-reports. The book contains the keys.
+
 ## 6.9 · Did the reason hold up?
 
 The [6.8 release](https://github.com/vigilux418/zhixu-course-template/releases/tag/v6.8.0-lts) linked two tasks and their comparison. Each of the four sample pairs now leads to an authored decision in another setting, with a separate reason choice. [Design evidence and a proposed learner trial](ROADMAP.md) explain the choice. The [release evidence](https://github.com/vigilux418/zhixu-course-template/releases/tag/v6.9.0-lts) includes the blind inputs, frozen outputs, checks, screenshots, scripts and independent AI reviews.

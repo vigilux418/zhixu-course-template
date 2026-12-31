@@ -8,7 +8,9 @@ The included Chinese course explores algorithms in four lessons. Try [binary sea
 
 Open [the maximum number of guesses](02-binary-search.html#q1tu21k5). Submit an answer, follow **试试变式** and count two actual search paths. Return to the explanation from either task. Once both have been attempted, use **展开对照** to compare your responses and the rule that changed. The home page suggests what to retry. [Author a pair](template/AGENTS.md#paired-practice) with four HTML attributes.
 
-Return to the contents on a later local date and open **隔日练习**. Decide first, then choose the reason. A wrong reason gets its own correction even when the outcome was right. **提前试做** shows the task early. That attempt stays separate and the same task returns for practice. [Write a delayed question](template/AGENTS.md#delayed-practice) or [review one without reason cues](template/AGENTS.md#8-independent-review).
+On a later local date open **隔日练习** in the contents, or choose **提前试做** for an early rehearsal. Write your reasoning before seeing any options, or skip straight to them. Lock the result, then select a reason. Check the example tied to that reason against the original passage. Save a second explanation or export both as Markdown. **外观与设置 → 推理笔记** keeps the latest four dates per question version, counting skips. Skipped entries with no text stay hidden. Only the choices are graded.
+
+[Write a delayed question](template/AGENTS.md#delayed-practice) · [Review without options](template/AGENTS.md#8-independent-review)
 
 ## Study a question
 
@@ -41,10 +43,10 @@ Use [the editorial prompt](template/teaching.md) to plan an explanation. [Drawin
 node template/tools/zx.js draw visuals/transit-static.json
 node template/tools/zx.js visual visuals/projection.json --shots export/projection --json
 node template/tools/zx.js audit 03-time-complexity
-node template/tools/zx.js review 02-binary-search --examples --first
+node template/tools/zx.js review 02-binary-search --examples --derive
 ```
 
-Use the private reading map to find examples, later definitions and disclosures to check by hand. Supply any missing givens. Save the outcomes, remove `--first` to see reason choices, then check both against `--key`. See the [review procedure](template/AGENTS.md#8-independent-review) and [evaluation](engine/EVALUATION.md).
+Use the private reading map to find examples, later definitions and disclosures to check by hand. Supply any missing givens. For delayed items, derive a solution first. Switch `--derive` to `--first` for choices, remove it for reasons, then use `--key` to verify each claim. See the [review procedure](template/AGENTS.md#8-independent-review) and [evaluation](engine/EVALUATION.md).
 
 ## Read and annotate
 
@@ -52,7 +54,7 @@ Return to **小测回顾** for missed questions and changed tasks. Self-reports 
 
 Press `/` to search, `[` or `]` to change lessons and `N` to take notes. Right-click a paragraph or use its **…** menu to annotate or privately revise it. In the editor, `Ctrl+/` switches between rich text and Markdown. `Ctrl+Alt+P` toggles preview. Expand the source editor on a wide screen for live side-by-side preview.
 
-**Before an upgrade**, export your data from the original reader. From 6.7 onward, **外观与设置 → 导出备份** covers progress, attempts, lecture notes, study cards, annotations and private revisions. Older readers require a second export under **本讲笔记 → 段落批注 → 批注备份与导出**. Keep backups private.
+**Before an upgrade**, export your data from the original reader. Use **外观与设置 → 导出备份** for progress, attempts, reasoning notes, lecture notes, study cards, annotations and private revisions. Readers before 6.7 require a second export under **本讲笔记 → 段落批注 → 批注备份与导出**. Keep backups private.
 
 For a 6.x course, replace `template/`, merge the author instructions, preserve the course ID and lesson filenames, and rerun `build` after every edit. Repack existing exports. Keep stable quiz IDs. Legacy results without an edition remain historical. See [publishing and migration](template/AGENTS.md#publication-and-upgrades).
 

@@ -5844,6 +5844,567 @@ function rangesOf(scope, words, skipSelector) {
   return ranges.sort((a, b) => a.compareBoundaryPoints(Range.START_TO_START, b));
 }
 
+// —— recall-state.js ——
+/* Two selections share a reserved journal key. An outcome is committed before reasons are visible.
+   The prefix in given records practice (p) or a later local date (d). A dash means undecided. */
+
+const recallOptions = 'abcdef';
+function validDay(at) {
+  const time = Date.parse(at + 'T00:00:00Z');
+  return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === at;
+}
+
+function validPick(value, list) {
+  return value === '-' || (value?.length === 1 && recallOptions.slice(0, list.length).includes(value));
+}
+
+function parseRecall(last, item) {
+  if (!last?.given || !/^[dp]:[a-f-]{1,2}$/.test(last.given) || !validDay(last.at)) return;
+  const [mode, , answer, reason] = last.given;
+  if (!item) return { answer, reason, delayed: mode === 'd' };
+  if (!validPick(answer, item.choices) || (reason && !validPick(reason, item.reasons))) return;
+  const right = answer === item.answer && (!reason || reason === item.reason);
+  if (right ? !['correct', 'redo-correct'].includes(last.type) : last.type !== 'wrong') return;
+  return { answer, reason, delayed: mode === 'd', at: last.at, right };
+}
+
+function followsLock(result, lock) {
+  return lock && !lock.reason && lock.answer === result.answer && (!result.delayed || lock.delayed);
+}
+
+/* Called only after validating the general attempt schema. Check known editions against their actual
+   options and keys. A bounded history may start with a result whose lock has already been evicted. */
+function validRecallBackup(history, pairs) {
+  const definitions = new Map();
+  for (const pair of pairs) {
+    if (!pair.recall) continue;
+    const [source] = pair.tasks;
+    definitions.set(source.file + '#@recall:' + source.quiz, pair.recall);
+  }
+  for (const [file, entries] of Object.entries(history)) {
+    for (const [key, events] of Object.entries(entries)) {
+      if (!key.startsWith('@recall:')) continue;
+      const item = definitions.get(file + '#' + key);
+      const previous = new Map();
+      for (const event of events) {
+        if (event.id !== key.slice(8) || !['correct', 'redo-correct', 'wrong'].includes(event.type)) return false;
+        const current = item?.grade === event.version;
+        const result = parseRecall(event, current ? item : null);
+        if (!result) return false;
+        const lock = previous.get(event.version);
+        if (result.reason) {
+          if (lock ? !followsLock(result, lock) : events.filter((e) => e.version === event.version).length < MAX_EVENTS)
+            return false;
+        } else if (lock && !lock.reason) return false;
+        previous.set(event.version, result);
+      }
+    }
+  }
+  return true;
+}
+
+function recallState(pair, history, day) {
+  const item = pair.recall;
+  if (!item) return;
+  const dates = [];
+  for (const task of pair.tasks) {
+    const events = historyFor(history, task.file, task.quiz).filter((e) => e.version === task.grade);
+    const attempt = verdictOf(events);
+    if (!attempt?.given?.trim() || !validDay(attempt.at)) return;
+    dates.push(attempt.at);
+    const help = helpOf(events);
+    if (help && !validDay(help.at)) return;
+    if (help) dates.push(help.at);
+  }
+  const [source] = pair.tasks;
+  const target = {
+    file: source.file,
+    key: '@recall:' + source.quiz,
+    version: item.grade,
+    id: source.quiz,
+    // The author limit counts code points. The existing journal limit counts UTF-16 units.
+    stem: pair.decision.slice(0, 80).replace(/[\uD800-\uDBFF]$/, '')
+  };
+  const events = historyFor(history, target.file, target.key).filter((e) => e.version === item.grade);
+  const last = parseRecall(events.at(-1), item);
+  if (events.length && !last) return;
+  if (last?.reason) {
+    const lock = parseRecall(events.at(-2), item);
+    if (!followsLock(last, lock)) return;
+  }
+  const exposure = dates.sort().at(-1);
+  const pending = last && !last.reason;
+  const done = last?.delayed && last.reason && last.right;
+  const waiting = last?.reason && last.at >= day;
+  const delayed = pending ? last.delayed && exposure < last.at && last.at <= day : exposure < day;
+  const step = pending ? 'reason' : done || waiting ? 'report' : 'answer';
+  const mode = step === 'report' ? last.delayed : delayed;
+  const stamp = JSON.stringify([day, step, mode, exposure, events.at(-1)]);
+  return {
+    target,
+    step,
+    mode,
+    last,
+    writtenOn: step === 'report' ? events.at(-2).at : pending ? last.at : day,
+    previousDay: step === 'report' ? events.at(-4)?.at : undefined,
+    previous: step === 'report' ? parseRecall(events.at(-3), item) : undefined,
+    done: Boolean(done),
+    stamp
+  };
+}
+
+/* Check against the latest local record under the reader's lock. Never advance from stale UI. */
+function chooseRecall(pair, history, day, stamp, pick) {
+  const state = recallState(pair, history, day);
+  if (!state || state.stamp !== stamp || state.step === 'report') return false;
+  const item = pair.recall;
+  const second = state.step === 'reason';
+  if (!validPick(pick, second ? item.reasons : item.choices)) return false;
+  const answer = second ? state.last.answer : pick;
+  const right = answer === item.answer && (!second || pick === item.reason);
+  const given = (state.mode ? 'd:' : 'p:') + answer + (second ? pick : '');
+  appendAttempt(history, state.target, day, right ? 'correct' : 'wrong', given);
+  return true;
+}
+
+// —— reasoning.js ——
+/* Private working notes use the existing study backup. Their key identifies a task and a
+   local writing date. Neither recognition nor writing supplies evidence of an unaided proof. */
+const MAX_WORKINGS = 4;
+const WORKING_LIMIT = 1200;
+
+function validWorkings(rows) {
+  if (rows === undefined) return true;
+  if (!Array.isArray(rows)) return false;
+  const seen = new Map();
+  const prose = (v) => typeof v === 'string' && v.length <= WORKING_LIMIT && v.isWellFormed();
+  return rows.every((row) => {
+    if (!row || Array.isArray(row) || Object.keys(row).length !== 4) return false;
+    const { grade, day, before, after } = row;
+    if (
+      typeof grade !== 'string' ||
+      !/^g1-[a-f0-9]{16}$/.test(grade) ||
+      typeof day !== 'string' ||
+      !/^\d{4}-\d\d-\d\d$/.test(day) ||
+      !prose(before) ||
+      !prose(after)
+    )
+      return false;
+    const date = new Date(day + 'T00:00Z');
+    if (!Number.isFinite(date.valueOf()) || date.toISOString().slice(0, 10) !== day) return false;
+    if (!seen.has(grade)) seen.set(grade, new Set());
+    const days = seen.get(grade);
+    if (days.has(day)) return false;
+    days.add(day);
+    return days.size <= MAX_WORKINGS;
+  });
+}
+
+function workingOn(book, grade, day) {
+  return book.workings?.find((note) => note.grade === grade && note.day === day);
+}
+
+function writeWorking(book, grade, day, expected, text, revise = false) {
+  const prior = workingOn(book, grade, day);
+  if (JSON.stringify(prior) !== JSON.stringify(expected)) return false;
+  if (prior && !revise) return false;
+  const next = { grade, day, before: revise ? (prior?.before ?? '') : text, after: revise ? text : '' };
+  const rows = (book.workings ?? []).filter((row) => row !== prior);
+  const same = rows.filter((row) => row.grade === grade);
+  if (same.length >= MAX_WORKINGS) rows.splice(rows.indexOf(same[0]), 1);
+  rows.push(next);
+  if (!validWorkings(rows)) return false;
+  book.workings = rows;
+  return true;
+}
+
+function reasonCheck(item, pick) {
+  if (!item.checks) return;
+  // For an undecided reader start with the valid rule. Never attribute a distractor to them.
+  return item.checks[(pick === '-' ? item.reason : pick).charCodeAt(0) - 97];
+}
+
+function noteBlock(value) {
+  return value
+    .split(/\r\n?|\n/)
+    .map((line) => '    ' + line)
+    .join('\n');
+}
+
+function personalMarkdown(note, prompt) {
+  const parts = ['# 推理笔记', note.day + ' · ' + note.grade];
+  if (prompt) parts.push('## 问题', noteBlock(prompt));
+  if (note.before) parts.push('## 我的推理', noteBlock(note.before));
+  if (note.after) parts.push('## 核对后的想法', noteBlock(note.after));
+  return parts.join('\n\n') + '\n';
+}
+
+function workingMarkdown(pair, result, note, packedFile = '') {
+  const item = pair.recall;
+  const selected = (list, key) => (key === '-' ? '暂时不确定' : list[key.charCodeAt(0) - 97]);
+  const parts = ['# 隔日练习', result.at + ' · ' + (result.delayed ? '隔日' : '提前试做') + ' · ' + item.grade];
+  function section(title, value) {
+    if (value) parts.push('## ' + title, noteBlock(value));
+  }
+  section('问题', item.prompt);
+  if (note?.day && note.day !== result.at) parts.push('起笔日期 · ' + note.day);
+  section('我的推理', note?.before);
+  section('我的选择', [selected(item.choices, result.answer), selected(item.reasons, result.reason)].join('\n'));
+  section('参考结论和理由', [selected(item.choices, item.answer), selected(item.reasons, item.reason)].join('\n'));
+  section('核验', reasonCheck(item, result.reason));
+  section('讲义原文', item.evidence);
+  const source = packedFile ? packedFile + '#' + pair.viaFile + '/' + pair.via : pair.viaFile + '#' + pair.via;
+  parts.push('[回到讲义](./' + source + ')');
+  section('完整推导', item.explanation);
+  section('核对后的想法', note?.after);
+  return parts.join('\n\n') + '\n';
+}
+
+// —— study-data.js ——
+/* The course travels without this private notebook. Review cards and attempts have independent version keys. */
+
+const STUDY_KEY = 'zhixu:study:1:' + course.id;
+const studyModes = {
+  hint: '只提示下一步',
+  check: '检查我的推理',
+  explain: '解释这处疑问',
+  vary: '换条件出一道题'
+};
+const emptyQuestion = () => ({ refs: [], question: '', mode: 'hint', reply: '' });
+
+const within = (v, limit) => typeof v === 'string' && v.length <= limit;
+const validExcerpt = (r) =>
+  r &&
+  typeof r.file === 'string' &&
+  /^[a-z0-9][a-z0-9-]*\.html$/.test(r.file) &&
+  within(r.anchor, 250) &&
+  /^(?:[a-z][a-z0-9-]*)?$/.test(r.anchor) &&
+  within(r.version, 16) &&
+  /^(?:[a-f0-9]{16})?$/.test(r.version) &&
+  within(r.text, 2000) &&
+  !!r.text.trim() &&
+  typeof r.figure === 'boolean' &&
+  (r.figure || (Number.isInteger(r.position) && r.position >= -1 && within(r.fingerprint, 12))) &&
+  within(r.quiz, 250) &&
+  /^[a-z0-9-]*$/.test(r.quiz);
+
+function isQuestion(q) {
+  return (
+    q &&
+    Array.isArray(q.refs) &&
+    q.refs.length <= 8 &&
+    q.refs.every(validExcerpt) &&
+    within(q.question, 2000) &&
+    within(q.reply, 8000) &&
+    typeof q.mode === 'string' &&
+    Object.hasOwn(studyModes, q.mode)
+  );
+}
+
+function isStudy(data) {
+  return (
+    !!data &&
+    validWorkings(data.workings) &&
+    isQuestion(data.draft) &&
+    Array.isArray(data.cards) &&
+    new Set(data.cards.map((c) => c?.id)).size === data.cards.length &&
+    data.cards.every(
+      (c) =>
+        isQuestion(c) &&
+        c.refs.length &&
+        within(c.id, 32) &&
+        /^[a-f0-9]{32}$/.test(c.id) &&
+        within(c.day, 10) &&
+        /^\d{4}-\d\d-\d\d$/.test(c.day) &&
+        within(c.retry, 2000)
+    )
+  );
+}
+
+function readStudy() {
+  const data = JSON.parse(localStorage.getItem(STUDY_KEY));
+  if (data === null || data === undefined) return { draft: emptyQuestion(), cards: [] };
+  if (!isStudy(data)) throw new Error('Invalid study record');
+  return data;
+}
+
+const saveStudy = (data) => ZHIXU.write(STUDY_KEY, data);
+
+function questionCard(draft) {
+  return { ...draft, id: annotationId(), day: today(), retry: '' };
+}
+
+/* This allowlist is also the preview. No neighboring text, private revisions, local keys or earlier replies. */
+function studyPrompt(draft) {
+  const parts = draft.refs.map(({ text }, index) => '[' + (index + 1) + '] ' + text);
+  return [studyModes[draft.mode], ...parts, draft.question.trim()].filter(Boolean).join('\n\n');
+}
+
+function studyMarkdown(card) {
+  const block = (text) =>
+    text
+      .split(/\r\n?|\n/)
+      .map((line) => '    ' + line)
+      .join('\n');
+  const header = [
+    '---',
+    'zhixu_course: ' + JSON.stringify(course.id),
+    'zhixu_card: ' + JSON.stringify(card.id),
+    'date: ' + card.day,
+    '---'
+  ].join('\n');
+  const body = [header, '# ' + studyModes[card.mode], block(card.question)];
+  for (const [i, r] of card.refs.entries()) {
+    body.push(
+      '## ' +
+        (i + 1) +
+        ' · [' +
+        r.file +
+        '](./' +
+        r.file +
+        (r.anchor ? '#' + r.anchor : '') +
+        ') · ' +
+        (r.version || '旧版'),
+      block(r.text)
+    );
+  }
+  if (card.reply) body.push('## 参考回复', block(card.reply));
+  if (card.retry) body.push('## 我的重做', block(card.retry));
+  return body.join('\n\n') + '\n';
+}
+
+// —— working-view.js ——
+/* Only the author-selected items start with a blank page. A personal explanation is
+   committed before any alternatives and can be compared with a later revision. */
+
+function recallLock(action) {
+  return navigator.locks ? navigator.locks.request('zhixu:recall:' + course.id, action) : action();
+}
+
+function recallNote(pair, day) {
+  if (!pair.recall.checks || !day) return;
+  try {
+    return workingOn(readStudy(), pair.recall.grade, day);
+  } catch {
+    return null;
+  }
+}
+
+function workingText(note, history = false) {
+  if (!note) return;
+  const block = (label, text) =>
+    text && h('div.zx-working-text', null, h('strong', null, label, ' · ', note.day), h('p', { dir: 'auto' }, text));
+  const first = block('我的推理', note.before);
+  return history ? [first, block('核对后的想法', note.after)] : first;
+}
+
+function observation(item, pick) {
+  const check = reasonCheck(item, pick);
+  if (!check) return;
+  return h(
+    'div.zx-observation',
+    null,
+    h('strong', null, pick === '-' ? '从这一步试起' : pick === item.reason ? '再验一遍' : '这条理由经得住检验吗？'),
+    h('p', null, check)
+  );
+}
+
+function unsavedWorking(container) {
+  const field = container?.querySelector('.zx-working textarea');
+  return field && field.value !== field.defaultValue;
+}
+
+function workingForm(pair, state, note, advance) {
+  const { grade } = pair.recall;
+  const revise = state.step === 'report';
+  const field = h('textarea', {
+    id: 'zx-own-words',
+    dir: 'auto',
+    rows: revise ? 3 : 5,
+
+    autocomplete: 'off',
+    'aria-describedby': 'zx-working-info',
+    spellcheck: 'false',
+    placeholder: revise ? '哪一步可以保留？哪一步需要改？' : '我认为……因为……可以用这个例子检验……'
+  });
+  field.defaultValue = note?.after ?? '';
+  const info = h(
+    'p.zx-recall-info',
+    { id: 'zx-working-info' },
+    revise
+      ? '可在设置的“推理笔记”中回看。补充不计分。'
+      : '可以跳过。推理只存本机，随备份导出，不发送、不计分。每题保留最近四次，含跳过。'
+  );
+  const save = h('button.zx-btn.zx-btn--primary', { type: 'submit' }, revise ? '保存补充' : '保存推理，看选项');
+  const secondary = h('button.zx-btn', { type: 'button' }, revise ? '导出 Markdown' : '直接看选项');
+  const status = h('div', { role: 'status' });
+  const actions = h('div.zx-recall-actions', null, save, secondary);
+  const form = h(
+    'form.zx-working',
+    null,
+    h('label', { for: 'zx-own-words' }, revise ? '核对后的想法' : '先写下你的结论和依据'),
+    field,
+    info,
+    actions,
+    status
+  );
+  let baseline = note;
+  function changed() {
+    const tooLong = field.value.length > WORKING_LIMIT;
+    save.disabled = tooLong || (revise ? !unsavedWorking(form) : !field.value.trim());
+    if (!revise) secondary.disabled = Boolean(field.value.trim());
+    status.textContent = tooLong ? '超过 1,200 个字符。请缩短后再保存，部分符号占两个字符。' : '';
+  }
+  field.oninput = changed;
+  changed();
+
+  async function commit(skip) {
+    if (field.readOnly || (skip ? secondary.disabled : save.disabled)) return;
+    const text = skip ? '' : field.value;
+    save.disabled = secondary.disabled = field.readOnly = true;
+    let saved;
+    try {
+      saved = await recallLock(() => {
+        if (!form.closest('dialog')?.open || recallState(pair, readAttempts(), today())?.stamp !== state.stamp)
+          return false;
+        const book = readStudy();
+        if (!writeWorking(book, grade, state.writtenOn, baseline, text, revise) || !saveStudy(book)) return false;
+        baseline = workingOn(book, grade, state.writtenOn);
+        return true;
+      });
+    } catch {
+      saved = false;
+    }
+    if (!form.isConnected) return;
+    if (saved && !revise) return advance();
+    field.readOnly = secondary.disabled = false;
+    if (saved) field.defaultValue = text;
+    changed();
+    status.textContent = saved ? '已经保存。' : '未保存。请先保留文字，检查存储空间或重新打开以同步记录。';
+    status.scrollIntoView({ block: 'nearest' });
+  }
+  form.onsubmit = (event) => {
+    event.preventDefault();
+    if (!save.disabled) void commit(false);
+  };
+  secondary.onclick = () => {
+    if (!revise) return void commit(true);
+    const snapshot = { ...baseline, day: state.writtenOn, after: field.value };
+    // Never export a local absolute path or a companion's private URL.
+    const filename =
+      ZHIXU.packed && location.protocol === 'file:'
+        ? location.pathname.split('/').at(-1).replaceAll('(', '%28').replaceAll(')', '%29')
+        : '';
+    download(
+      'zhixu-' + grade + '-' + state.writtenOn + '.md',
+      workingMarkdown(pair, state.last, snapshot, filename),
+      'text/markdown'
+    );
+    status.textContent = '已导出这道题的个人记录，含当前补充。';
+  };
+  return form;
+}
+
+/* Packed history can change the lesson without unloading the document. A cancelled
+   traversal leaves the original dialog and all unsaved text in place. */
+function protectWorking(modal) {
+  const controller = new AbortController();
+  const { signal } = controller;
+  const dirty = () => modal.open && unsavedWorking(modal);
+  const leave = () => !dirty() || confirm('还有未保存的推理，仍要离开吗？');
+  guardPanel(modal, (close) => {
+    if (leave()) close();
+  });
+  modal.addEventListener('close', () => controller.abort(), { once: true });
+  addEventListener(
+    'beforeunload',
+    (event) => {
+      if (!dirty()) return;
+      event.preventDefault();
+      event.returnValue = true;
+    },
+    { signal }
+  );
+  modal.addEventListener(
+    'click',
+    (event) => {
+      if (!event.target.closest('a') || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      if (!leave()) {
+        event.preventDefault();
+        event.stopPropagation();
+      } else if (dirty()) modal.close();
+    },
+    true
+  );
+
+  if (!ZHIXU.packed) return;
+  const original = history.state;
+  const entry = window.navigation?.currentEntry;
+  const guard = () => {
+    if (history.state?.zxEntry === original?.zxEntry || leave()) return true;
+    const jump = entry && entry.index - navigation.currentEntry.index;
+    if (jump) history.go(jump);
+    else history.pushState(original, '', location.href.split('#')[0]);
+    return false;
+  };
+  ZHIXU.allowTraversal = guard;
+  signal.addEventListener('abort', () => {
+    if (ZHIXU.allowTraversal === guard) ZHIXU.allowTraversal = null;
+  });
+}
+
+/* Retained personal notes remain available across dates and prompt revisions.
+   Only the learner's own text and a matching prompt belong in this view. */
+function showWorkingNotes(pairs) {
+  const body = h('div.zx-dialog-body');
+  const modal = panel('zx-dialog.zx-recall.zx-workings', '推理笔记', body);
+  modal.setAttribute('aria-label', '推理笔记');
+  modal.onclose = () => modal.remove();
+  const prompts = new Map(pairs.filter((p) => p.recall).map((p) => [p.recall.grade, p.recall.prompt]));
+  try {
+    const notes =
+      readStudy()
+        .workings?.filter((n) => n.before || n.after)
+        .reverse() || [];
+    body.append(
+      h(
+        'p.zx-recall-info',
+        null,
+        notes.length
+          ? '按最近保存的顺序排列。日期是开始推理的那天。重做前回看可能提示答案。'
+          : '在隔日练习里保存推理或补充后，就能在这里回看。'
+      )
+    );
+    for (const note of notes) {
+      const prompt = prompts.get(note.grade);
+      const save = h('button.zx-btn', { type: 'button' }, '导出这条笔记');
+      save.onclick = () =>
+        download('zhixu-note-' + note.grade + '-' + note.day + '.md', personalMarkdown(note, prompt), 'text/markdown');
+      body.append(
+        h(
+          'details.zx-recall-previous',
+          null,
+          h(
+            'summary',
+            null,
+            note.day,
+            ' · ',
+            prompt
+              ? [...prompt].slice(0, 26).join('') + ([...prompt].length > 26 ? '…' : '')
+              : '旧版练习 · ' + note.grade
+          ),
+          prompt && h('p.zx-recall-question', null, prompt),
+          workingText(note, true),
+          save
+        )
+      );
+    }
+  } catch {
+    body.replaceChildren(h('p', { role: 'alert' }, '推理笔记无法读取，请检查备份。'));
+  }
+  show(modal);
+}
+
 // —— practice.js ——
 /* Derive every comparison from the existing versioned journal. No parallel score or due-date store. */
 
@@ -5930,6 +6491,22 @@ function practiceList(state, history) {
 }
 
 /* A one-hop return link works across files and within a packed course. Accept only compiled routes. */
+function recallSource(pair, result) {
+  const link = h('a', { href: ZHIXU.url(pair.viaFile, pair.via) }, '回看「' + pair.title + '」');
+  link.onclick = (event) => {
+    if (event.ctrlKey || event.shiftKey || event.metaKey || event.altKey) return;
+    ZHIXU.write(returnKey, { recall: pair.recall.grade, at: result.at }, 'sessionStorage');
+  };
+  return link;
+}
+
+function takeReportReturn() {
+  const back = ZHIXU.read(returnKey, 'sessionStorage');
+  if (!back) return;
+  ZHIXU.write(returnKey, null, 'sessionStorage');
+  if (ZHIXU.anchor() === 'zx-recall' && back.report) return back;
+}
+
 function showReturn() {
   document.querySelector('.zx-back-to-task')?.remove();
   const hop = ZHIXU.read(returnKey, 'sessionStorage');
@@ -5937,6 +6514,19 @@ function showReturn() {
   ZHIXU.write(returnKey, null, 'sessionStorage');
   for (const pair of practicePairs) {
     if (pair.viaFile !== page.file || pair.via !== ZHIXU.anchor()) continue;
+    if (hop.recall && hop.recall === pair.recall?.grade) {
+      const back = h(
+        'a.zx-back-to-task',
+        { href: ZHIXU.url('index.html', 'zx-recall') },
+        '返回隔日练习 · ' + pair.decision
+      );
+      back.onclick = (event) => {
+        if (event.ctrlKey || event.shiftKey || event.metaKey || event.altKey) return;
+        ZHIXU.write(returnKey, { report: hop.recall, at: hop.at }, 'sessionStorage');
+      };
+      document.getElementById(pair.via)?.querySelector('h2')?.after(back);
+      return;
+    }
     const item = pair.tasks.find(
       (task) => task.file === hop.file && task.quiz === hop.quiz && task.version === hop.version
     );
@@ -6068,127 +6658,6 @@ function attachPractice(quizzes) {
   return refresh;
 }
 
-// —— recall-state.js ——
-/* Two selections share a reserved journal key. An outcome is committed before reasons are visible.
-   The prefix in given records practice (p) or a later local date (d). A dash means undecided. */
-
-const recallOptions = 'abcdef';
-function validDay(at) {
-  const time = Date.parse(at + 'T00:00:00Z');
-  return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === at;
-}
-
-function validPick(value, list) {
-  return value === '-' || (value?.length === 1 && recallOptions.slice(0, list.length).includes(value));
-}
-
-function parseRecall(last, item) {
-  if (!last?.given || !/^[dp]:[a-f-]{1,2}$/.test(last.given) || !validDay(last.at)) return;
-  const [mode, , answer, reason] = last.given;
-  if (!item) return { answer, reason, delayed: mode === 'd' };
-  if (!validPick(answer, item.choices) || (reason && !validPick(reason, item.reasons))) return;
-  const right = answer === item.answer && (!reason || reason === item.reason);
-  if (right ? !['correct', 'redo-correct'].includes(last.type) : last.type !== 'wrong') return;
-  return { answer, reason, delayed: mode === 'd', at: last.at, right };
-}
-
-function followsLock(result, lock) {
-  return lock && !lock.reason && lock.answer === result.answer && (!result.delayed || lock.delayed);
-}
-
-/* Called only after validating the general attempt schema. Check known editions against their actual
-   options and keys. A bounded history may start with a result whose lock has already been evicted. */
-function validRecallBackup(history, pairs) {
-  const definitions = new Map();
-  for (const pair of pairs) {
-    if (!pair.recall) continue;
-    const [source] = pair.tasks;
-    definitions.set(source.file + '#@recall:' + source.quiz, pair.recall);
-  }
-  for (const [file, entries] of Object.entries(history)) {
-    for (const [key, events] of Object.entries(entries)) {
-      if (!key.startsWith('@recall:')) continue;
-      const item = definitions.get(file + '#' + key);
-      const previous = new Map();
-      for (const event of events) {
-        if (event.id !== key.slice(8) || !['correct', 'redo-correct', 'wrong'].includes(event.type)) return false;
-        const current = item?.grade === event.version;
-        const result = parseRecall(event, current ? item : null);
-        if (!result) return false;
-        const lock = previous.get(event.version);
-        if (result.reason) {
-          if (lock ? !followsLock(result, lock) : events.filter((e) => e.version === event.version).length < MAX_EVENTS)
-            return false;
-        } else if (lock && !lock.reason) return false;
-        previous.set(event.version, result);
-      }
-    }
-  }
-  return true;
-}
-
-function recallState(pair, history, day) {
-  const item = pair.recall;
-  if (!item) return;
-  const dates = [];
-  for (const task of pair.tasks) {
-    const events = historyFor(history, task.file, task.quiz).filter((e) => e.version === task.grade);
-    const attempt = verdictOf(events);
-    if (!attempt?.given?.trim() || !validDay(attempt.at)) return;
-    dates.push(attempt.at);
-    const help = helpOf(events);
-    if (help && !validDay(help.at)) return;
-    if (help) dates.push(help.at);
-  }
-  const [source] = pair.tasks;
-  const target = {
-    file: source.file,
-    key: '@recall:' + source.quiz,
-    version: item.grade,
-    id: source.quiz,
-    // The author limit counts code points. The existing journal limit counts UTF-16 units.
-    stem: pair.decision.slice(0, 80).replace(/[\uD800-\uDBFF]$/, '')
-  };
-  const events = historyFor(history, target.file, target.key).filter((e) => e.version === item.grade);
-  const last = parseRecall(events.at(-1), item);
-  if (events.length && !last) return;
-  if (last?.reason) {
-    const lock = parseRecall(events.at(-2), item);
-    if (!followsLock(last, lock)) return;
-  }
-  const exposure = dates.sort().at(-1);
-  const pending = last && !last.reason;
-  const done = last?.delayed && last.reason && last.right;
-  const waiting = last?.reason && last.at >= day;
-  const delayed = pending ? last.delayed && exposure < last.at && last.at <= day : exposure < day;
-  const step = pending ? 'reason' : done || waiting ? 'report' : 'answer';
-  const mode = step === 'report' ? last.delayed : delayed;
-  const stamp = JSON.stringify([day, step, mode, exposure, events.at(-1)]);
-  return {
-    target,
-    step,
-    mode,
-    last,
-    previous: step === 'report' ? parseRecall(events.at(-3), item) : undefined,
-    done: Boolean(done),
-    stamp
-  };
-}
-
-/* Check against the latest local record under the reader's lock. Never advance from stale UI. */
-function chooseRecall(pair, history, day, stamp, pick) {
-  const state = recallState(pair, history, day);
-  if (!state || state.stamp !== stamp || state.step === 'report') return false;
-  const item = pair.recall;
-  const second = state.step === 'reason';
-  if (!validPick(pick, second ? item.reasons : item.choices)) return false;
-  const answer = second ? state.last.answer : pick;
-  const right = answer === item.answer && (!second || pick === item.reason);
-  const given = (state.mode ? 'd:' : 'p:') + answer + (second ? pick : '');
-  appendAttempt(history, state.target, day, right ? 'correct' : 'wrong', given);
-  return true;
-}
-
 // —— recall.js ——
 /* The shelf is a view of the course journal. It owns neither a schedule nor a separate score. */
 
@@ -6211,7 +6680,7 @@ function resultLines(label, list, selected, key) {
   );
 }
 
-function recallReport(pair, state) {
+function recallReport(pair, state, note) {
   const { last, previous } = state;
   const item = pair.recall;
   const outcome = last.answer === item.answer;
@@ -6230,16 +6699,22 @@ function recallReport(pair, state) {
     h('p.zx-recall-advice', null, advice),
     resultLines('结论', item.choices, last.answer, item.answer),
     resultLines('理由', item.reasons, last.reason, item.reason),
+    observation(item, last.reason),
+    workingText(note),
     previous?.reason &&
       h(
         'details.zx-recall-previous',
         null,
         h('summary', null, '对照上次的选择 · ', previous.at, previous.delayed ? ' 隔日' : ' 提前试做'),
         h('p', null, '上次结论「', pickText(item.choices, previous.answer), '」'),
-        h('p', null, '上次理由「', pickText(item.reasons, previous.reason), '」')
+        h('p', null, '上次理由「', pickText(item.reasons, previous.reason), '」'),
+        workingText(recallNote(pair, state.previousDay), true)
       ),
     h('p.zx-recall-explain', null, item.explanation),
-    h('a', { href: ZHIXU.url(pair.viaFile, pair.via) }, '回看「' + pair.title + '」'),
+    item.evidence && h('div.zx-recall-source', null, h('strong', null, '讲义原文'), h('p', null, item.evidence)),
+    recallSource(pair, last),
+    item.checks &&
+      (note === null ? h('p', { role: 'alert' }, '推理笔记无法读取，请检查备份。') : workingForm(pair, state, note)),
     h(
       'p.zx-recall-info',
       null,
@@ -6292,7 +6767,7 @@ function recallForm(pair, state, submit) {
     };
     let saved;
     try {
-      saved = navigator.locks ? await navigator.locks.request('zhixu:recall:' + course.id, commit) : commit();
+      saved = await recallLock(commit);
     } catch {
       saved = false;
     }
@@ -6322,6 +6797,7 @@ function recallShelf() {
     modal = panel('zx-dialog.zx-recall', '隔日练习', body);
     modal.setAttribute('aria-label', '隔日练习');
     const current = modal;
+    protectWorking(current);
     current.onclose = () => {
       current.remove();
       if (modal !== current) return;
@@ -6354,7 +6830,7 @@ function recallShelf() {
     subtitle.textContent = resume.length
       ? '结论已锁定，接着完成第二步。'
       : due.length
-        ? '先选结论，再选理由。做过的题会标为重做。'
+        ? '先想清依据，再选结论和理由。做过的题会标为重做。'
         : early.length
           ? '今天做过相关小测或看过帮助。提前试做会看到题目，隔天可重做。'
           : waiting
@@ -6376,6 +6852,15 @@ function recallShelf() {
     if (!modal?.open) return;
     const row = rows.find((x) => x.pair === active);
     if (!row || (!fromHere && stamp !== row.stamp)) {
+      if (unsavedWorking(body)) {
+        const field = body.querySelector('textarea');
+        const alert = h('p', { role: 'alert' }, '日期或作答记录已变化。请复制未保存的文字，关闭后从目录重新进入。');
+        field.readOnly = true;
+        body.replaceChildren(alert, h('div.zx-working', null, field));
+        field.focus();
+        field.select();
+        return;
+      }
       active = null;
       body.replaceChildren(h('p', { role: 'alert' }, '日期或作答记录已变化。请关闭后从目录重新进入。'));
       return;
@@ -6384,16 +6869,25 @@ function recallShelf() {
     stamp = row.stamp;
     const report = row.step === 'report';
     const mode = row.mode ? '隔日' : '提前试做';
-    const stage = report ? '核对两步' : row.step === 'reason' ? '2 / 2　选理由' : '1 / 2　选结论';
+    const note = recallNote(active, row.writtenOn);
+    const derive = row.step === 'answer' && active.recall.checks && note === undefined;
+    const stage = derive ? '独立推理' : report ? '核对两步' : row.step === 'reason' ? '2 / 2　选理由' : '1 / 2　选结论';
     const heading = h('h3', { tabindex: '-1' }, mode, ' · ', stage, row.step === 'answer' && row.last && ' · 重做');
     body.replaceChildren(
       heading,
       h('p.zx-recall-question', null, active.recall.prompt),
-      report ? recallReport(active, row) : recallForm(active, row, () => refresh(attempts(), true))
+      ...(!report && note === null ? [h('p', { role: 'alert' }, '推理笔记无法读取，仍可选择作答。')] : []),
+      ...(!report && note?.before ? [workingText(note)] : []),
+      report
+        ? recallReport(active, row, note)
+        : derive
+          ? workingForm(active, row, note, () => refresh(attempts(), true))
+          : recallForm(active, row, () => refresh(attempts(), true))
     );
     if (report) {
       const index = reports.findIndex((x) => x.pair === active);
       const go = (item) => {
+        if (unsavedWorking(body) && !confirm('还有未保存的推理，仍要离开吗？')) return;
         active = item.pair;
         refresh(attempts(), true);
       };
@@ -6416,7 +6910,14 @@ function recallShelf() {
     body.scrollTop = 0;
     heading.focus({ preventScroll: true });
   }
-  return { el, refresh };
+  function resume() {
+    const back = takeReportReturn();
+    if (!back) return;
+    const pair = recallPairs.find((p) => p.recall.grade === back.report);
+    const state = pair && recallState(pair, attempts(), today());
+    if (state?.step === 'report' && state.last.at === back.at) open(pair);
+  }
+  return { el, refresh, resume };
 }
 
 // —— home.js ——
@@ -6514,6 +7015,7 @@ function renderHome() {
 
   return () => {
     arrive();
+    shelf.resume();
     addEventListener('hashchange', arrive, { signal: pageSignal() });
   };
 }
@@ -8568,118 +9070,6 @@ function enableFigureQuotes(add) {
   );
 }
 
-// —— study-data.js ——
-/* The course travels without this private notebook. Review cards and attempts have independent version keys. */
-
-const STUDY_KEY = 'zhixu:study:1:' + course.id;
-const studyModes = {
-  hint: '只提示下一步',
-  check: '检查我的推理',
-  explain: '解释这处疑问',
-  vary: '换条件出一道题'
-};
-const emptyQuestion = () => ({ refs: [], question: '', mode: 'hint', reply: '' });
-
-const within = (v, limit) => typeof v === 'string' && v.length <= limit;
-const validExcerpt = (r) =>
-  r &&
-  typeof r.file === 'string' &&
-  /^[a-z0-9][a-z0-9-]*\.html$/.test(r.file) &&
-  within(r.anchor, 250) &&
-  /^(?:[a-z][a-z0-9-]*)?$/.test(r.anchor) &&
-  within(r.version, 16) &&
-  /^(?:[a-f0-9]{16})?$/.test(r.version) &&
-  within(r.text, 2000) &&
-  !!r.text.trim() &&
-  typeof r.figure === 'boolean' &&
-  (r.figure || (Number.isInteger(r.position) && r.position >= -1 && within(r.fingerprint, 12))) &&
-  within(r.quiz, 250) &&
-  /^[a-z0-9-]*$/.test(r.quiz);
-
-function isQuestion(q) {
-  return (
-    q &&
-    Array.isArray(q.refs) &&
-    q.refs.length <= 8 &&
-    q.refs.every(validExcerpt) &&
-    within(q.question, 2000) &&
-    within(q.reply, 8000) &&
-    typeof q.mode === 'string' &&
-    Object.hasOwn(studyModes, q.mode)
-  );
-}
-
-function isStudy(data) {
-  return (
-    !!data &&
-    isQuestion(data.draft) &&
-    Array.isArray(data.cards) &&
-    new Set(data.cards.map((c) => c?.id)).size === data.cards.length &&
-    data.cards.every(
-      (c) =>
-        isQuestion(c) &&
-        c.refs.length &&
-        within(c.id, 32) &&
-        /^[a-f0-9]{32}$/.test(c.id) &&
-        within(c.day, 10) &&
-        /^\d{4}-\d\d-\d\d$/.test(c.day) &&
-        within(c.retry, 2000)
-    )
-  );
-}
-
-function readStudy() {
-  const data = JSON.parse(localStorage.getItem(STUDY_KEY));
-  if (data === null || data === undefined) return { draft: emptyQuestion(), cards: [] };
-  if (!isStudy(data)) throw new Error('Invalid study record');
-  return data;
-}
-
-const saveStudy = (data) => ZHIXU.write(STUDY_KEY, data);
-
-function questionCard(draft) {
-  return { ...draft, id: annotationId(), day: today(), retry: '' };
-}
-
-/* This allowlist is also the preview. No neighboring text, private revisions, local keys or earlier replies. */
-function studyPrompt(draft) {
-  const parts = draft.refs.map(({ text }, index) => '[' + (index + 1) + '] ' + text);
-  return [studyModes[draft.mode], ...parts, draft.question.trim()].filter(Boolean).join('\n\n');
-}
-
-function studyMarkdown(card) {
-  const block = (text) =>
-    text
-      .split(/\r\n?|\n/)
-      .map((line) => '    ' + line)
-      .join('\n');
-  const header = [
-    '---',
-    'zhixu_course: ' + JSON.stringify(course.id),
-    'zhixu_card: ' + JSON.stringify(card.id),
-    'date: ' + card.day,
-    '---'
-  ].join('\n');
-  const body = [header, '# ' + studyModes[card.mode], block(card.question)];
-  for (const [i, r] of card.refs.entries()) {
-    body.push(
-      '## ' +
-        (i + 1) +
-        ' · [' +
-        r.file +
-        '](./' +
-        r.file +
-        (r.anchor ? '#' + r.anchor : '') +
-        ') · ' +
-        (r.version || '旧版'),
-      block(r.text)
-    );
-  }
-  if (card.reply) body.push('## 参考回复', block(card.reply));
-  if (card.retry) body.push('## 我的重做', block(card.retry));
-  return body.join('\n\n') + '\n';
-}
-
 // —— study.js ——
 /* A reader can gather evidence, leave a question, and attempt it again without seeing the prior explanation. */
 
@@ -9273,10 +9663,11 @@ function setupSettings() {
           null,
           action('导出备份', () => runTransfer(backup)),
           action('从备份恢复', () => picker.click()),
+          action('推理笔记', () => showWorkingNotes(practicePairs)),
           action('清除学习记录', () => runTransfer(clear)),
           picker,
           status,
-          h('p.zx-study-note', null, '备份含本课进度、小测、笔记、批注、个人改写和研读卡。请私密保存。')
+          h('p.zx-study-note', null, '备份含本课进度、小测、推理笔记、讲次笔记、批注、个人改写和研读卡。请私密保存。')
         )
       ),
       h(
@@ -9346,7 +9737,9 @@ function summarize(data) {
     count(data.record.quiz) +
     ' 题、复习卡 ' +
     data.study.cards.length +
-    ' 张'
+    ' 张、推理笔记 ' +
+    (data.study.workings || []).filter((note) => note.before || note.after).length +
+    ' 条'
   );
 }
 
@@ -9434,7 +9827,7 @@ async function restore(text) {
 }
 
 async function clear() {
-  if (!confirm('清除本课进度、小测、讲次笔记和研读记录？批注和个人改写单独保留。操作无法撤销。')) return '';
+  if (!confirm('清除本课进度、小测、推理笔记、讲次笔记和研读记录？批注和个人改写单独保留。操作无法撤销。')) return '';
   if (!(await beforeNoteRecordChange())) return '请先处理未保存的笔记。';
   return applyLearning(learningSnapshot(), {
     record: filled(null),

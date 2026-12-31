@@ -104,6 +104,7 @@ export function renderHome() {
 
   return () => {
     arrive();
+    shelf.resume();
     addEventListener('hashchange', arrive, { signal: pageSignal() });
   };
 }

@@ -24,6 +24,8 @@ For a likely misapplication, write the tempting shortcut privately. Construct tw
 
 When a later decision matters, use *Delayed practice* to move the distinction into a new setting. State all the givens there. Derive one outcome and one reason separately. Check each with a counterexample to the closest alternative. Keep the reason valid even if the reader picked the wrong result. Inspect option lengths and overlaps for guessing cues. A learner who was right for the wrong reason needs to see the step that rules out that reason.
 
+For a difficult distinction, try the question with both lists covered. Keep it solvable that way. For each wrong rule construct a small legal case where the rule fails. Show the first conflicting observation. For the valid rule change one condition and check the consequence. Use an exact quotation from the teaching section to connect the cases. Identify what follows only from the new problem. Add these optional checks when they teach something beyond the shared explanation. A choice alone cannot tell you why someone made it.
+
 ## Pick the checks the subject calls for
 
 | If the reader must… | Make the hard part visible |

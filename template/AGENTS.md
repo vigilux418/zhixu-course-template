@@ -385,12 +385,26 @@ Place this optional sibling directly in `main` or a top-level section of the **f
     <li>The last observed price above budget is still a candidate.</li>
   </ol>
   <p class="explain">Shelf 3 qualifies. Shelf 6 and all later shelves are too expensive. On shelves 4 and 5 try the prices (6,6), (5,6) or (5,5). These give last affordable shelves 3, 4 and 5. A price can stay the same, so finding $5 once does not settle the question.</p>
+  <p class="evidence">Consecutive values can be equal.</p>
+  <ul class="checks">
+    <li>Slide the first price above $5 from shelf 4 to 5 to 6. The last affordable shelf moves from 3 to 4 to 5.</li>
+    <li>Set shelves 3 through 6 to $5, $5, $5, $7. The prices never fall, yet the first two steps are flat.</li>
+    <li>Try paying for shelf 6. Its $7 price leaves you $2 short. Observing the price does not make it affordable.</li>
+  </ul>
 </div>
 ```
 
 Use exactly these elements and attributes with plain text inside `p` and `li`. No nested markup or comments. Each list has 2–6 distinct choices of at most 240 characters. Use one lowercase letter per key in list order. Keep the question within 480 characters and feedback within 720. The reader adds its own undecided option. The compiler normalizes whitespace and Unicode NFC. Avoid references to option letters, wording copied across tiers, answer-length cues and alternatives that differ only in typography.
 
 The reader offers the exercise from the contents after both paired submissions. A later local date than the latest paired submissions and tracked help qualifies. Same-day work is a preview. The learner locks the outcome before seeing reasons. A return after a preview or an error uses the **same** problem. Both selections must be correct on a delayed try to retire it. No points enter the lesson total. Never describe a published task as an unseen test.
+
+#### Let readers test their own reasoning
+
+The last two elements in the example, `p.evidence` and `ul.checks`, are optional as a pair. Include them for a difficult decision that readers can solve without either list. The example assumes a direct paragraph in `01-order.html#discard` that explains nondecreasing order and includes “Consecutive values can be equal.”
+
+- Quote 1–240 code points from one eligible text run in a direct `p` of the section named by `data-revisit`. The phrase must occur exactly once among eligible runs after whitespace normalization and NFC. The paragraph and nested `strong`, `em`, `mark`, `code`, `kbd` and `dfn` may carry only `id`, `lang` and `data-def`. Other nodes, including links and formulas, split the runs. This check verifies the text. Read it in context to assess its relevance.
+- Match each `li` to a **reason**, in order. Give a distinct plain-text check of 1–240 code points. Use a counterexample to locate a false inference or trace a correct rule on a second case. The undecided route uses the valid rule's check. Never assume a reason selection diagnoses a particular belief. Reserve `evidence` and `checks` for this declaration.
+- Readers can save an initial explanation or skip before seeing the lists. Their words stay separate from grades and model requests. After both decisions they can verify the observation, read the general solution and quotation, revisit the section and record a revision. Corrections and quotations can change without changing scores. Run the independent review again when editing these fields.
 
 ### 5.13 Step-by-step demonstrations
 
@@ -472,6 +486,8 @@ Run these commands from the course root. Use the same lesson filters throughout 
 
 ```sh
 node template/tools/zx.js audit
+node template/tools/zx.js review --examples --derive > ../derivations.json
+# Record open solutions before releasing options.
 node template/tools/zx.js review --examples --first > ../outcomes.json
 # Freeze the first choices before releasing the reasons.
 node template/tools/zx.js review --examples > ../questions.json
@@ -481,7 +497,7 @@ node template/tools/zx.js audit --against ../before.json
 ```
 
 1. Use the Q numbers from `audit` to locate the source for `review --examples`. Give a fresh solver the questions and the minimum referenced facts. Check `needsContext`, especially `section` for shared givens. Supply neutral copies of figures, table headings, units and prerequisites. Keep keys, filenames, titles and editorial notes private. Inspect for answers embedded in prose.
-2. A `div.example` with a prompt followed by a single direct `details.answer` can join quizzes in the packet. Disclosures including summaries, text after the answer and nested solutions are withheld. `manualExamples` counts examples without a usable split. `manualQuizzes` flags quizzes withheld due to hidden context, nesting or an empty extraction. Use the map to review these and any trailing content. Inspect these, standalone proof disclosures, unmarked exercises and any omitted content separately. Plain `review` includes quizzes and delayed questions. The latter carry `kind: "recall"`. For these items, first send just their entries from the `--first` packet. Keep related practice items apart until both selections are frozen. Check the edition and numbering across all three packets. Confirm that one and only one reason works. Record a counterexample to every alternative. The keyed entry uses the source quiz ID with a separate `reason` key.
+2. A `div.example` with a prompt followed by a single direct `details.answer` can join quizzes in the packet. Disclosures including summaries, text after the answer and nested solutions are withheld. `manualExamples` counts examples without a usable split. `manualQuizzes` flags quizzes withheld due to hidden context, nesting or an empty extraction. Use the map to review these and any trailing content. Inspect these, standalone proof disclosures, unmarked exercises and any omitted content separately. Plain `review` includes quizzes and delayed questions. The latter carry `kind: "recall"`. For these items, start with `--derive`, which contains only delayed prompts, numbers, kind and context flags. Check that the givens determine a result before showing options. Then send just their entries from the `--first` packet. Keep related practice items apart until both selections are frozen. Check the edition and numbering across all four packets. Confirm that one and only one reason works. Record a counterexample to every alternative. The keyed entry uses the source quiz ID with a separate `reason` key. Check optional `evidence` against `evidenceSource`. Verify every entry in `checks` against the reason at that position, especially after reordering.
 3. Require a justification for each clause of each choice. Accept the possibility of no valid option or several defensible answers. Then compare editions, numbering, text, reasoning, hints and keys. Recheck the full solution including images in the source. A change to the selected source invalidates the packet. Check external evidence and media separately. Retest the failure and a nearby case.
 4. Compare against a full pre-edit `audit --json`. Lost course identity, files, anchors, quiz keys or delayed questions return exit code 1. Inspect `reread` for changed lessons and `regrade` for changed answers or options under an existing key. Preserve an implicit key as an explicit ID when rewording the same problem. Give a different task a new ID. The check cannot prove that arbitrary paragraph annotations still match or that a destination still teaches the right thing.
 
@@ -497,4 +513,4 @@ Run a full `build`. Resolve all errors. Use `look`, inspect the figures and any 
 - To publish editable diagram sources, add an explicit `data-source="visuals/name.json"` to the figure and keep its reviewed inputs in the allowed directories. Rebuild interactive figures before publishing. Use `data-source="inline"` for a hand-drawn static figure. Otherwise the inline rendering travels without a separate specification. Never put private notes or secrets in published sources.
 - Extract the archive in a fresh directory and test entry, reference jumps, a quiz and a rebuild before delivery. A new course inherits the bundled tools. Keep credentials outside the course. [Study cards and optional AI](TUTOR.md) describes the explicit opt-in workflow.
 
-The current backup can restore legacy reading records. Import legacy annotation JSON separately through the notebook. Restoring a full backup replaces local reading history and study cards and merges only new annotations and revisions. Save a separate copy of current data first. A companion origin or new browser profile may have separate storage.
+The current backup can restore legacy reading records. Import legacy annotation JSON separately through the notebook. Restoring a full backup replaces local reading history, reasoning notes and study cards and merges only new annotations and revisions. Save a separate copy of current data first. A companion origin or new browser profile may have separate storage.

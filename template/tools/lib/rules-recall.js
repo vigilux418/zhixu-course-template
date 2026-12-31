@@ -1,6 +1,6 @@
 'use strict';
 /* A delayed question has two independent lists. Compile the exact text once for the reader and blind review. */
-const { attr, collapse, hasClass, isText, significantChildren, textOf } = require('./dom');
+const { attr, childElements, collapse, hasClass, isText, significantChildren, textOf } = require('./dom');
 const { gradingVersion, quizVersion } = require('./lesson');
 
 // Preserve glyph variants for display. They cannot distinguish alternatives or make a blank label usable.
@@ -23,6 +23,24 @@ function options(list) {
   if (labels.every(Boolean) && new Set(labels.map(visibleText)).size === labels.length) return labels;
 }
 
+// The separator cannot occur in plain(). A quote may span emphasis but cannot join
+// words separated by a formula, link, hidden span, paragraph boundary or widget.
+function quoteText(node) {
+  if (isText(node)) return node.value;
+  if (!['p', 'strong', 'em', 'mark', 'code', 'kbd', 'dfn'].includes(node.name)) return '\0';
+  if (node.attrs.some(({ name }) => !['id', 'lang', 'data-def'].includes(name))) return '\0';
+  return node.children.map(quoteText).join('');
+}
+
+function uniqueEvidence(section, excerpt) {
+  const paragraphs = childElements(section).filter((child) => child.name === 'p');
+  const prose = collapse(paragraphs.map(quoteText).join('\0')).normalize('NFC');
+  const first = prose.indexOf(excerpt);
+  return first !== -1 && first === prose.lastIndexOf(excerpt);
+}
+
+const onlyClass = (node, name, role) => node.name === name && node.attrs.length === 1 && attr(node, 'class') === role;
+
 function compile(node, lesson, lessons, routes, report) {
   const error = (message) => report.error(node, 'quiz/recall', message);
   if (
@@ -39,20 +57,21 @@ function compile(node, lesson, lessons, routes, report) {
   if (node.children.some((part) => part.type === 'comment' || part.children?.some((child) => child.type === 'comment')))
     return error('Keep comments outside the recall declaration.');
   const parts = significantChildren(node);
-  const [stem, first, second, feedback] = parts;
+  const [stem, first, second, feedback, quote, list] = parts;
   if (
-    parts.length !== 4 ||
+    ![4, 6].includes(parts.length) ||
     stem.name !== 'p' ||
     first.name !== 'ol' ||
     second.name !== 'ol' ||
-    feedback.name !== 'p' ||
     stem.attrs.length ||
     first.attrs.length ||
     second.attrs.length ||
-    feedback.attrs.length !== 1 ||
-    attr(feedback, 'class') !== 'explain'
+    !onlyClass(feedback, 'p', 'explain') ||
+    (quote && (!onlyClass(quote, 'p', 'evidence') || !onlyClass(list, 'ul', 'checks')))
   )
-    return error('Use exactly p, ol, ol and p.explain in order. Do not add other attributes.');
+    return error(
+      'Use p, ol, ol and p.explain, optionally followed by p.evidence and ul.checks. Omit other attributes.'
+    );
   const prompt = plain(stem, 480);
   const explanation = plain(feedback, 720);
   if (!prompt || !explanation)
@@ -73,11 +92,29 @@ function compile(node, lesson, lessons, routes, report) {
   if (node.attrs.length !== 5)
     return error('Only class, hidden, data-for, data-answer and data-reason are allowed on div.recall.');
 
+  let guidance, context;
+  if (quote) {
+    const evidence = plain(quote, 240);
+    const checks = options(list);
+    const prior = lessons.get(pair.viaFile);
+    const section = prior.ids.get(pair.via);
+    if (!evidence || !uniqueEvidence(section, evidence))
+      return error('Quote 1–240 characters found exactly once in the direct paragraphs of the data-revisit section.');
+    if (checks?.length !== reasons.length)
+      return error('Give each reason a distinct plain-text li check of 1–240 characters in the same order.');
+    guidance = { evidence, checks };
+    // Keep source context private. It affects filtered review editions, never the learner's grade.
+    context = {
+      evidenceSource: pair.viaFile + '#' + pair.via,
+      evidenceContext: prior.source.slice(section.offset, section.contentEnd)
+    };
+  }
+
   const endpoint = (file, id) => [file, id, quizVersion(lessons.get(file).ids.get(id))];
   const task = { prompt, choices, reasons, answer, reason };
   const grade = gradingVersion(['recall', endpoint(lesson.file, pair.from), endpoint(pair.toFile, pair.to), task]);
-  pair.recall = { ...task, explanation, grade };
-  (lesson.recalls ??= new Map()).set(node, pair.recall);
+  pair.recall = { ...task, explanation, grade, ...guidance };
+  (lesson.recalls ??= new Map()).set(node, { ...pair.recall, ...context });
 }
 
 function checkRecalls(lesson, lessons, report) {

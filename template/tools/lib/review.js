@@ -145,6 +145,8 @@ function reviewPacket(lessons, withKey = false, examples = false) {
         needsContext
       };
       if (reasons) hash.update(parts.grade);
+      const { evidence, checks, evidenceSource, evidenceContext } = parts;
+      if (evidence) hash.update(JSON.stringify([evidenceSource, evidenceContext]));
       hash.update(JSON.stringify(question));
       if (withKey) {
         const location = [lesson.file, anchorOf(node)].filter(Boolean).join('#');
@@ -154,6 +156,7 @@ function reviewPacket(lessons, withKey = false, examples = false) {
           id: reasons ? attr(node, 'data-for') : attr(node, 'id') || null,
           answer: kind === 'example' ? null : (attr(node, 'data-answer') ?? null),
           ...(reasons && { reason: parts.reason }),
+          ...(evidence && { evidence, checks, evidenceSource }),
           hint: reasons ? '' : extract(hints, new Set(), true),
           explanation: reasons ? parts.explanation : extract(solution, new Set(), true)
         };

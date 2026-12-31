@@ -5,7 +5,7 @@ description: Create or revise offline Zhixu courses, lessons and worked tutorial
 
 # Zhixu course author
 
-Start with the requested deliverable, language and learner. Honor a request for only a hint, an excerpt, an outline or a review. Do not expand a small task into a course build. For writing, follow the [editorial prompt](references/author-prompt.md). For existing Zhixu courses, use their own `template/AGENTS.md` for markup and supported commands. The 6.7 template carries the same instructions in `template/teaching.md`. An older install may lack some commands. Keep the checks manual there.
+Start with the requested deliverable, language and learner. Honor a request for only a hint, an excerpt, an outline or a review. Do not expand a small task into a course build. For writing, follow the [editorial prompt](references/author-prompt.md). For existing Zhixu courses, use their own `template/AGENTS.md` for markup and supported commands. The current template carries the same instructions in `template/teaching.md`. An older install may lack some commands. Keep the checks manual there.
 
 ## Prepare
 
@@ -19,7 +19,7 @@ Follow the editorial prompt at the appropriate scale. Give each diagram a questi
 
 ## Independently check
 
-1. Run `build`. Have a fresh reader reconstruct intermediate steps from earlier, visible premises only. Ask where they first had to supply a missing rule. Use `check --json` for structured diagnostics. For a question set, run `node template/tools/zx.js review --examples` and keep the JSON outside the lesson directory. Give a fresh solver the questions and referenced materials only. Supply missing context, including every flagged graphic or table. Ask the solver to identify missing assumptions before solving. If the command is unavailable, extract the questions manually.
+1. Run `build`. Have a fresh reader reconstruct intermediate steps from earlier, visible premises only. Ask where they first had to supply a missing rule. Use `check --json` for structured diagnostics. For delayed items, first freeze a solution from `review --examples --derive` and a conclusion from `review --examples --first` before releasing reasons. For a question set, run `node template/tools/zx.js review --examples` and keep the JSON outside the lesson directory. Give a fresh solver the questions and referenced materials only. Supply missing context, including every flagged graphic or table. Ask the solver to identify missing assumptions before solving. If the command is unavailable, extract the questions manually.
 2. Check every option clause and allow no valid answer. Cover manually flagged examples, ordinary proof disclosures and exercises in prose separately. After recording the attempt, run `review --examples --key`. Verify identical edition, numbering, question text and options. Reconcile disagreements from the governing evidence. Do not silently trust a printed answer or the majority of candidate answers. See the [review checklist](references/independent-review.md).
 3. Review the rendered layout with `look`. When requested, `pack` and open the actual exported file offline. Exercise a diagram, an answer, a link and a recovery path. Recheck the affected case and a near neighbor after corrections. Never represent automated validation as teacher approval.
 4. Deliver the requested material with paths, evidence, verified scope and any remaining uncertainties. Exclude private notes and review packets from public files.

@@ -11,6 +11,7 @@ import { emptyQuestion, isStudy, readStudy, saveStudy } from './study-data.js';
 /* Reader preferences, keyboard shortcuts and local backup management. */
 
 import { download, h, root, today } from './dom.js';
+import { showWorkingNotes } from './working-view.js';
 import { practicePairs } from './practice.js';
 import { validRecallBackup } from './recall-state.js';
 import { course } from './course.js';
@@ -186,10 +187,11 @@ export function setupSettings() {
           null,
           action('导出备份', () => runTransfer(backup)),
           action('从备份恢复', () => picker.click()),
+          action('推理笔记', () => showWorkingNotes(practicePairs)),
           action('清除学习记录', () => runTransfer(clear)),
           picker,
           status,
-          h('p.zx-study-note', null, '备份含本课进度、小测、笔记、批注、个人改写和研读卡。请私密保存。')
+          h('p.zx-study-note', null, '备份含本课进度、小测、推理笔记、讲次笔记、批注、个人改写和研读卡。请私密保存。')
         )
       ),
       h(
@@ -259,7 +261,9 @@ function summarize(data) {
     count(data.record.quiz) +
     ' 题、复习卡 ' +
     data.study.cards.length +
-    ' 张'
+    ' 张、推理笔记 ' +
+    (data.study.workings || []).filter((note) => note.before || note.after).length +
+    ' 条'
   );
 }
 
@@ -347,7 +351,7 @@ async function restore(text) {
 }
 
 async function clear() {
-  if (!confirm('清除本课进度、小测、讲次笔记和研读记录？批注和个人改写单独保留。操作无法撤销。')) return '';
+  if (!confirm('清除本课进度、小测、推理笔记、讲次笔记和研读记录？批注和个人改写单独保留。操作无法撤销。')) return '';
   if (!(await beforeNoteRecordChange())) return '请先处理未保存的笔记。';
   return applyLearning(learningSnapshot(), {
     record: filled(null),

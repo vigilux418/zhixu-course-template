@@ -33,6 +33,8 @@ const CLASSES = new Set([
   'example',
   'quiz',
   'recall',
+  'evidence',
+  'checks',
   'hint',
   'explain',
   'stepper',
@@ -88,6 +90,12 @@ function closestClass(name) {
 function checkClasses(element, report) {
   const callout = hasClass(element, 'callout');
   for (const name of classesOf(element)) {
+    if (
+      ['evidence', 'checks'].includes(name) &&
+      (element.parent.name !== 'div' || !hasClass(element.parent, 'recall'))
+    ) {
+      report.error(element, 'quiz/recall', 'Keep p.evidence and ul.checks together inside a hidden div.recall.');
+    }
     if (!CLASSES.has(name) && !callout) {
       const hint = closestClass(name);
       const advice = hint ? `. Did you mean ${hint}?` : '. Use a documented class.';

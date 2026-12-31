@@ -24,8 +24,8 @@ const DEFAULT_PORT = 4173;
 const INDENT = ' '.repeat(2);
 const COMMAND_HELP = [
   [
-    'review [lesson...] [--examples] [--first | --key]',
-    'Export quizzes and delayed questions. Withhold reason choices with --first. Use --key after solving.'
+    'review [lesson...] [--examples] [--derive | --first | --key]',
+    'Use --derive for delayed prompts alone, --first to hide reasons and --key after solving.'
   ],
   ['build [lesson...]', 'Validate lessons, escape code and math, then generate index.html and course/data.js.'],
   ['check [--json]', 'Validate without writing files. Use --json for machine-readable results.'],
@@ -145,11 +145,18 @@ function runReview(args) {
   const withKey = takeFlag(args, '--key');
   const examples = takeFlag(args, '--examples');
   const first = takeFlag(args, '--first');
-  if (first && withKey) throw new UsageError('Use --first before solving and --key only after both selections.');
+  const derive = takeFlag(args, '--derive');
+  if ([derive, first, withKey].filter(Boolean).length > 1)
+    throw new UsageError('Choose only one of --derive, --first and --key.');
   const scope = selectedLessons(args);
   if (!scope) return 1;
   const packet = require('./lib/review').reviewPacket(scope.selected, withKey, examples);
-  if (first) {
+  if (derive) {
+    packet.mode = 'derive';
+    packet.questions = packet.questions
+      .filter((item) => item.kind === 'recall')
+      .map(({ number, kind, prompt, needsContext }) => ({ number, kind, prompt, needsContext }));
+  } else if (first) {
     packet.mode = 'first';
     for (const question of packet.questions) delete question.reasons;
   }

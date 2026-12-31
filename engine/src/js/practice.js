@@ -88,6 +88,22 @@ export function practiceList(state, history) {
 }
 
 /* A one-hop return link works across files and within a packed course. Accept only compiled routes. */
+export function recallSource(pair, result) {
+  const link = h('a', { href: ZHIXU.url(pair.viaFile, pair.via) }, '回看「' + pair.title + '」');
+  link.onclick = (event) => {
+    if (event.ctrlKey || event.shiftKey || event.metaKey || event.altKey) return;
+    ZHIXU.write(returnKey, { recall: pair.recall.grade, at: result.at }, 'sessionStorage');
+  };
+  return link;
+}
+
+export function takeReportReturn() {
+  const back = ZHIXU.read(returnKey, 'sessionStorage');
+  if (!back) return;
+  ZHIXU.write(returnKey, null, 'sessionStorage');
+  if (ZHIXU.anchor() === 'zx-recall' && back.report) return back;
+}
+
 function showReturn() {
   document.querySelector('.zx-back-to-task')?.remove();
   const hop = ZHIXU.read(returnKey, 'sessionStorage');
@@ -95,6 +111,19 @@ function showReturn() {
   ZHIXU.write(returnKey, null, 'sessionStorage');
   for (const pair of practicePairs) {
     if (pair.viaFile !== page.file || pair.via !== ZHIXU.anchor()) continue;
+    if (hop.recall && hop.recall === pair.recall?.grade) {
+      const back = h(
+        'a.zx-back-to-task',
+        { href: ZHIXU.url('index.html', 'zx-recall') },
+        '返回隔日练习 · ' + pair.decision
+      );
+      back.onclick = (event) => {
+        if (event.ctrlKey || event.shiftKey || event.metaKey || event.altKey) return;
+        ZHIXU.write(returnKey, { report: hop.recall, at: hop.at }, 'sessionStorage');
+      };
+      document.getElementById(pair.via)?.querySelector('h2')?.after(back);
+      return;
+    }
     const item = pair.tasks.find(
       (task) => task.file === hop.file && task.quiz === hop.quiz && task.version === hop.version
     );

@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { lib, fragmentPage, makeCourse, problemsOf } = require('./helpers');
+const { lib, fragmentPage, makeCourse, problemsOf, runCli } = require('./helpers');
 
 const fields =
   'data-transfer="b.html#next" data-revisit="a.html#part" data-decision="Choose   a side" data-contrast="Reverse the inequality."';
@@ -119,6 +119,62 @@ test('The reader and blind solver receive the same two lists. The hidden exercis
     points.filter((p) => ['quiz', 'recall'].includes(p.kind)).map((p) => p.note),
     ['Q1 for #first', 'Q2']
   );
+});
+
+const evidence = '<p class="evidence">Adjacent cafés</p>';
+const checks = '<ul class="checks"><li>Trace each link.</li><li>The last café has no successor.</li></ul>';
+const guided = (tail) => recall.replace('</div>', tail + '</div>');
+
+test('Derivation withholds all choices. Only keyed review cites the checked passage, even across lessons.', () => {
+  const prepare = (prose, item = guided(evidence + checks)) =>
+    makeCourse({
+      'a.html': fragmentPage(`<p>Adjacent   <strong>cafe&#x301;s</strong> ${prose}</p>`),
+      'b.html': fragmentPage(source.replace('b.html#next', 'c.html#next') + item),
+      'c.html': fragmentPage(target)
+    });
+  const root = prepare('share a link.');
+  const packet = (dir, key) => lib('review').reviewPacket(lib('check').checkCourse(dir).lessons.slice(1), key, true);
+  const keyed = packet(root, true);
+  const { key, number, kind, prompt, needsContext } = keyed.questions[1];
+  assert.deepEqual(key.checks, ['Trace each link.', 'The last café has no successor.']);
+  assert.equal(key.evidence, 'Adjacent cafés');
+  assert.equal(key.evidenceSource, 'a.html#part');
+  assert.notEqual(keyed.edition, packet(prepare('share a road.'), true).edition);
+  const blind = packet(root, false);
+  assert.equal(blind.edition, keyed.edition);
+  assert.doesNotMatch(JSON.stringify(blind), /café|Trace|a\.html|evidence|checks/);
+  const derived = JSON.parse(runCli(root, 'review', 'b', 'c', '--examples', '--derive').stdout);
+  assert.equal(derived.mode, 'derive');
+  assert.equal(derived.edition, keyed.edition);
+  assert.deepEqual(derived.questions, [{ number, kind, prompt, needsContext }]);
+  assert.equal(runCli(root, 'review', '--derive', '--key').status, 2);
+  const read = (dir) => lib('lesson').lessonEntry(lib('check').checkCourse(dir).lessons[1]);
+  const current = read(root);
+  const previous = read(prepare('share a link.', recall));
+  assert.equal(current.sourceVersion, previous.sourceVersion);
+  assert.deepEqual(current.transfers[0].recall, {
+    ...previous.transfers[0].recall,
+    evidence: key.evidence,
+    checks: key.checks
+  });
+});
+
+test('Recall guidance rejects missing, ambiguous or concealed evidence and mismatched checks', () => {
+  const quote = '<p>Adjacent cafés</p>';
+  for (const [prose, tail = evidence + checks] of [
+    [quote + quote],
+    ['<p hidden>Adjacent cafés</p>'],
+    ['<div>' + quote + '</div>'],
+    ['<p>Adjacent <em aria-hidden="true">cafés</em></p>'],
+    ['<p>Adjacent <span class="math">x</span> cafés</p>'],
+    [quote, checks],
+    [quote, evidence],
+    [quote, evidence + checks.replace('<li>', '<li hidden>')],
+    [quote, evidence + checks.replace('<li>Trace each link.</li>', '')],
+    [quote, evidence + checks.replace('Trace each link.', 'The last café has no successor.')]
+  ]) {
+    assert.ok(problemsOf(pages(prose + source + guided(tail), target)).some((p) => p.rule === 'quiz/recall'));
+  }
 });
 
 test('Recall follows both grading versions and the new decision and reason, independently of feedback', () => {

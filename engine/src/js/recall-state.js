@@ -99,6 +99,8 @@ export function recallState(pair, history, day) {
     step,
     mode,
     last,
+    writtenOn: step === 'report' ? events.at(-2).at : pending ? last.at : day,
+    previousDay: step === 'report' ? events.at(-4)?.at : undefined,
     previous: step === 'report' ? parseRecall(events.at(-3), item) : undefined,
     done: Boolean(done),
     stamp

@@ -400,3 +400,28 @@ test('A later decision needs both current submissions and a saved first selectio
   tasks[0].grade = pair.recall.grade;
   assert.equal(read(tomorrow), undefined);
 });
+
+test('Open explanations retain four dates per version and a revision cannot replace the first account', async () => {
+  const { validWorkings, writeWorking, workingOn, reasonCheck } = await load('reasoning');
+  const book = {};
+  const grade = 'g1-0123456789abcdef';
+  const earlier = 'g1-1111111111111111';
+  const date = (i) => '2028-02-0' + i;
+  for (let i = 1; i <= 5; i++) assert.ok(writeWorking(book, grade, date(i), undefined, 'first'));
+  assert.ok(writeWorking(book, earlier, date(5), undefined, 'old'));
+  assert.equal(workingOn(book, grade, date(1)), undefined);
+  const note = workingOn(book, grade, date(5));
+  assert.ok(writeWorking(book, grade, date(5), note, 'second', true));
+  assert.ok(!writeWorking(book, grade, date(5), note, 'stale', true));
+  assert.deepEqual(workingOn(book, grade, date(5)), { ...note, after: 'second' });
+  assert.equal(workingOn(book, earlier, date(5)).before, 'old');
+  assert.ok(validWorkings(book.workings));
+  assert.ok(!validWorkings([...book.workings, note]));
+  assert.ok(!validWorkings([{ ...note, day: '2027-02-29' }]));
+  assert.ok(!validWorkings([{ ...note, after: '𝒙'.repeat(601) }]));
+  const task = { checks: ['counterexample', 'trace'], reason: 'b' };
+  assert.deepEqual(
+    ['a', 'b', '-'].map((pick) => reasonCheck(task, pick)),
+    ['counterexample', 'trace', 'trace']
+  );
+});

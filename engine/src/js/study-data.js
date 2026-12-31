@@ -1,6 +1,7 @@
 /* The course travels without this private notebook. Review cards and attempts have independent version keys. */
 import { course } from './course.js';
 import { annotationId } from './annotation-store.js';
+import { validWorkings } from './reasoning.js';
 import { today } from './dom.js';
 
 export const STUDY_KEY = 'zhixu:study:1:' + course.id;
@@ -44,6 +45,7 @@ function isQuestion(q) {
 export function isStudy(data) {
   return (
     !!data &&
+    validWorkings(data.workings) &&
     isQuestion(data.draft) &&
     Array.isArray(data.cards) &&
     new Set(data.cards.map((c) => c?.id)).size === data.cards.length &&
