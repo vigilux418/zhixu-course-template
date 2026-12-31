@@ -2438,6 +2438,80 @@ li[data-mark] > .zx-opt::after,
   margin-bottom: 0;
 }
 
+/* Keep the optional comparison visually secondary to the attempt and its feedback. */
+.zx-pair,
+.zx-back-to-task {
+  font: 400 var(--t-sm) / var(--lh-snug) var(--font-sans);
+  overflow-wrap: anywhere;
+}
+
+.zx-back-to-task {
+  display: inline-block;
+  margin-bottom: var(--s-3);
+}
+
+.zx-pair {
+  margin-top: var(--s-4);
+  padding: var(--s-3) var(--s-4);
+  background: var(--wash);
+  border-inline-start: var(--bar) solid var(--accent);
+}
+
+.zx-decision,
+.zx-pair-links,
+.zx-compare-action {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-1) var(--s-4);
+  align-items: center;
+}
+
+.zx-decision {
+  justify-content: space-between;
+  color: var(--ink);
+}
+
+.zx-pair-links a {
+  padding-block: var(--s-1);
+}
+
+.zx-reflect,
+.zx-compare-action,
+.zx-responses,
+.zx-contrast {
+  margin-top: var(--s-3);
+}
+
+.zx-reflect,
+.zx-contrast {
+  font-family: var(--font-read);
+  font-size: var(--t-md);
+  line-height: var(--lh-body);
+}
+
+.zx-compare-action span,
+.zx-responses span {
+  color: var(--text);
+  font-size: var(--ui-sm);
+}
+
+.zx-responses {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14em), 1fr));
+  gap: var(--s-3);
+}
+
+.zx-responses > div {
+  padding-block: var(--s-2);
+  border-block-start: 1px solid var(--rule-strong);
+}
+
+.zx-responses strong {
+  color: var(--accent-strong);
+  display: block;
+  margin-bottom: var(--s-1);
+}
+
 .zx-quiz-bar {
   display: flex;
   flex-wrap: wrap;
@@ -3137,7 +3211,9 @@ main dfn[tabindex] {
   margin-top: var(--s-5);
 }
 
-.zx-part + .zx-part {
+.zx-part + .zx-part,
+.zx-overview:not(:empty),
+.zx-overview + .zx-part {
   margin-top: var(--s-8);
 }
 
@@ -3254,6 +3330,17 @@ main dfn[tabindex] {
   text-wrap: pretty;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
+}
+
+.zx-practice summary {
+  cursor: pointer;
+  color: var(--accent);
+  padding-block: var(--s-2);
+}
+
+.zx-practice a,
+.zx-practice summary {
+  overflow-wrap: anywhere;
 }
 
 .zx-review {
@@ -5250,6 +5337,9 @@ li > .zx-revision-blocks {
   main audio,
   main video,
   .zx-quiz-bar,
+  .zx-pair,
+  .zx-back-to-task,
+  .zx-practice,
   .zx-stepper-bar,
   .zx-tablist,
   .zx-ref,

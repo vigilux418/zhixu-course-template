@@ -8,7 +8,7 @@ import { revealRevisionOriginal, waitRevisionsSettled } from './notebook.js';
 import { FIND_KEY } from './search-state.js';
 
 const UNSEARCHED =
-  '.katex, svg, .hint, .explain, details.answer, .zx-answers, .zx-ref, .zx-quiz-bar, .zx-stepper-bar, .zx-tablist, .zx-code-bar, .zx-revision-original[hidden], .zx-revision-content, button';
+  '.zx-pair, .zx-back-to-task, .katex, svg, .hint, .explain, details.answer, .zx-answers, .zx-ref, .zx-quiz-bar, .zx-stepper-bar, .zx-tablist, .zx-code-bar, .zx-revision-original[hidden], .zx-revision-content, button';
 const HIDDEN_ORIGINAL_SKIP = '.katex, svg, .zx-ref, button';
 
 /* History restoration takes precedence over search hits and anchors. */

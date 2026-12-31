@@ -16,6 +16,7 @@ const { checkText } = require('./rules-text');
 const { checkLinks } = require('./rules-links');
 const { checkTerms, checkQuizDuplicates, checkUnlisted } = require('./rules-course');
 const { checkExamples } = require('./rules-examples');
+const { checkTransfers } = require('./rules-transfers');
 
 const LESSON_RULES = [
   checkDocument,
@@ -116,6 +117,7 @@ function checkCourse(root, { templateDir = TEMPLATE_DIR, beforeLesson } = {}) {
   }
   checkTerms(lessons, reportFor);
   checkQuizDuplicates(lessons, reportFor);
+  checkTransfers(site.lessons, reportFor);
   checkUnlisted(unlisted, reportFor);
   const notes = checkExamples(pages, reportFor);
   return { course, lessons, result: summarize(foldCascades(sortProblems(problems, files)), files.length, notes) };

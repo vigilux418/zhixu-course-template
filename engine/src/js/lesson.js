@@ -2,7 +2,7 @@
 
 import { $, $$, h, icon, keyboardScrollable, today } from './dom.js';
 import { course, lessonByFile, lessonName, lessons, minutesText, page } from './course.js';
-import { attempts, record, update } from './store.js';
+import { attempts, record, update, onAttemptChange } from './store.js';
 import { numberLesson } from './numbering.js';
 import { enhanceCode } from './code.js';
 import { enhanceMath } from './math.js';
@@ -14,6 +14,7 @@ import { enhanceFigures, refitOnResize } from './figures.js';
 import { buildSidebar, markDone, setRunningHead, trackReading } from './shell.js';
 import { seal } from './seal.js';
 import { arrive } from './find.js';
+import { attachPractice } from './practice.js';
 import { pageSignal } from './boot.js';
 import { noteReadingSection, prepareNoteLesson } from './notebook.js';
 import { refreshRevisionSources, snapshotAnnotationTargets } from './annotation-targets.js';
@@ -51,8 +52,20 @@ export async function renderLesson() {
   const state = record();
   const history = attempts();
   const repaintFoot = buildFoot(main, lesson, quizzes);
-  enhanceQuizzes(main, quizzes, repaintFoot, state, history);
-  repaintFoot(false, state, history);
+  const practice = attachPractice(quizzes);
+  function refresh(key, data = record(), journal = attempts()) {
+    repaintFoot(false, data, journal);
+    practice(data, journal, key);
+  }
+  const syncQuizzes = enhanceQuizzes(main, quizzes, refresh, state, history);
+  refresh(null, state, history);
+  if (quizzes.length)
+    onAttemptChange((newDay) => {
+      const data = record(),
+        journal = attempts();
+      syncQuizzes(data, journal, newDay);
+      refresh(null, data, journal);
+    }, pageSignal());
   buildHead(main, lesson, outline, { sections: sections.length, quizzes: quizzes.length }, state.place[file]);
 
   await Promise.all([enhanceCode(main), enhanceMath(main)]);

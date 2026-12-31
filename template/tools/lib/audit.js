@@ -56,7 +56,14 @@ function mapLesson(lesson, terms, order, numbers) {
   const anchors = [...lesson.ids.keys()];
   const recap = lesson.sections.find(isRecap);
   if (recap && !attr(recap, 'id')) anchors.push(sectionAnchor(recap));
-  return { file, revision: digest(source), anchors, questions, sections };
+  return {
+    file,
+    revision: digest(source),
+    anchors,
+    questions,
+    sections,
+    ...(lesson.transfers && { transfers: lesson.transfers })
+  };
 }
 
 /* Baselines from 6.6 and earlier only had answer and option digests. */
@@ -151,8 +158,14 @@ function formatAudit(report) {
   ];
   if (report.changes)
     for (const [key, values] of Object.entries(report.changes)) lines.push(`${key}: ${values.join(', ') || 'none'}`);
-  for (const { file, sections } of report.lessons) {
+  for (const { file, sections, transfers = [] } of report.lessons) {
     lines.push('');
+    for (const { from, toFile, to, viaFile, via, decision, contrast } of transfers) {
+      lines.push(
+        `Transfer ${file}#${from} → ${toFile}#${to} · revisit ${viaFile}#${via}`,
+        `  ${decision} · ${contrast}`
+      );
+    }
     for (const { line, anchor, title, points } of sections) {
       lines.push(`${file}${anchor ? '#' + anchor : ''} (L${line})  ${title}`);
       for (const p of points) lines.push(`  L${p.line} ${p.kind}${p.note ? '  ' + p.note : ''}`);

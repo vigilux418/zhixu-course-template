@@ -2,6 +2,21 @@
 
 This document separates design evidence, software verification and writing trials. The examples and grading cases are synthetic. No private course materials, transcripts or conversation logs are required.
 
+## 6.8 · Which condition changed?
+
+The [release evidence](https://github.com/vigilux418/zhixu-course-template/releases/tag/v6.8.0-lts) contains offline probes, screenshots, independent AI reports and a separate author pilot. [Design sources and a proposed comparison trial](ROADMAP.md) distinguish these checks from learner outcomes.
+
+| Check | Result and scope |
+| --- | --- |
+| Prior edition | The 6.7.0-lts GitHub branch and all five asset sizes and digests matched the local baseline at the start of this iteration. All twelve old quiz IDs, positions within lessons and grading versions survived. Four additional objective tasks complete four pairs. No additional runtime dependency or permanent learner database was added. |
+| Independent reading | An AI solver recorded 23 answers before seeing the key, including seven worked examples. All agreed. An editor corrected a causal imprecision. A later match loses on position alone. Ordering is useful for continuing the search to the left. The original and revised solver packets agree on the tasks. |
+| Author tools | A disabled correct choice passed the first implementation. A control took keyboard focus in Chromium and the inert twin did not. The revision rejects this twin during checking, blind review and both export formats. A 25-case follow-up covered malformed, hidden, reused and valid routes. The published comparisons use the same prompt text and option order as blind review. |
+| Reader | Independent replay found a stale review count and stale help in adjacent tabs, an expired comparison and a submitted value automatically reused after midnight. After repair, three tabs agreed, unsent drafts survived and empty submissions earned no credit. A missing endpoint, a stale version, invalid data and a failed write prevented disclosure. Repeated comparison, markup-like answers, print and excerpt checks used synthetic responses. |
+| Portability | Separate Chromium profiles exercised the actual format 2 backup in both directions between 6.7 and 6.8 and between two 6.8 readers. The attempt maps matched. This is a test of quiz portability. It does not cover every historical backup or simultaneous writes. |
+| Separate author pilot | A fresh AI author used a newly initialized course and the bundled instructions for a timing problem. The first audit flagged a missing scaffold recap. A reread prompted a self-contained return section. A separate solver, given the meaning of a completed bit, obtained 5 ms and two complete bits for the example, then 10 and 6 ms by changing only the start event. A narrow Chromium replay took the second problem first, tried the wrong shortcut, used a hint, revisited the explanation, and compared responses. |
+
+These were targeted engineering and content checks on Windows. The pilot involved one AI author and one topic. No comparative claim about writing quality, long-term transfer, adoption or live provider performance follows from these results.
+
 ## 6.7 · Study across revisions
 
 The [research record](ROADMAP.md) explains the baseline and open experiments. The [release evidence](https://github.com/vigilux418/zhixu-course-template/releases/tag/v6.7.0-lts) contains three independent AI review reports, reproducible checks, actual screenshots and the limits of each test.

@@ -239,6 +239,7 @@ function lessonEntry(lesson) {
     quizzes: lesson.quizzes.length,
     quizKeys: lesson.quizzes.map(quizKey),
     quizVersions: Object.fromEntries(lesson.quizzes.map((quiz) => [quizKey(quiz), quizVersion(quiz)])),
+    ...(lesson.transfers && { transfers: lesson.transfers }),
     code: lesson.elements.some((element) => element.name === 'pre'),
     math: lesson.elements.some((element) => hasClass(element, 'math'))
   };

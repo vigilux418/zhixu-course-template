@@ -5,6 +5,7 @@ import { dict, hash, own } from './plain.js';
 import { page } from './course.js';
 import { attempts, record, recordAttempt } from './store.js';
 import { assistedLabel, progressLabel, quizProgress } from './attempts.js';
+import { comparingNow } from './practice.js';
 import { answerText, kindOf, phaseAfter } from './grading.js';
 
 const LETTERS = 'abcdefghijklmnopqrstuvwxyz';
@@ -43,10 +44,12 @@ export function readQuizzes(main) {
 }
 
 export function enhanceQuizzes(main, quizzes, onChange, state, history) {
-  quizzes.forEach((quiz, index) =>
+  const sync = quizzes.map((quiz, index) =>
     setup(quiz, index + 1, onChange, quizProgress(state, history, page.file, quiz.key, quiz.version))
   );
   if (quizzes.length) main.append(answerSheet(quizzes));
+  return (data, journal, newDay) =>
+    quizzes.forEach(({ key, version }, i) => sync[i](quizProgress(data, journal, page.file, key, version), newDay));
 }
 
 export function quizScore(quizzes, state = record(), history = attempts()) {
@@ -97,11 +100,12 @@ function setup({ el, key, stem, version }, number, onChange, progress) {
   // Retain progress across visits without revealing the solution before a fresh attempt.
   const saved = progress.completed;
   const target = { file: page.file, key, version, id: el.id, stem };
-  const solution = saved && kind !== 'self' ? h('button.zx-btn', { type: 'button' }, '查看答案') : null;
+  const solution = kind !== 'self' ? h('button.zx-btn', { type: 'button' }, '查看答案') : null;
   const bar = h('div.zx-quiz-bar', null, field, action, solution, verdicts, status);
   if (explain) explain.before(bar);
   else el.append(bar);
 
+  let lastEntry = progress.entry;
   let phase = saved ? 'review' : 'idle';
   let helpedOn = progress.help?.at;
   let hintShown = helpedOn === today() && progress.help?.type === 'hint';
@@ -116,7 +120,8 @@ function setup({ el, key, stem, version }, number, onChange, progress) {
     if (event) unsavedHelp = undefined;
     else if (followup || type === 'solution') unsavedHelp = { at: helpedOn, type: followup || type };
     failed = !event;
-    onChange();
+    if (event) lastEntry = event;
+    onChange(key);
     return event;
   }
 
@@ -142,9 +147,13 @@ function setup({ el, key, stem, version }, number, onChange, progress) {
     action.textContent = revealed ? '重做' : kind === 'self' ? '看参考答案' : '检查答案';
   }
 
-  function restart() {
+  function clearAnswer() {
     for (const { input } of options) input.checked = false;
     if (field) field.value = '';
+  }
+
+  function restart() {
+    clearAnswer();
     phase = 'idle';
     remember('restart');
     paint(helpNotice());
@@ -161,6 +170,11 @@ function setup({ el, key, stem, version }, number, onChange, progress) {
     if (!given.trim()) {
       paint(field ? '先填写答案' : '先选一个选项');
       return;
+    }
+    // A suspended page can miss midnight. Never score a retry as unaided with help still in view.
+    if (helpedOn && helpedOn !== today()) {
+      const visible = comparingNow(key);
+      if (visible || phase === 'retry') unsavedHelp = { at: today(), type: visible ? 'reference' : 'hint' };
     }
     phase = phaseAfter(question, hintShown ? 2 : 1, given);
     if (phase === 'right') {
@@ -207,9 +221,21 @@ function setup({ el, key, stem, version }, number, onChange, progress) {
   });
   el.addEventListener('zx-quiz-help', (event) => {
     helpedOn = event.detail;
-    if (kind !== 'self' && !isRevealed()) paint(helpNotice());
+    if (kind !== 'self' && !status.textContent.includes(helpNotice()))
+      paint([isRevealed() && status.textContent, helpNotice()].filter(Boolean).join(' · '));
   });
   paint([progressLabel(progress), helpNotice()].filter(Boolean).join(' · '));
+  // A different tab can submit the same task. Preserve in-progress inputs, hide superseded feedback.
+  return (latest, newDay) => {
+    if (!newDay && JSON.stringify(lastEntry) === JSON.stringify(latest.entry) && helpedOn === latest.help?.at) return;
+    // A submitted value must never become a pre-filled independent answer on the next day.
+    if (isRevealed()) clearAnswer();
+    lastEntry = latest.entry;
+    helpedOn = unsavedHelp?.at ?? latest.help?.at;
+    hintShown = helpedOn === today() && latest.help?.type === 'hint';
+    phase = latest.completed ? 'review' : 'idle';
+    paint([progressLabel(latest), helpNotice()].filter(Boolean).join(' · '));
+  };
 }
 
 function answerSheet(quizzes) {

@@ -265,7 +265,11 @@ print(total_size([120, [40, [8, 2]], 30]))</code></pre>
   </ol>
   <div class="explain"><p>非负整数不能无限次严格减小，每条路径最迟到 0 时就会返回。分支数有限、深度有界，总调用次数也就有限。只写终止条件不够，参数可能<a href="#recursion-cost">离它越来越远</a>。只要求不增加也不够，例如 3 一直调用 3。</p></div>
 </div>
-<div class="quiz" id="q1lad273" data-answer="4|四|4次|四次">
+<div class="quiz" id="q1lad273" data-answer="4|四|4次|四次"
+  data-transfer="04-recursion.html#q-folder-calls"
+  data-revisit="04-recursion.html#recursion-cost"
+  data-decision="怎样数递归调用"
+  data-contrast="阶乘只沿一条路走到底，所有调用可以同时留在栈上。文件夹有多个子项，先返回的调用已经离栈。要数总次数，每进入一个子项就记一笔，别忘了最外层。">
   <p>阶乘函数在 <code>n &lt;= 1</code> 时直接返回 1，否则只递归调用一次 <code>factorial(n - 1)</code>。调用 <code>factorial(4)</code>，<code>factorial</code> 这个函数一共被调用了几次（含最外层这一次）？</p>
   <p class="hint">从 <code>factorial(4)</code> 开始，一层层写到命中边界为止。</p>
   <div class="explain"><p>依次是 <code>factorial(4)</code>、<code>factorial(3)</code>、<code>factorial(2)</code>、<code>factorial(1)</code>，共 4 次；到 <code>factorial(1)</code> 命中边界，不再向下调用。</p></div>
@@ -273,6 +277,22 @@ print(total_size([120, [40, [8, 2]], 30]))</code></pre>
 <div class="quiz" id="qput8on">
   <p>若 <code>n &lt;= 1</code> 时返回 1，否则返回 <code>n * factorial(n - 1)</code>，请不运行代码，写出 <code>factorial(4)</code> 向下调用与向上返回的全过程，再对照解析。</p>
   <div class="explain"><p>向下：<code>factorial(4)</code> 等 <code>factorial(3)</code>，<code>factorial(3)</code> 等 <code>factorial(2)</code>，<code>factorial(2)</code> 等 <code>factorial(1)</code>。向上：<code>factorial(1)</code> 返回 1，接着是 <span class="math">2 \times 1 = 2</span>、<span class="math">3 \times 2 = 6</span>、<span class="math">4 \times 6 = 24</span>。如果你写下的顺序与此一致，说明已经看懂了<a href="#fig-call-stack"></a>。</p></div>
+</div>
+<div class="quiz" id="q-folder-calls" data-answer="b">
+  <p>计算 <code>size([7, [8, []], 9])</code>。每个数代表一个文件，每对方括号代表一个文件夹。</p>
+  <p>遇到文件，<code>size</code> 直接返回它的字节数。遇到文件夹，就从左到右对它的每个直接子项各调用一次 <code>size</code>，等一个返回后再处理下一个，最后交回总和。空文件夹直接返回 0。</p>
+  <p>含最外层，<code>size</code> 一共调用几次？最多有几次调用同时还没返回？</p>
+  <ol>
+    <li>共 3 次，同时最多 3 次</li>
+    <li>共 6 次，同时最多 3 次</li>
+    <li>共 5 次，同时最多 3 次</li>
+    <li>共 6 次，同时最多 6 次</li>
+  </ol>
+  <p class="hint">每次进入函数就写一张纸条，返回时拿掉。处理 9 时，处理 7 的纸条还在吗？</p>
+  <div class="explain">
+    <p>按进入的顺序数一遍。先是最外层，再是 7、<code>[8, []]</code>、8、<code>[]</code>、9。三个文件加三个文件夹，共 6 次。若只数到 5 次，看看空文件夹。它没有子项，可是要拿到这个 0，仍得调用一次 <code>size([])</code>。</p>
+    <p>再数同时摊开的纸条。处理 8 时有最外层、里面的文件夹和 8，共 3 张。8 返回后才轮到空文件夹，两者不会叠在一起。7 早已返回，9 还没开始。最厚时只有 3 张，沿一条路数到底会漏掉其余分支的调用。</p>
+  </div>
 </div>
 </section>
 

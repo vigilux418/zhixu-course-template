@@ -353,6 +353,22 @@ Start with a question. A direct `ol` child defines the options. Wrap numbered li
 
 Place an optional `.hint` before the explanation. Hints appear after the first wrong answer. Give duplicate prompts distinct IDs so saved answers remain separate.
 
+#### Paired practice
+
+When the same principle leads to a different decision, link two independently solvable objective quizzes. Put these four attributes on the **first** `div.quiz` only. Use the reader's language. Example for a change of stopping rule in a course on search:
+
+```text
+data-transfer="02-search.html#first-copy"
+data-revisit="01-order.html#discard"
+data-decision="Which positions are still possible?"
+data-contrast="For any match, equality ends the search. For the first match, keep this index as a candidate and use the ordering to check the earlier positions."
+```
+
+- Use explicit `filename.html#id` links even within a lesson. Each quiz needs its own stable ID, a graded answer and an accessible prompt. Put it directly inside `main` or a top-level section. Keep the question and choices visible outside feedback and conditional widgets. No quiz may appear twice or start a chain. The second must come later in reading order.
+- Revisit a visible numbered section in the first lesson of the pair or an earlier one. It must teach the missing step. Give it a meaningful heading. The heading and decision (1–64 Unicode characters) will appear after one attempt. Keep both free of clues to the other answer.
+- Write 1–360 characters of plain text for the contrast. State the shared test, the condition that changes, what now fails and how to decide. After both current questions have a recorded submission, readers can reveal the author's comparison and the text of their answers. Diagrams and external givens still require the original question. The comparison counts as help on both questions for that local day. There is no mastery grade.
+- Inspect the routes in `audit`, verify each task in `review` before opening its key, and actually try the pair in both orders. Validate a wrong answer, a return from the teaching section and a correct retry. Pair labels and feedback travel inside the HTML. Treat it as self-study material.
+
 ### 5.13 Step-by-step demonstrations
 
 ```html

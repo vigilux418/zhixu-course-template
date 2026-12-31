@@ -402,3 +402,33 @@ test('Study cards retain only selected evidence, hide answers on retry and trave
   assert.equal(data.reader.app, 'zhixu-annotations');
   assert.equal(data.study.cards[0].refs.length, 1);
 });
+
+test('Paired questions unlock together and count an explicit comparison as help on both', async (t) => {
+  const page = await open(t, lesson, 390);
+  const first = page.locator('#q1tu21k5');
+  const second = page.locator('#q-two-lookups');
+  async function submit(item, value) {
+    await item.locator('input.zx-fill').fill(value);
+    await button(item, '检查答案').click();
+  }
+  await submit(first, '10');
+  assert.equal(await page.locator('.zx-compare-action').count(), 0);
+  await first.getByRole('link', { name: /试试变式/ }).click();
+  await submit(second, '8');
+  assert.equal(await page.locator('.zx-contrast').count(), 0);
+  await button(second, '展开对照').click();
+  assert.deepEqual(await second.locator('.zx-responses bdi').allTextContents(), ['10', '8']);
+  await submit(second, '7');
+  assert.match(await second.locator('.zx-quiz-status').textContent(), /答对，明天/);
+  await second.getByRole('link', { name: /回看/ }).click();
+  await page.locator('.zx-back-to-task').click();
+  await second.getByRole('link', { name: /回到原题/ }).click();
+  await submit(first, '10');
+  assert.match(await first.locator('.zx-quiz-status').textContent(), /对照后答对/);
+  const tomorrow = await page.evaluate(() => new Date().setHours(36, 0, 0, 0));
+  await page.clock.setFixedTime(new Date(tomorrow));
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  assert.equal(await first.locator('input.zx-fill').inputValue(), '');
+  await button(first, '检查答案').click();
+  assert.equal(await first.locator('.zx-quiz-status').textContent(), '先填写答案');
+});

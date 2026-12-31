@@ -20,6 +20,8 @@ Apply these moves within each substantial difficulty, including the last one. Va
 4. **Explain the general rule.** Connect its symbols to the concrete case. Derive why the move is legal and where it stops. Test both sides of the nearest limit. Show a plausible wrong intermediate result, the first invalid inference and an independent check. Explain the limits of any analogy. Successful trials alone cannot establish a universal claim.
 5. **Hand over the reasoning.** After a complete model, leave one meaningful step for the learner to complete and justify. For each major objective include a fresh task changing one governing condition so that replaying the old recipe fails. A second worked example or a new number alone rarely tests this. Give all necessary data. Separate attempts from feedback with a real reveal where possible. In feedback trace a tempting mistake to its first wrong step and show how to recover. At a later point have the learner retrieve an earlier rule before using it. An optional ending deserves a real example and a chance to reason too.
 
+For a likely misapplication, write the tempting shortcut privately. Construct two small cases where that shortcut succeeds once and fails once. Ask what stays the same and which fact forces a different decision. Work out both answers before writing the contrast. If both are independently gradable, link the questions and an exact teaching section using *Paired practice* in the component guide. Make the second solvable on direct entry without the first answer. Keep the decision label and the linked heading neutral. Leave an essay, proof or genuinely open interpretation open.
+
 ## Pick the checks the subject calls for
 
 | If the reader must… | Make the hard part visible |

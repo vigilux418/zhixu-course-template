@@ -16,7 +16,10 @@ const { quizParts, anchorOf } = require('./anatomy');
 
 const feedback = (node) => ['explain', 'hint', 'answer'].some((c) => hasClass(node, c));
 const task = (node) => is(node, 'div', 'example') || is(node, 'div', 'quiz');
-const hidden = (node) => ['style', 'script', 'template'].includes(node.name) || attr(node, 'hidden') !== undefined;
+const hidden = (node) =>
+  ['style', 'script', 'template', 'dialog'].includes(node.name) ||
+  attr(node, 'hidden') !== undefined ||
+  attr(node, 'popover') !== undefined;
 
 function extract(nodes, context, key = false) {
   function visit(node) {
@@ -161,4 +164,4 @@ function reviewPacket(lessons, withKey = false, examples = false) {
     questions
   };
 }
-module.exports = { reviewPacket, reviewItems };
+module.exports = { reviewPacket, reviewItems, problem };

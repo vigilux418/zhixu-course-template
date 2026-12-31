@@ -16,6 +16,14 @@ The [Typora shortcut reference](https://support.typora.io/Shortcut-Keys/) inform
 - Annotation-only backups use format 1. Format 2 includes revisions. Validate the course ID, targets and revision tokens before import. A conflicting update must leave newer data intact.
 - When literal Markdown escapes cannot round-trip, suspend automatic saving and preserve the draft for source review. A Markdown export is for reading. JSON backups preserve the data needed for restoration.
 
+## Paired questions
+
+The CLI resolves two explicit quiz IDs and a teaching section across the manifest. A question can occupy one endpoint. The index carries the blind prompt and choices for text comparison. Grading versions still depend on the question, givens and rule. Changing the comparison text alone does not erase scores. Editing a lesson changes its source fingerprint, so old excerpts may require review even when the grade is still valid.
+
+The home list and both exercise panels derive their state from current grading versions in the existing bounded journal. An independent answer in this UI means no tracked help for that task on that local day. It cannot rule out earlier exposure, copying, guesses or help outside the reader. Opening an explanation via a normal reading link is untracked. A comparison requires two actual objective submissions. The reader rechecks them and writes two reference events together before rendering any responses. Revealing it leaves the prior verdicts intact and affects subsequent attempts that day. Failure to write keeps the comparison closed. A new day, another tab or a changed question can invalidate the display. Simultaneous writes to local storage are not a transactional merge.
+
+Return links use validated file and task IDs held briefly in session storage. Losing session storage removes the extra return affordance. Browser navigation remains available. Private comparisons are omitted from search highlights, study selections and the print layout. The HTML still contains author text and grading keys. This is an offline self-study format.
+
 ## Explanatory diagrams
 
 The [Gemini example](https://share.gemini.google/gotIPAmhwkVp) links an input to a visible state transition, then compares the observed result with an independent expectation. The parity example implements that pattern using a transition function and a separate count of ones. The binary search example keeps previous intervals visible so the reader can compare steps.

@@ -216,7 +216,11 @@ int main(void) {
 
 <section id="binary-check">
 <h2>检查你的理解</h2>
-<div class="quiz" id="qnu0ayb" data-answer="a">
+<div class="quiz" id="qnu0ayb" data-answer="a"
+  data-transfer="02-binary-search.html#q-first-match"
+  data-revisit="02-binary-search.html#binary-guess"
+  data-decision="哪些位置可以排除"
+  data-contrast="中点不等时，有序性告诉你该排除哪一侧。中点恰好是 8 时，找任意一张就能停，找最左的一张还得记住这次命中的下标。右边即使有 8 也不会更早。左边仍然有序，可以继续二分查找。">
   <p>二分查找能一次排除大量元素，最根本的原因是什么？</p>
   <ol>
     <li>数据有序，中点不等于目标时能排除不可能的一侧</li>
@@ -236,10 +240,29 @@ int main(void) {
   <p class="hint">逐项问一句：看到中间那一项之后，能不能断定目标在它的哪一侧？</p>
   <div class="explain"><p>名单和词典都按查找用的那个键排好了序，可以直接二分。到店顺序不能保证手机号码有序，洗牌也不保证点数有序。即使偶然排好了，仅凭题面也推不出来。</p></div>
 </div>
-<div class="quiz" id="q1tu21k5" data-answer="10|十|10次|十次">
+<div class="quiz" id="q1tu21k5" data-answer="10|十|10次|十次"
+  data-transfer="03-time-complexity.html#q-two-lookups"
+  data-revisit="02-binary-search.html#binary-example"
+  data-decision="怎样数二分查找的轮次"
+  data-contrast="问最多几轮时，要找一条能达到上限的路径。指定了两个目标时，先按比较结果分别走完两条路，再把轮次相加。靠左的中点会让左右两边的候选数有时差一张。">
   <p>从 1 到 1000 的整数中猜一个数。每次猜当前区间的中点（偶数个候选时取靠左的），得到“大了”“小了”或“猜对了”。最后一个候选也要猜，最多猜几次？</p>
   <p class="hint">沿较长的一侧走。每猜错一次，候选数除以 2 后向下取整。从 1000、500、250 一直写到 1，一共有几轮？</p>
   <div class="explain"><p><span class="math">\lfloor \log_2 1000 \rfloor + 1 = 9 + 1 = 10</span>。也可以这样想：每猜错一次，候选至多剩下一半；<span class="math">2^{10} = 1024 \gt 1000</span>，所以猜错九次之后至多只剩一个数。真要用满十次吗？目标是 1000 时总走右侧，候选数依次为 1000、500、250、125、62、31、15、7、3、1。最后一个也得报出来，刚好十次。<a href="#binary-example">回看允许直接报位置时的区别</a>。</p></div>
+</div>
+<div class="quiz" id="q-first-match" data-answer="c">
+  <p>七张整数牌从左到右按升序排列，允许相等，下标从 0 到 6。只翻开下标 3，牌面是 8。现在要报出<strong>最左边那张 8</strong> 的下标。</p>
+  <p>其余六张都还扣着。把所有符合条件的排法都考虑进去，哪些下标可能是最终答案？选出恰好包含全部可能答案的范围，两端都算。</p>
+  <ol>
+    <li>只有 3</li>
+    <li>从 0 到 2</li>
+    <li>从 0 到 3</li>
+    <li>从 0 到 6</li>
+  </ol>
+  <p class="hint">试着在已翻开的 8 左边摆三张牌。能让下标 3 成为答案吗？能让它失去这个资格吗？</p>
+  <div class="explain">
+    <p>下标 3 已经有一张 8。右边哪怕全是 8，也没有一张比它更靠左。左边若是 <code>[7, 7, 7]</code>，答案就是 3。把左边改成 <code>[7, 7, 8]</code>，答案就变成 2。</p>
+    <p>同样，放 <code>[7, 8, 8]</code> 或 <code>[8, 8, 8]</code>，答案分别是 1 或 0。四种摆法的右边都可以放三张 9。所以下标 0 到 3 都可能。若你选了 0 到 2，那是还值得翻看的位置，已经翻开的 3 仍可能是最终答案。</p>
+  </div>
 </div>
 <p>带走一个习惯：在动手逐个尝试之前，先问自己——这个问题里有哪些条件，能帮我一次排除一大批可能？</p>
 </section>

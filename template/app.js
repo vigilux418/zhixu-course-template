@@ -529,7 +529,7 @@ function recordAttempt(target, type, given, followup, unsavedHelp) {
 }
 
 /* Validate all references first, then account for one question with one history write. */
-function markStudyHelp(refs) {
+function markStudyHelp(refs, type = 'ai') {
   if (!refs.some((r) => r.quiz)) return true;
   const notified = new Set();
   const marked = new Set();
@@ -548,6 +548,9 @@ function markStudyHelp(refs) {
     const identity = file + '#' + key;
     if (marked.has(identity)) continue;
     marked.add(identity);
+    // Both current answers must still exist when the reader requests the comparison.
+    const result = quizProgress({ quiz: dict() }, history, file, key, version).verdict;
+    if (type === 'reference' && !result?.given) return false;
     const fallback = 'zx-quiz-' + key;
     const el =
       page.file === file
@@ -555,9 +558,15 @@ function markStudyHelp(refs) {
         : null;
     appendAttempt(
       history,
-      { file, key, version, id: el?.id ?? fallback, stem: el?.dataset.stem || '回到原题' },
+      {
+        file,
+        key,
+        version,
+        id: el?.id ?? result?.id ?? fallback,
+        stem: el?.dataset.stem || result?.stem || '回到原题'
+      },
       at,
-      'ai'
+      type
     );
     if (el) notified.add(el);
   }
@@ -577,6 +586,40 @@ function saveLectureNote(file, baseline, markdown) {
   if (markdown) data.notes[file] = markdown;
   else delete data.notes[file];
   return persist(data) ? 'saved' : 'unavailable';
+}
+
+// Re-evaluate relative dates at local midnight and when returning to a sleeping tab.
+function onAttemptChange(listener, signal) {
+  let day = today(),
+    timer;
+  function schedule() {
+    const next = new Date();
+    next.setHours(24, 0, 0, 0);
+    timer = setTimeout(
+      () => {
+        checkDay();
+        if (!signal.aborted) schedule();
+      },
+      Math.max(100, next.getTime() - Date.now())
+    );
+  }
+  function checkDay() {
+    const now = today();
+    if (now === day) return;
+    day = now;
+    listener(true);
+  }
+  schedule();
+  signal.addEventListener('abort', () => clearTimeout(timer), { once: true });
+  addEventListener('focus', checkDay, { signal });
+  document.addEventListener('visibilitychange', checkDay, { signal });
+  addEventListener(
+    'storage',
+    (event) => {
+      if (event.key === ATTEMPTS_KEY || event.key === null) listener(false);
+    },
+    { signal }
+  );
 }
 
 function onRemoteChange(listener, signal) {
@@ -5667,7 +5710,7 @@ function buildNotebook() {
 
 
 const UNSEARCHED =
-  '.katex, svg, .hint, .explain, details.answer, .zx-answers, .zx-ref, .zx-quiz-bar, .zx-stepper-bar, .zx-tablist, .zx-code-bar, .zx-revision-original[hidden], .zx-revision-content, button';
+  '.zx-pair, .zx-back-to-task, .katex, svg, .hint, .explain, details.answer, .zx-answers, .zx-ref, .zx-quiz-bar, .zx-stepper-bar, .zx-tablist, .zx-code-bar, .zx-revision-original[hidden], .zx-revision-content, button';
 const HIDDEN_ORIGINAL_SKIP = '.katex, svg, .zx-ref, button';
 
 /* History restoration takes precedence over search hits and anchors. */
@@ -5801,6 +5844,228 @@ function rangesOf(scope, words, skipSelector) {
   return ranges.sort((a, b) => a.compareBoundaryPoints(Range.START_TO_START, b));
 }
 
+// —— practice.js ——
+/* Derive every comparison from the existing versioned journal. No parallel score or due-date store. */
+
+const returnKey = 'zhixu:revisit:' + course.id;
+const books = new Map(lessons.map((lesson) => [lesson.file, lesson]));
+const practicePairs = lessons.flatMap((source) =>
+  (source.transfers || []).flatMap(({ from, to, toFile, viaFile, via, decision, contrast, questions }) => {
+    const target = books.get(toFile);
+    const section = books.get(viaFile)?.sections.find((item) => item.id === via);
+    if (!source.quizVersions?.[from] || !target?.quizVersions?.[to] || !section) return [];
+    const task = (lesson, quiz, label) => ({
+      file: lesson.file,
+      quiz,
+      label,
+      version: lesson.sourceVersion,
+      grade: lesson.quizVersions[quiz]
+    });
+    return [
+      {
+        tasks: [task(source, from, '原题'), task(target, to, '变式')],
+        viaFile,
+        via,
+        title: section.title,
+        decision,
+        contrast,
+        questions
+      }
+    ];
+  })
+);
+const taskUrl = (item) => ZHIXU.url(item.file, item.quiz);
+function resultsFor(pair, state, history) {
+  return pair.tasks.map((item) => ({ ...item, ...quizProgress(state, history, item.file, item.quiz, item.grade) }));
+}
+
+/* A task with an old grading version, a hint alone or a self-report cannot unlock a comparison. */
+const tried = (item) => Boolean(item.verdict?.given);
+function nextPractice(items) {
+  const next = items.find((item) => !tried(item));
+  if (next) return [next, next.state === 'new' ? '试试' + next.label : '重做' + next.label];
+  const todo = items.filter((item) => !item.independent);
+  if (!todo.length) return [items[1], '两题上次均独立答对'];
+  const ready = todo.find((item) => item.help?.at !== today());
+  return ready ? [ready, '可独立重做' + ready.label] : [todo[0], '明天再试' + todo[0].label];
+}
+
+function practiceList(state, history) {
+  if (!practicePairs.length) return null;
+  const section = h('section.zx-part.zx-practice');
+  const pending = [],
+    complete = [];
+  for (const pair of practicePairs) {
+    const items = resultsFor(pair, state, history);
+    if (!items.some(tried)) continue;
+    const [next, action] = nextPractice(items);
+    const list = items.every((item) => item.independent) ? complete : pending;
+    list.push(
+      h(
+        'li',
+        null,
+        h(
+          'a',
+          { href: taskUrl(next) },
+          pair.decision,
+          h('span', null, lessonName(books.get(next.file)) + ' · ' + action)
+        )
+      )
+    );
+  }
+  if (!pending.length && !complete.length) return null;
+  section.replaceChildren(h('h2', null, '换个条件再试'));
+  if (pending.length) section.append(h('ul.zx-review', null, pending));
+  if (complete.length)
+    section.append(
+      h(
+        'details',
+        null,
+        h('summary', null, '查看已独立答对的两题对照（' + complete.length + ' 组）'),
+        h('ul.zx-review', null, complete)
+      )
+    );
+  return section;
+}
+
+/* A one-hop return link works across files and within a packed course. Accept only compiled routes. */
+function showReturn() {
+  document.querySelector('.zx-back-to-task')?.remove();
+  const hop = ZHIXU.read(returnKey, 'sessionStorage');
+  if (!hop) return;
+  ZHIXU.write(returnKey, null, 'sessionStorage');
+  for (const pair of practicePairs) {
+    if (pair.viaFile !== page.file || pair.via !== ZHIXU.anchor()) continue;
+    const item = pair.tasks.find(
+      (task) => task.file === hop.file && task.quiz === hop.quiz && task.version === hop.version
+    );
+    if (!item) continue;
+    const back = h('a.zx-back-to-task', { href: taskUrl(item) }, '返回' + item.label + ' · ' + pair.decision);
+    document.getElementById(pair.via)?.querySelector('h2')?.after(back);
+    return;
+  }
+}
+
+function response(item, question) {
+  const { verdict } = item;
+  const selected = question.choices.length
+    ? verdict.given
+        .split(',')
+        .map((letter) => question.choices[letter.charCodeAt(0) - 97])
+        .filter(Boolean)
+    : [];
+  return h(
+    'div',
+    null,
+    h('strong', null, item.label + ' · ' + progressLabel(item)),
+    h('div', null, question.prompt, question.hasContext && '（图表或上下文见题面）'),
+    h(
+      'span',
+      null,
+      selected.length ? '上次选了「' : '上次填写「',
+      h('bdi', null, verdict.given),
+      '」',
+      selected.join('、'),
+      verdict.given.length >= 256 ? '（最多展示 256 个字符）' : ''
+    )
+  );
+}
+
+function pairBody(pair, items) {
+  return h(
+    'div.zx-comparison',
+    null,
+    h('div.zx-contrast', null, pair.contrast),
+    h(
+      'div.zx-responses',
+      null,
+      items.map((item, i) => response(item, pair.questions[i]))
+    )
+  );
+}
+
+function comparingNow(key) {
+  const pair = practicePairs.find(({ tasks }) => tasks.some((t) => t.file === page.file && t.quiz === key));
+  return pair?.tasks.some(
+    (t) => t.file === page.file && document.getElementById(t.quiz)?.querySelector('.zx-comparison')
+  );
+}
+
+function practicePanel(pair, index, items) {
+  const here = items[index],
+    other = items[1 - index];
+  const revisit = h('a', { href: ZHIXU.url(pair.viaFile, pair.via) }, '回看「' + pair.title + '」');
+  revisit.onclick = (event) => {
+    if (event.ctrlKey || event.shiftKey || event.metaKey || event.altKey) return;
+    ZHIXU.write(returnKey, pair.tasks[index], 'sessionStorage');
+    // A directory link to the current fragment scrolls without a hashchange event.
+    if (!ZHIXU.packed && page.file === pair.viaFile && ZHIXU.anchor() === pair.via) showReturn();
+  };
+  const ready = items.every(tried);
+  const jump = h(
+    'a',
+    { href: taskUrl(other) },
+    (tried(other) ? '回到' : '试试') + other.label + ' · ' + lessonName(books.get(other.file))
+  );
+  const panel = h(
+    'div.zx-pair',
+    { role: 'group', 'aria-label': '两题对照' },
+    h(
+      'div.zx-decision',
+      null,
+      h('strong', null, pair.decision),
+      h('div.zx-pair-links', null, here.independent ? [jump, revisit] : [revisit, jump])
+    )
+  );
+  if (!ready) return panel;
+  const id = 'zx-compare-' + here.quiz;
+  const note = h('span', { role: 'status' }, '展开后，两题今天的重做都计为获得帮助。');
+  const toggle = h('button.zx-btn', { type: 'button', 'aria-expanded': 'false', 'aria-controls': id }, '展开对照');
+  const slot = h('div', { id, hidden: true });
+  toggle.onclick = () => {
+    if (slot.hidden) {
+      const latest = resultsFor(pair, record(), attempts());
+      if (!latest.every(tried) || !markStudyHelp(pair.tasks, 'reference')) {
+        note.textContent = '记录已变化或无法保存，请核对两题记录后再试。';
+        return;
+      }
+      slot.replaceChildren(pairBody(pair, latest));
+      note.textContent = '今天已看对照，明天可独立重做。';
+    } else slot.replaceChildren();
+    slot.hidden = !slot.hidden;
+    toggle.setAttribute('aria-expanded', String(!slot.hidden));
+    toggle.textContent = slot.hidden ? '展开对照' : '收起对照';
+  };
+  panel.append(
+    h('div.zx-reflect', null, '两题都要先判断什么？哪条条件变了？'),
+    h('div.zx-compare-action', null, toggle, note),
+    slot
+  );
+  return panel;
+}
+
+function attachPractice(quizzes) {
+  const local = new Map(quizzes.map(({ key, el }) => [key, el]));
+  const pairs = practicePairs.filter((pair) => pair.tasks.some((task) => task.file === page.file));
+  function refresh(state, history, key) {
+    for (const pair of pairs) {
+      if (key && !pair.tasks.some((task) => task.file === page.file && task.quiz === key)) continue;
+      const items = resultsFor(pair, state, history);
+      items.forEach((item, index) => {
+        const el = item.file === page.file && local.get(item.quiz);
+        if (!el) return;
+        el.querySelector(':scope > .zx-pair')?.remove();
+        if (tried(item)) el.append(practicePanel(pair, index, items));
+      });
+    }
+  }
+  if (practicePairs.length) {
+    showReturn();
+    addEventListener('hashchange', showReturn, { signal: pageSignal() });
+  }
+  return refresh;
+}
+
 // —— home.js ——
 /* Assemble the cover, course outline, review list and glossary. */
 
@@ -5821,7 +6086,17 @@ function renderHome() {
     : started
       ? ['继续阅读', `${lessonName(target)} ${target.title}`]
       : ['开始阅读'];
-  const wrong = wrongAnswers(state, attempts());
+  const overview = h('div.zx-overview');
+  const summary = h('a.zx-cover-review', { href: ZHIXU.url(page.file, REVIEW_ID) });
+  function refresh(data = record()) {
+    const history = attempts();
+    const wrong = wrongAnswers(data, history);
+    summary.hidden = !wrong.length;
+    summary.textContent = wrong.length ? `${wrong.length} 道小测待回顾` : '';
+    overview.replaceChildren(...[practiceList(data, history), review(wrong)].filter(Boolean));
+  }
+  refresh(state);
+  onAttemptChange(() => refresh(), pageSignal());
 
   const cover = h(
     'section.zx-cover',
@@ -5842,8 +6117,7 @@ function renderHome() {
       goLabel.map((part) => h('span', null, part))
     ),
 
-    wrong.length > 0 &&
-      h('a.zx-cover-review', { href: ZHIXU.url(page.file, REVIEW_ID) }, `${wrong.length} 道小测待回顾`),
+    summary,
     allDone && h('div.zx-cover-seal', null, seal('全书读毕')),
     course.author && h('p.zx-cover-author', null, course.author)
   );
@@ -5877,7 +6151,7 @@ function renderHome() {
     { id: 'zx-main', role: 'main' },
     stale &&
       h('p.zx-alert', { role: 'alert' }, '目录数据不是最新的：请在课程根目录运行 node template/tools/zx.js build'),
-    h('div.zx-spread', null, cover, h('div.zx-contents', null, part('目录', units), review(wrong), glossary())),
+    h('div.zx-spread', null, cover, h('div.zx-contents', null, part('目录', units), overview, glossary())),
     h('p.zx-colophon', null, '学习记录只保存在这台设备的浏览器里，可以在“外观与设置”里导出备份。')
   );
   $('main').replaceWith(home);
@@ -6408,10 +6682,12 @@ function readQuizzes(main) {
 }
 
 function enhanceQuizzes(main, quizzes, onChange, state, history) {
-  quizzes.forEach((quiz, index) =>
+  const sync = quizzes.map((quiz, index) =>
     setup(quiz, index + 1, onChange, quizProgress(state, history, page.file, quiz.key, quiz.version))
   );
   if (quizzes.length) main.append(answerSheet(quizzes));
+  return (data, journal, newDay) =>
+    quizzes.forEach(({ key, version }, i) => sync[i](quizProgress(data, journal, page.file, key, version), newDay));
 }
 
 function quizScore(quizzes, state = record(), history = attempts()) {
@@ -6462,11 +6738,12 @@ function setup({ el, key, stem, version }, number, onChange, progress) {
   // Retain progress across visits without revealing the solution before a fresh attempt.
   const saved = progress.completed;
   const target = { file: page.file, key, version, id: el.id, stem };
-  const solution = saved && kind !== 'self' ? h('button.zx-btn', { type: 'button' }, '查看答案') : null;
+  const solution = kind !== 'self' ? h('button.zx-btn', { type: 'button' }, '查看答案') : null;
   const bar = h('div.zx-quiz-bar', null, field, action, solution, verdicts, status);
   if (explain) explain.before(bar);
   else el.append(bar);
 
+  let lastEntry = progress.entry;
   let phase = saved ? 'review' : 'idle';
   let helpedOn = progress.help?.at;
   let hintShown = helpedOn === today() && progress.help?.type === 'hint';
@@ -6481,7 +6758,8 @@ function setup({ el, key, stem, version }, number, onChange, progress) {
     if (event) unsavedHelp = undefined;
     else if (followup || type === 'solution') unsavedHelp = { at: helpedOn, type: followup || type };
     failed = !event;
-    onChange();
+    if (event) lastEntry = event;
+    onChange(key);
     return event;
   }
 
@@ -6507,9 +6785,13 @@ function setup({ el, key, stem, version }, number, onChange, progress) {
     action.textContent = revealed ? '重做' : kind === 'self' ? '看参考答案' : '检查答案';
   }
 
-  function restart() {
+  function clearAnswer() {
     for (const { input } of options) input.checked = false;
     if (field) field.value = '';
+  }
+
+  function restart() {
+    clearAnswer();
     phase = 'idle';
     remember('restart');
     paint(helpNotice());
@@ -6526,6 +6808,11 @@ function setup({ el, key, stem, version }, number, onChange, progress) {
     if (!given.trim()) {
       paint(field ? '先填写答案' : '先选一个选项');
       return;
+    }
+    // A suspended page can miss midnight. Never score a retry as unaided with help still in view.
+    if (helpedOn && helpedOn !== today()) {
+      const visible = comparingNow(key);
+      if (visible || phase === 'retry') unsavedHelp = { at: today(), type: visible ? 'reference' : 'hint' };
     }
     phase = phaseAfter(question, hintShown ? 2 : 1, given);
     if (phase === 'right') {
@@ -6572,9 +6859,21 @@ function setup({ el, key, stem, version }, number, onChange, progress) {
   });
   el.addEventListener('zx-quiz-help', (event) => {
     helpedOn = event.detail;
-    if (kind !== 'self' && !isRevealed()) paint(helpNotice());
+    if (kind !== 'self' && !status.textContent.includes(helpNotice()))
+      paint([isRevealed() && status.textContent, helpNotice()].filter(Boolean).join(' · '));
   });
   paint([progressLabel(progress), helpNotice()].filter(Boolean).join(' · '));
+  // A different tab can submit the same task. Preserve in-progress inputs, hide superseded feedback.
+  return (latest, newDay) => {
+    if (!newDay && JSON.stringify(lastEntry) === JSON.stringify(latest.entry) && helpedOn === latest.help?.at) return;
+    // A submitted value must never become a pre-filled independent answer on the next day.
+    if (isRevealed()) clearAnswer();
+    lastEntry = latest.entry;
+    helpedOn = unsavedHelp?.at ?? latest.help?.at;
+    hintShown = helpedOn === today() && latest.help?.type === 'hint';
+    phase = latest.completed ? 'review' : 'idle';
+    paint([progressLabel(latest), helpNotice()].filter(Boolean).join(' · '));
+  };
 }
 
 function answerSheet(quizzes) {
@@ -7388,8 +7687,20 @@ async function renderLesson() {
   const state = record();
   const history = attempts();
   const repaintFoot = buildFoot(main, lesson, quizzes);
-  enhanceQuizzes(main, quizzes, repaintFoot, state, history);
-  repaintFoot(false, state, history);
+  const practice = attachPractice(quizzes);
+  function refresh(key, data = record(), journal = attempts()) {
+    repaintFoot(false, data, journal);
+    practice(data, journal, key);
+  }
+  const syncQuizzes = enhanceQuizzes(main, quizzes, refresh, state, history);
+  refresh(null, state, history);
+  if (quizzes.length)
+    onAttemptChange((newDay) => {
+      const data = record(),
+        journal = attempts();
+      syncQuizzes(data, journal, newDay);
+      refresh(null, data, journal);
+    }, pageSignal());
   buildHead(main, lesson, outline, { sections: sections.length, quizzes: quizzes.length }, state.place[file]);
 
   await Promise.all([enhanceCode(main), enhanceMath(main)]);
@@ -7666,7 +7977,7 @@ function highlight(text, words) {
 /* Map a visible selection to private, versioned evidence. Never serialize surrounding HTML. */
 
 const EXCERPT_UI =
-  '.zx-resume,.zx-finish,.zx-foot,.zx-stepper-bar,.zx-visual-notice,.zx-revision-content,.zx-answers,.zx-find-banner,.zx-note-marker';
+  '.zx-pair,.zx-back-to-task,.zx-resume,.zx-finish,.zx-foot,.zx-stepper-bar,.zx-visual-notice,.zx-revision-content,.zx-answers,.zx-find-banner,.zx-note-marker';
 const OMIT_EXCERPT =
   EXCERPT_UI +
   ',button, input, textarea, select, script, style, [hidden], [aria-hidden="true"]:not(.katex-html), .zx-answers, .zx-quiz-bar, .zx-revision-content, .zx-revision-tools, .zx-find-banner, .zx-note-marker, .zx-hint, .hint, .explain, .answer, .zx-study-figure, .katex-mathml, svg, .zx-meta, .zx-kicker';

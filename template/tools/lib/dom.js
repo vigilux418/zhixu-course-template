@@ -58,7 +58,8 @@ function attrText(element, name) {
 }
 
 function classesOf(element) {
-  return attrText(element, 'class').split(/\s+/).filter(Boolean);
+  // DOMTokenList separates tokens at ASCII whitespace only. A non-breaking space is part of the class.
+  return (attr(element, 'class') || '').split(/[\t\n\f\r ]+/).filter(Boolean);
 }
 
 function hasClass(element, name) {

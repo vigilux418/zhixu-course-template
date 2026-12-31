@@ -4,7 +4,7 @@ import { course, lessonByFile, page } from './course.js';
 import { h, today } from './dom.js';
 import { dict, own } from './plain.js';
 import { filled, isAttempts, isRecord } from './record-shape.js';
-import { appendAttempt, isAttemptList } from './attempts.js';
+import { appendAttempt, isAttemptList, quizProgress } from './attempts.js';
 
 const KEY = `zhixu:course:${course.id}`;
 // Older readers write a closed set of fields to KEY. Never put versioned history there.
@@ -77,7 +77,7 @@ export function recordAttempt(target, type, given, followup, unsavedHelp) {
 }
 
 /* Validate all references first, then account for one question with one history write. */
-export function markStudyHelp(refs) {
+export function markStudyHelp(refs, type = 'ai') {
   if (!refs.some((r) => r.quiz)) return true;
   const notified = new Set();
   const marked = new Set();
@@ -96,6 +96,9 @@ export function markStudyHelp(refs) {
     const identity = file + '#' + key;
     if (marked.has(identity)) continue;
     marked.add(identity);
+    // Both current answers must still exist when the reader requests the comparison.
+    const result = quizProgress({ quiz: dict() }, history, file, key, version).verdict;
+    if (type === 'reference' && !result?.given) return false;
     const fallback = 'zx-quiz-' + key;
     const el =
       page.file === file
@@ -103,9 +106,15 @@ export function markStudyHelp(refs) {
         : null;
     appendAttempt(
       history,
-      { file, key, version, id: el?.id ?? fallback, stem: el?.dataset.stem || '回到原题' },
+      {
+        file,
+        key,
+        version,
+        id: el?.id ?? result?.id ?? fallback,
+        stem: el?.dataset.stem || result?.stem || '回到原题'
+      },
       at,
-      'ai'
+      type
     );
     if (el) notified.add(el);
   }
@@ -125,6 +134,40 @@ export function saveLectureNote(file, baseline, markdown) {
   if (markdown) data.notes[file] = markdown;
   else delete data.notes[file];
   return persist(data) ? 'saved' : 'unavailable';
+}
+
+// Re-evaluate relative dates at local midnight and when returning to a sleeping tab.
+export function onAttemptChange(listener, signal) {
+  let day = today(),
+    timer;
+  function schedule() {
+    const next = new Date();
+    next.setHours(24, 0, 0, 0);
+    timer = setTimeout(
+      () => {
+        checkDay();
+        if (!signal.aborted) schedule();
+      },
+      Math.max(100, next.getTime() - Date.now())
+    );
+  }
+  function checkDay() {
+    const now = today();
+    if (now === day) return;
+    day = now;
+    listener(true);
+  }
+  schedule();
+  signal.addEventListener('abort', () => clearTimeout(timer), { once: true });
+  addEventListener('focus', checkDay, { signal });
+  document.addEventListener('visibilitychange', checkDay, { signal });
+  addEventListener(
+    'storage',
+    (event) => {
+      if (event.key === ATTEMPTS_KEY || event.key === null) listener(false);
+    },
+    { signal }
+  );
 }
 
 export function onRemoteChange(listener, signal) {

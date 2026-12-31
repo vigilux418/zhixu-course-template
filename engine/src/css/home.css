@@ -185,7 +185,9 @@
   margin-top: var(--s-5);
 }
 
-.zx-part + .zx-part {
+.zx-part + .zx-part,
+.zx-overview:not(:empty),
+.zx-overview + .zx-part {
   margin-top: var(--s-8);
 }
 
@@ -302,6 +304,17 @@
   text-wrap: pretty;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
+}
+
+.zx-practice summary {
+  cursor: pointer;
+  color: var(--accent);
+  padding-block: var(--s-2);
+}
+
+.zx-practice a,
+.zx-practice summary {
+  overflow-wrap: anywhere;
 }
 
 .zx-review {

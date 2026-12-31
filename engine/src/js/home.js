@@ -4,11 +4,12 @@ import { $, h } from './dom.js';
 import { course, lessonByFile, lessonName, lessons, minutesText, page, terms } from './course.js';
 import { answersOf } from './record-shape.js';
 import { progressLabel } from './attempts.js';
-import { attempts, record } from './store.js';
+import { attempts, record, onAttemptChange } from './store.js';
 import { seal } from './seal.js';
 import { stairPlan } from './stairs.js';
 import { arrive } from './find.js';
 import { carryFind } from './search-state.js';
+import { practiceList } from './practice.js';
 import { pageSignal } from './boot.js';
 
 const REVIEW_ID = 'zx-review';
@@ -27,7 +28,17 @@ export function renderHome() {
     : started
       ? ['继续阅读', `${lessonName(target)} ${target.title}`]
       : ['开始阅读'];
-  const wrong = wrongAnswers(state, attempts());
+  const overview = h('div.zx-overview');
+  const summary = h('a.zx-cover-review', { href: ZHIXU.url(page.file, REVIEW_ID) });
+  function refresh(data = record()) {
+    const history = attempts();
+    const wrong = wrongAnswers(data, history);
+    summary.hidden = !wrong.length;
+    summary.textContent = wrong.length ? `${wrong.length} 道小测待回顾` : '';
+    overview.replaceChildren(...[practiceList(data, history), review(wrong)].filter(Boolean));
+  }
+  refresh(state);
+  onAttemptChange(() => refresh(), pageSignal());
 
   const cover = h(
     'section.zx-cover',
@@ -48,8 +59,7 @@ export function renderHome() {
       goLabel.map((part) => h('span', null, part))
     ),
 
-    wrong.length > 0 &&
-      h('a.zx-cover-review', { href: ZHIXU.url(page.file, REVIEW_ID) }, `${wrong.length} 道小测待回顾`),
+    summary,
     allDone && h('div.zx-cover-seal', null, seal('全书读毕')),
     course.author && h('p.zx-cover-author', null, course.author)
   );
@@ -83,7 +93,7 @@ export function renderHome() {
     { id: 'zx-main', role: 'main' },
     stale &&
       h('p.zx-alert', { role: 'alert' }, '目录数据不是最新的：请在课程根目录运行 node template/tools/zx.js build'),
-    h('div.zx-spread', null, cover, h('div.zx-contents', null, part('目录', units), review(wrong), glossary())),
+    h('div.zx-spread', null, cover, h('div.zx-contents', null, part('目录', units), overview, glossary())),
     h('p.zx-colophon', null, '学习记录只保存在这台设备的浏览器里，可以在“外观与设置”里导出备份。')
   );
   $('main').replaceWith(home);

@@ -4,6 +4,10 @@ Write a course in semantic HTML. Open [index.html](index.html) in Chrome or Edge
 
 The included Chinese course explores algorithms in four lessons. Try [binary search](02-binary-search.html#binary-demo) or [compare growth rates](03-time-complexity.html#fig-growth). Lessons can contain English, Chinese or both. Developer tools use English. The reader controls are in Chinese.
 
+## Try a change of condition
+
+Open [the maximum number of guesses](02-binary-search.html#q1tu21k5). Submit an answer, follow **试试变式** and count two actual search paths. Return to the explanation from either task. Once both have been attempted, use **展开对照** to compare your responses and the rule that changed. The home page suggests what to retry. [Author a pair](template/AGENTS.md#paired-practice) with four HTML attributes.
+
 ## Study a question
 
 Select a passage and choose **摘录**. Collect evidence across lessons, include a diagram step and press `Q`. Save a review card, try it again with the answer hidden, or export it as Markdown. [Direct model questions](template/TUTOR.md) require an explicitly started local companion and a configured provider. Standalone reading needs neither.
@@ -42,11 +46,11 @@ Use the private reading map to find examples, later definitions and disclosures 
 
 ## Read and annotate
 
-Return to **错题回顾** for missed questions and changed tasks. Self-reports and correct answers after help are separate from unaided results. A hint, solution or in-reader model request marks that task as assisted for the local calendar day.
+Return to **错题回顾** for missed questions and changed tasks. Self-reports and correct answers after help are separate from unaided results. A hint, solution, comparison or in-reader model request marks that task as assisted for the local calendar day.
 
 Press `/` to search, `[` or `]` to change lessons and `N` to take notes. Right-click a paragraph or use its **…** menu to annotate or privately revise it. In the editor, `Ctrl+/` switches between rich text and Markdown. `Ctrl+Alt+P` toggles preview. Expand the source editor on a wide screen for live side-by-side preview.
 
-**Before an upgrade**, export your data from the original reader. In 6.7, **外观与设置 → 导出备份** covers progress, attempts, lecture notes, study cards, annotations and private revisions. Older readers require a second export under **本讲笔记 → 段落批注 → 批注备份与导出**. Keep backups private.
+**Before an upgrade**, export your data from the original reader. From 6.7 onward, **外观与设置 → 导出备份** covers progress, attempts, lecture notes, study cards, annotations and private revisions. Older readers require a second export under **本讲笔记 → 段落批注 → 批注备份与导出**. Keep backups private.
 
 For a 6.x course, replace `template/`, merge the author instructions, preserve the course ID and lesson filenames, and rerun `build` after every edit. Repack existing exports. Keep stable quiz IDs. Legacy results without an edition remain historical. See [publishing and migration](template/AGENTS.md#publication-and-upgrades).
 
