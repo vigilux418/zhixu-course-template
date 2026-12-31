@@ -11,7 +11,7 @@
 <body>
 <main>
 <h1>每次排除一半的可能</h1>
-<p class="lead">上一讲，我们靠逐张比较找到了最大值。如果数据已经从小到大排好，真的还需要一张一张看过去吗？猜数字的经验提示我们：不必。这一讲，我们把这种“每一步排除一半”的做法写成算法，并且一格一格地盯住边界。</p>
+<p class="lead">上一讲，漏看最后一张就可能错过最大值。现在把牌从小到大排好，允许随意翻看。要找最大值，直接看最后一张就够了。可要找 13，又不知道它在不在，这次凭什么跳过一整片牌？</p>
 <ul class="goals">
   <li>说清“有序”带来了什么信息</li>
   <li>画出每次比较后的区间变化</li>
@@ -21,19 +21,32 @@
 
 <section id="binary-guess">
 <h2>从猜数字开始</h2>
-<p>朋友在 1 到 100 之间想了一个整数，你每次猜一个数，他只会回答三个词之一：大了、小了、猜对了。你会怎么猜？</p>
-<p>从 1 开始逐个问当然可行：最坏问到第 100 个，一共 100 次。但如果先猜 50，无论答案是“大了”还是“小了”，都立刻排除掉一半：剩下的可能从 100 个变成 50 个。再猜剩下区间的中点，可能只剩 25 个……最多猜七次<span class="note">七次为什么够：每猜错一次，剩下的候选至多是原来的一半，依次是 50、25、12、6、3、1 个；猜错六次之后只剩一个数，第七次必中。也可以这样算：<span class="math">2^7 = 128 \gt 100</span>。</span>，就一定能猜中。</p>
-<p>这就是<dfn data-def="每次比较都把候选范围缩小一半的查找方法，前提是数据已经有序。">二分查找</dfn>（binary search）的核心：每次比较之后，保留下来的候选范围至少缩小一半。它成立的关键条件只有一个——<strong>候选数据是有序的</strong>。只有排好队，“比中间值大”才能推出“答案在右边”。<mark>真正省时间的，不是动作更快，而是方向更准。</mark></p>
+<p>朋友从 1 到 100 中选了一个整数。你每猜一次，他会告诉你猜大了、猜小了，还是猜对了。要是先猜 1，对方说小了，还有 99 种可能。换成先猜 50，猜大和猜小分别剩几种可能？</p>
+<details class="callout question">
+  <summary>把两边的整数都数进去，50 本身该留在哪边？</summary>
+  <p>猜大了，剩 1 到 49，共 49 个。猜小了，剩 51 到 100，共 50 个。猜错就能把 50 本身也划掉。两边并不一样长，但较长的一边也只有原来的一半。</p>
+  <p>沿较长的一边继续，候选数从 100 依次缩到 50、25、12、6、3、1。六次都没猜中，也只剩最后一个数要报。这场游戏至多猜七次。</p>
+</details>
+<p>把整数换成排好序的卡片。翻中间那张，若数值太小，它左边每个数也都太小。一次比较就能替许多没翻过的牌作证。这就是<dfn data-def="在有序序列中比较中点，命中就返回，否则排除中点和不可能的一侧，直至候选范围为空。">二分查找</dfn>（binary search）。</p>
+<p>这里的“有序”允许相邻两张相等。我们先约定从小到大排，目标重复时找到任意一张就算成功。与猜数字不同，牌里可能根本没有目标，所以每次要保证的是，<mark>如果目标存在，留下的范围里一定还有它。</mark></p>
 <div class="callout pitfall">
-  <p>二分查找不能用在无序数组上。数据乱序时，中间值是 9 并不能说明比 9 大的数都在右边——它可能出现在任何位置。此时“排除一半”的推理直接失效，程序往往不报错，只是安静地给出错误答案。</p>
+  <p>试着在 <code>[13, 7, 9]</code> 里找 13。中点是 7，照搬上面的规则会去右边，第一步就扔掉了真正的答案。错在把“7 比 13 小”推成了“左边也比 13 小”。乱序时，后一句没有依据。</p>
 </div>
 </section>
 
 <section id="binary-range">
 <h2>让区间不断收窄</h2>
-<p>把可能的范围用一个左端点和一个右端点框起来，记作 <code>[left, right]</code>，意思是“答案可能在这两个位置之间（含端点）”。开始时整条数组都在框里；每比较一次，框就缩小一些。</p>
-<p>以有序数组 <code>[1, 3, 5, 7, 9, 11, 13, 15]</code> 中找 13 为例：中点在下标 3（值是 7），13 比 7 大，于是丢掉中点以及它左边的全部，范围缩成下标 4 到 7；再取中点下标 5（值是 11），13 仍比 11 大，范围缩成下标 6 到 7；中点下标 6 正好是 13，比较结束。八个数，只比较了三次。</p>
-<p>如果不利用顺序，从头一个一个看过去，要到第七次才碰到 13。<a href="#fig-linear-scan"></a>与<a href="#fig-binary-scan"></a>把两种走法并排画了出来。</p>
+<p>现在的牌面是 <code>[1, 3, 5, 7, 9, 11, 13, 15]</code>。在程序里，按位置存放、能按编号直接取值的这排数叫数组。从 0 编到 7，编号叫<dfn>下标</dfn>。取下标 3，就是从左数第四张，读到的是 7。<strong>算中点用下标，跟目标比用牌面。</strong></p>
+<p>用 <code>[left, right]</code> 记仍需考虑的下标，两个端点都算在内，所以叫闭区间。开始是 <code>[0, 7]</code>，有 <span class="math">7-0+1=8</span> 张。中间有两张时，约定取靠左的。</p>
+<ol class="steps">
+  <li><h4>第一次比较，翻哪张？</h4><p>从 0 到 7 相隔 7 格。走一半是 3.5 格，舍去半格，从 0 往右走 3 格，到下标 3。牌面 7 小于 13，下标 0 到 3 都不能要了，只留下 <code>[4, 7]</code>。</p></li>
+  <li><h4>从哪里重新数？</h4><p>新左端是 4。现在相隔 3 格，折半舍去小数后走 1 格，到下标 5。读到 11，它也小于 13。下标 4、5 都被排除，只剩 <code>[6, 7]</code>。</p></li>
+</ol>
+<details class="callout question">
+  <summary>最后两张里，下一轮的中点下标是几？返回 6、7 还是 13？</summary>
+  <p>两端相隔 1 格，折半取整后走 0 格。中点就在下标 6，牌面恰好是 13。程序应该返回下标 6。若答 7，你数的是第几张。若答 13，你复述了目标值，却没有告诉别人它在哪里。</p>
+</details>
+<p>在<a href="#fig-linear-scan"></a>与<a href="#fig-binary-scan"></a>中，圈号表示第几次翻牌。沿着①②③找一遍，再看看哪些牌在二分查找中从来没有翻开。</p>
 <div class="figures">
   <figure id="fig-linear-scan">
     <div class="cells">
@@ -71,7 +84,7 @@
         else:
             right = middle - 1
 
-    return -1  # 目标不在数组中
+    return -1  # No match
 
 print(binary_search([1, 3, 5, 7, 9, 11, 13, 15], 13))  # 6</code></pre>
   </div>
@@ -87,7 +100,7 @@ print(binary_search([1, 3, 5, 7, 9, 11, 13, 15], 13))  # 6</code></pre>
     else right = middle - 1;
   }
 
-  return -1; // 目标不在数组中
+  return -1; // No match
 }
 
 console.log(binarySearch([1, 3, 5, 7, 9, 11, 13, 15], 13)); // 6</code></pre>
@@ -106,7 +119,7 @@ int binary_search(const int numbers[], int length, int target) {
     else right = middle - 1;
   }
 
-  return -1; // 目标不在数组中
+  return -1; // No match
 }
 
 int main(void) {
@@ -116,7 +129,7 @@ int main(void) {
 }</code></pre>
   </div>
 </div>
-<p>返回的是目标的下标（从 0 开始数），不是目标的数值；三种语言的下标都从 0 开始。</p>
+<p>先只读 Python。<code>while</code> 表示只要条件成立就重复执行。<code>// 2</code> 把非负的距离除以 2 再向下取整。<code>numbers[middle]</code> 翻开这张牌，用 <code>==</code> 检查是否相等。相等就返回下标，不等才移动端点。</p>
 <table id="tbl-branches">
   <caption>闭区间写法中的三个分支</caption>
   <thead>
@@ -128,82 +141,104 @@ int main(void) {
     <tr><td>中间值大于目标</td><td><code>right = middle - 1</code></td><td>目标只可能在左半边</td></tr>
   </tbody>
 </table>
-<blockquote>
-  <p>二分查找的基本思想相对简单，细节却出人意料地微妙。</p>
-  <cite>高德纳《计算机程序设计艺术》卷 3</cite>
-</blockquote>
-<p>最微妙的一处，是计算中点的那一行。C 版里它是这样写的：</p>
-<pre data-lang="c"><code>int middle = left + (right - left) / 2;</code></pre>
-<p>它没有写成更直观的 <code>(left + right) / 2</code>。在 Python 里两种写法结果完全一样，因为 Python 的整数没有上限；但 C、Java 这类语言的整数位数是固定的，两个很大的下标相加，可能超出整数能表示的范围。先算差、再折半，就没有这个问题，是个值得早点养成的习惯。这不是纸上谈兵：Java 标准库的二分查找就曾经写成 <code>(low + high) / 2</code>，这个错误潜伏了大约九年，直到 2006 年才被修复<span class="note">见 Joshua Bloch 2006 年的文章《Extra, Extra - Read All About It: Nearly All Binary Searches and Mergesorts are Broken》。他正是那段库代码的作者。</span>。</p>
-<div class="callout danger">
-  <p>在整数位数固定的语言里，<code>left + right</code> 一旦溢出，结果通常是一个负数；拿它当下标，等于访问数组之外的内存：Java 会抛出异常，C 则可能读到无关的数据，甚至直接崩溃。数组不够大时，测试永远发现不了它——所以要靠写法，而不是靠运气。</p>
-</div>
+<p>也可以像<a href="01-what-is-an-algorithm.html#algo-demo"></a>那样检查<dfn>循环不变式</dfn>。开始时圈住所有位置。每轮只划掉确定不等于目标的数，所以如果目标存在，它仍在圈内。每次没找到至少会划掉中点，候选数严格减少。最后如果圈里一个位置都没有，目标就不可能存在了，程序用 −1 表示未找到。</p>
+<details>
+  <summary>如果把 <code>left = middle + 1</code> 写成 <code>left = middle</code>，能不能靠下一轮补救？</summary>
+  <p>在最后两张 <code>[13, 15]</code> 里找 15，当前下标范围是 <code>[6, 7]</code>。中点下标 6 的值是 13。把左端改成 6，区间原封不动，下一轮还会翻开 13。把已经比过的 6 排除，才会到 <code>[7, 7]</code>。</p>
+</details>
 <details>
   <summary>如果把循环条件写成 <code>left &lt; right</code>，会怎样？</summary>
   <p>区间只剩一个元素时，<code>left</code> 等于 <code>right</code>，循环提前结束，最后这个候选根本没有被比较。在上面的数组里找 15：区间一路缩到只剩下标 7，程序却直接返回 −1。闭区间的写法里，“还有候选”的意思是 <code>left &lt;= right</code>，等号不能丢。</p>
 </details>
-<div class="callout exam">
-  <p>手写二分查找是面试里的常客，考的就是三处边界：循环条件用 <code>&lt;=</code>，左端更新成 <code>middle + 1</code>，右端更新成 <code>middle - 1</code>。这三处与“闭区间”的约定是配套的，只改其中一处，程序就会漏掉元素，或者停不下来。</p>
-</div>
+<details>
+  <summary>空数组和只有一张牌的数组都能处理吗？</summary>
+  <p>空数组从 <code>[0, −1]</code> 开始，条件一开始就不成立，所以直接返回 −1。只有一张时从 <code>[0, 0]</code> 开始，恰好比较一次。若目标在这里就返回 0，否则区间变空。</p>
+</details>
+<details>
+  <summary>为什么从左端加半段距离，不直接把两端相加再除以 2？</summary>
+  <p>例如左右下标是 4、7，两种算法都应取 5。Python 可以写 <code>(left + right) // 2</code>，如果误用单斜杠，会得到 5.5，不能拿去当列表下标。在 C 中，两个很大的合法下标相加还可能超出有符号整数的范围。先算距离再折半，在这里中间结果也不会超过右端。可参看<a href="https://research.google/blog/extra-extra-read-all-about-it-nearly-all-binary-searches-and-mergesorts-are-broken/">二分查找中的溢出案例</a>。</p>
+</details>
 <div class="callout note">
-  <p>实际写程序时不必每次手写：Python 标准库的 <a href="https://docs.python.org/zh-cn/3/library/bisect.html">bisect 模块</a>已经实现了二分查找。先亲手写一遍，是为了看懂它替你处理了哪些边界。</p>
+  <p>在 Python 里还可以用 <a href="https://docs.python.org/zh-cn/3/library/bisect.html">bisect_left</a> 找到保持有序的最左插入点。在这排牌里查 6，它会给出下标 3，那里其实是 7。若要判断是否命中，还要先确认插入点没越过末尾，再检查那个位置的值是否等于目标。</p>
 </div>
 </section>
 
 <section id="binary-demo">
 <h2>亲手缩小搜索区间</h2>
-<p>在同一排数里，先找 13，再找 6。每按一次“下一步”，先看本轮比较了哪张牌，再看还有哪些位置值得查。试着预测下一次会翻开哪张牌。</p>
+<p>先找 13，对照前面的下标 3、5、6。再选 6，按“下一步”之前，在纸上写好下一轮的左右端点。图上方的编号固定不动，牌变成圆点说明它已被排除。最后一行如果全是圆点，还算一次比较吗？</p>
 <figure id="visual-binary" data-zx-visual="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" data-visual-height="260" data-visual-libs="ui">
   <img data-visual-snapshot src="data:image/jpeg;base64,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" alt="上方是下标。每行保留本轮的候选数，实色标出正在比较的中点。（静态快照）">
   <p data-visual-fallback>查找 13 时，中点的值依次为 7、11、13，三次比较就找到下标 6。查找 6 时，比较 7、3、5 后，左端 3 大于右端 2，返回 −1。</p>
   <figcaption>上方是下标。每行保留本轮的候选数，实色标出正在比较的中点。</figcaption>
 </figure>
-<p>当候选个数为偶数时，我们取靠左的中点。只有一个候选时，左右端点和中点重合，仍然需要比较一次。查找 6 的最后一步，左端越过右端，区间变空。</p>
+<p>查找 6 时，先看到 7，留下 <code>[0, 2]</code>。然后看到 3，留下 <code>[2, 2]</code>。最后看到 5，左端移到 3，右端还在 2。第四行表示区间已空，没有牌可翻，所以总共只比了三次。</p>
+<details class="callout question">
+  <summary>如果同样的牌改成从大到小排，找 13 时，第一次该往哪一边？</summary>
+  <p>新数组是 <code>[15, 13, 11, 9, 7, 5, 3, 1]</code>。中点下标 3，读到 9。它右边都不超过 9，应该保留左边的 <code>[0, 2]</code>。下一次中点是 1，正好命中 13。</p>
+  <p>如果照搬升序代码，第一次会把左端改成 4，恰好划掉了答案。需要调换“大于”和“小于”分支里的移动方向，闭区间和取中点的方式都不用变。</p>
+</details>
+<p>回到升序的演示，分别找 1 和 15。两张都在最外面，要翻的牌数却相差一次。下一节就用这个差别推算最多需要几轮。</p>
 </section>
 
 <section id="binary-example">
 <h2>算一算：最多几次</h2>
-<p>演示只能让我们看到个别情况。“最多几次”需要另外算——这也是算法课上最常被考的一类推理。</p>
+<p>这里数的是<strong>翻开几张牌</strong>，每翻一次，就把它与目标比出小、等、大三种关系之一。代码可能先判断相等再判断大小，这两行仍算同一轮。看最坏情况时，先说明任何目标都不会超过某个次数，再找出能达到这个次数的目标。</p>
 <div class="example" id="ex-worst-case">
-  <p>在 8 个元素的有序数组里做二分查找，最多需要比较几次，才能断定目标不存在？</p>
-  <p>先想清楚“最多”是对谁而言：数组有 8 个位置，每一种目标（包括不存在的目标）都会走出一条比较路径，我们要找的是所有这些路径里最长的一条。可以先按“每次把区间长度减半”来数。</p>
+  <p>从左到右排好 1 到 15 的八个奇数。用二分查找，每次翻当前区间的中点（偶数张取靠左的），直到找到或区间变空。要断定一个数不存在，最多翻几张？可以先找 16，看看你是否会在剩一张时停手。</p>
   <details class="answer">
-    <summary>解答</summary>
-    <p>每比较一次，区间长度至多变成原来的一半，最长的那条路径上依次是 8、4、2、1。区间长度为 8、4、2、1 时各比较一次，一共 4 次；第 4 次比较之后区间变空，就能断定目标不存在。</p>
-    <p>把数字换大一点，结论会更有分量：1024 个元素最多 11 次，1,000,000 个元素最多 20 次。而顺序查找在这两种规模下，最坏分别要看 1024 个和 1,000,000 个位置。</p>
+    <summary>检查最长的那条路径</summary>
+    <p>每次没找到，较长的一侧至多保留原来的一半。各轮开始时至多有 8、4、2、1 张，所以最多翻四次。题目已经列出了所有牌，你一眼就能看出 16 不在其中。现在数的是给定程序会做的比较。它只看翻到的牌，不会利用你提前知道的整副牌面。</p>
+    <p>找 16 时，中点牌面依次是 7、11、13、15，每次都保留右侧。第四次比较排除了 15，区间这才变空。四次既足够，又确实用得上。回演示找 15，路径相同，只是最后一轮改成了命中。</p>
   </details>
 </div>
-<p>把<a href="#ex-worst-case"></a>的数法写成公式：<span class="math">n</span> 个元素的闭区间二分查找，最坏情况下的比较次数是</p>
-<div class="math" id="eq-binary-worst">C(n) = \lfloor \log_2 n \rfloor + 1</div>
-<p>其中 <span class="math">\lfloor x \rfloor</span> 表示把 <span class="math">x</span> 向下取整。代入 <span class="math">n = 8</span>，得到 <span class="math">\lfloor \log_2 8 \rfloor + 1 = 3 + 1 = 4</span>，与上面的数法一致。<a href="#eq-binary-worst"></a>还说明了一件事：元素个数翻一倍，比较次数只多一次。</p>
+<h3>为什么 7 张和 8 张恰好差一轮？</h3>
+<p>取偏左的中点，偶数张时，右边恰好剩一半，左边比右边少一张。奇数张时，先去掉中点，两边各得一半。于是<strong>较长一边的长度总是原长除以 2 再向下取整</strong>。找一个比所有牌都大的数就能一直走右边。</p>
+<table>
+  <caption>沿较长的一侧走，每个非空区间要翻一次牌</caption>
+  <thead><tr><th>起始张数</th><th>每轮开始时的张数</th><th class="num">最多翻牌</th></tr></thead>
+  <tbody>
+    <tr><td>7</td><td>7 → 3 → 1</td><td class="num">3 次</td></tr>
+    <tr><td>8</td><td>8 → 4 → 2 → 1</td><td class="num">4 次</td></tr>
+    <tr><td>9</td><td>9 → 4 → 2 → 1</td><td class="num">4 次</td></tr>
+  </tbody>
+</table>
+<p>倒着问，最少几张牌才有机会翻四次？最后一轮要有 1 张，上一轮至少要有 2 张，再往前至少有 4 张，再往前至少有 8 张。每多争取一轮，起始张数的门槛都翻倍。门槛依次是 1、2、4、8、16……</p>
+<p>把张数记为 <span class="math">n</span>，最多翻牌次数记为 <span class="math">C(n)</span>。<span class="math">\log_2 n</span> 读作“以 2 为底的对数”，问 2 的几次方等于 <span class="math">n</span>。外面的 <span class="math">\lfloor\ \rfloor</span> 表示向下取整。合起来就是从 1 开始，能翻倍几次而不超过 <span class="math">n</span>。再加上起点 1 张本身就要翻的一次，得到</p>
+<div class="math" id="eq-binary-worst">C(n) = \lfloor \log_2 n \rfloor + 1,\quad n \ge 1</div>
+<p>比如 <span class="math">2^3 = 8 \le 9 \lt 16 = 2^4</span>，能翻倍 3 次，所以 9 张最多翻 4 次。空数组一次也不用翻，单独记作 <span class="math">C(0)=0</span>，不能把 0 代进对数。</p>
+<details class="callout exam" data-title="换个规则">
+  <summary>换成 8 张牌面未知、严格升序的牌。保证目标存在，每次仍翻靠左的中点，但允许直接报出唯一剩下的位置。最多还要翻 4 次吗？</summary>
+  <p>这次最多翻 3 次。沿 8、4、2 这三个区间都没命中，就只剩一个候选，保证存在让你可以直接报出它。如果实际牌面恰好是刚才那八个奇数，找 15 时就会走到这一步。</p>
+  <p>去掉存在保证，仍然找 15。想象两副牌，前七张都是从 1 到 13 的奇数，最后一张分别是 15 和 17。你三次翻到的都是 7、11、13。若现在报最后一个位置，第二副牌就错了。若报不存在，第一副牌就错了。少的那一次比较，正好用来区分这两副牌。</p>
+</details>
 </section>
 
 <section id="binary-check">
 <h2>检查你的理解</h2>
-<div class="quiz" data-answer="a">
+<div class="quiz" id="qnu0ayb" data-answer="a">
   <p>二分查找能一次排除大量元素，最根本的原因是什么？</p>
   <ol>
-    <li>数据有序，一次比较就能确定目标在哪一侧</li>
+    <li>数据有序，中点不等于目标时能排除不可能的一侧</li>
     <li>每次都从正中间开始比较</li>
     <li>数组的长度正好是 2 的整数次幂</li>
   </ol>
-  <div class="explain"><p>二分查找能一次排除大量候选，靠的是数据有序：中间值比目标小，就能同时排除中点以及它左边的全部元素。无序数据没有这个性质，“排除一半”的推理也就不成立。取中点只决定一次排除多少；长度是不是 2 的整数次幂，只影响能不能恰好对半分。</p></div>
+  <div class="explain"><p>二分查找能一次排除大量候选，靠的是数据有序：中间值比目标小，就能同时排除中点以及它左边的全部元素。无序数据没有这个性质，“排除一半”的推理也就不成立。取中点只决定一次排除多少；7 张同样能做二分，排除中点后还恰好分成两边各 3 张。<a href="#binary-range">重新圈一次被排除的候选</a>。</p></div>
 </div>
-<div class="quiz" data-answer="a,c">
-  <p>下面哪些数据可以直接使用二分查找？</p>
+<div class="quiz" id="q1fne7xx" data-answer="a,c">
+  <p>只凭下列已知的排列规则，哪些查找能保证直接使用二分查找得到正确结果？</p>
   <ol>
-    <li>按学号从小到大排好的名单</li>
-    <li>按到店先后记下的顾客手机号</li>
-    <li>按拼音顺序编排的词典</li>
-    <li>刚洗过的一副扑克牌</li>
+    <li>按学号从小到大排好的名单，查学号</li>
+    <li>按到店先后记下的顾客手机号，查手机号</li>
+    <li>按拼音顺序编排的词典，用相同顺序查拼音</li>
+    <li>刚洗过的一副扑克牌，查点数</li>
   </ol>
   <p class="hint">逐项问一句：看到中间那一项之后，能不能断定目标在它的哪一侧？</p>
-  <div class="explain"><p>名单和词典都按查找用的那个键排好了序，可以直接二分。手机号是按到店时间记的，就号码本身而言是乱序；洗过的牌没有任何顺序。这两种情况只能先排序，或者逐个查找。</p></div>
+  <div class="explain"><p>名单和词典都按查找用的那个键排好了序，可以直接二分。到店顺序不能保证手机号码有序，洗牌也不保证点数有序。即使偶然排好了，仅凭题面也推不出来。</p></div>
 </div>
 <div class="quiz" id="q1tu21k5" data-answer="10|十|10次|十次">
-  <p>从 1 到 1000 的整数中猜一个数。每次猜当前区间的中点，得到“大了”“小了”或“猜对了”。最后一个候选也要猜，最多猜几次？</p>
-  <p class="hint">回想例题里的数法：区间长度从 1000 开始，每猜一次减半，依次是 1000、500、250……一直数到 1，一共有几个数？</p>
-  <div class="explain"><p><span class="math">\lfloor \log_2 1000 \rfloor + 1 = 9 + 1 = 10</span>。也可以这样想：每猜错一次，候选至多剩下一半；<span class="math">2^{10} = 1024 \gt 1000</span>，所以猜错九次之后至多只剩一个数，第十次必中。</p></div>
+  <p>从 1 到 1000 的整数中猜一个数。每次猜当前区间的中点（偶数个候选时取靠左的），得到“大了”“小了”或“猜对了”。最后一个候选也要猜，最多猜几次？</p>
+  <p class="hint">沿较长的一侧走。每猜错一次，候选数除以 2 后向下取整。从 1000、500、250 一直写到 1，一共有几轮？</p>
+  <div class="explain"><p><span class="math">\lfloor \log_2 1000 \rfloor + 1 = 9 + 1 = 10</span>。也可以这样想：每猜错一次，候选至多剩下一半；<span class="math">2^{10} = 1024 \gt 1000</span>，所以猜错九次之后至多只剩一个数。真要用满十次吗？目标是 1000 时总走右侧，候选数依次为 1000、500、250、125、62、31、15、7、3、1。最后一个也得报出来，刚好十次。<a href="#binary-example">回看允许直接报位置时的区别</a>。</p></div>
 </div>
 <p>带走一个习惯：在动手逐个尝试之前，先问自己——这个问题里有哪些条件，能帮我一次排除一大批可能？</p>
 </section>
@@ -213,7 +248,7 @@ int main(void) {
 <ul>
   <li>二分查找的前提是有序：没有顺序，“排除一半”的推理就不成立。</li>
   <li>用闭区间 <code>[left, right]</code> 表示候选范围，比较后把端点移到中点的旁边（<code>middle + 1</code> 或 <code>middle - 1</code>），区间必然缩小。</li>
-  <li><span class="math">n</span> 个元素最多比较 <span class="math">\lfloor \log_2 n \rfloor + 1</span> 次；1024 个元素只需要 11 次。</li>
+  <li><span class="math">n \ge 1</span> 个元素最多比较 <span class="math">\lfloor \log_2 n \rfloor + 1</span> 次；1024 个元素只需要 11 次。</li>
 </ul>
 <p>二分查找为什么“这么快”，顺序查找又为什么“那么慢”？下一讲（<a href="03-time-complexity.html"></a>）用曲线把这种差别量化。</p>
 </section>

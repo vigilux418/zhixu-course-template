@@ -11,7 +11,7 @@
 <body>
 <main>
 <h1>用更小的问题，回答大问题</h1>
-<p class="lead">前两讲里，我们都在追问“怎样更快”。这一讲换个角度：怎样把一个暂时不会做的大问题，换成一个更小、但同样类型的问题？递归（recursion）把这种拆解直接写进代码，也把“边界”这件事摆到了最显眼的位置。</p>
+<p class="lead">给甲、乙、丙三个小组拍合照，每组派一人站成一排。甲站在最左边时，剩下两人有几种站法？如果把第一位换成乙，刚才的计算有多少可以直接拿来用？</p>
 <ul class="goals">
   <li>识别“长得一样”的子问题</li>
   <li>写出一定能停下来的递归</li>
@@ -20,44 +20,57 @@
 </ul>
 
 <section id="recursion-same">
-<h2>让问题保留原来的模样</h2>
-<p>非负整数 <span class="math">n</span> 的阶乘，记作 <span class="math">n!</span>。<span class="math">n</span> 不小于 1 时，它是从 1 乘到 <span class="math">n</span> 的连乘；0 没有什么可乘的，约定 <span class="math">0! = 1</span>。举个例子：<span class="math">5! = 5 \times 4 \times 3 \times 2 \times 1 = 120</span>。这个连乘有个容易被忽略的性质——去掉开头的 5，剩下的 <span class="math">4 \times 3 \times 2 \times 1</span> 恰好就是 <span class="math">4!</span>。</p>
-<div class="math" id="eq-factorial">n! = n \times (n - 1)!</div>
-<p>想求 <span class="math">n</span> 的阶乘，先求 <span class="math">n - 1</span> 的阶乘，再乘上 <span class="math">n</span>。问题变小了，形状却没变。</p>
-<p>沿着<a href="#eq-factorial"></a>一路走下去：<span class="math">5!</span> 需要 <span class="math">4!</span>，<span class="math">4!</span> 需要 <span class="math">3!</span>，<span class="math">3!</span> 需要 <span class="math">2!</span>，<span class="math">2!</span> 需要 <span class="math">1!</span>。到 <span class="math">1!</span> 时不必再拆，因为 <span class="math">1! = 1</span> 是已知的（<span class="math">0! = 1</span> 同样是约定好的）。这个“不用再拆”的地方，就是<dfn data-def="把问题换成同类型的更小问题，再用子问题的答案拼出当前答案。">递归</dfn>（recursion）的<dfn data-def="递归中不必再拆、可以直接给出答案的情况，英文叫 base case。">终止条件</dfn>（base case）。</p>
-<p>换个角度看：递归把一条长长的连乘，拆成一串“我做一小步，剩下的交给下一层”的接力。每一层只负责自己那次乘法，其余的相信下一层会给出答案。</p>
+<h2>排三个人，能先排两个人吗？</h2>
+<p>先固定第一位，只看后两个位置。甲在最左边，剩下的乙、丙可以排成“乙丙”或“丙乙”。如果改让乙在最左边，剩下的人变了，排法的数目却没变。</p>
+<table>
+  <caption>按第一位分组，检查有没有重复或遗漏</caption>
+  <thead><tr><th>第一位</th><th>余下两人的排法</th><th>完整队伍</th></tr></thead>
+  <tbody>
+    <tr><td>甲</td><td>乙丙、丙乙</td><td>甲乙丙、甲丙乙</td></tr>
+    <tr><td>乙</td><td>甲丙、丙甲</td><td>乙甲丙、乙丙甲</td></tr>
+    <tr><td>丙</td><td>甲乙、乙甲</td><td>丙甲乙、丙乙甲</td></tr>
+  </tbody>
+</table>
+<p>每支队伍只能有一个排头，所以三行互不重叠。排头总是这三人中的一位，所以也没漏。每行 2 种，共 <span class="math">3\times 2=6</span> 种。要数排法，只需算一次“两个人有几种排法”，再乘 3。</p>
+<details class="callout question">
+  <summary>再来一人丁，怎样不用列出每支队伍就算出总数？</summary>
+  <p>第一位有 4 种选择。每种选择都剩下三个不同的人，而刚才已经算出三个人有 6 种排法。因此有 <span class="math">4 \times 6=24</span> 种。若算成 4 + 6，你只给一位排头配齐了后面的队伍。</p>
+</details>
+<p>把人数记为非负整数 <span class="math">n</span>，每个人都不同，都要入列。排法数叫作 <span class="math">n</span> 的阶乘，记作 <span class="math">n!</span>。开头的排法有 <span class="math">n</span> 种，每种都剩下同样一个问题，给 <span class="math">n-1</span> 个人排队。于是有</p>
+<div class="math" id="eq-factorial">n! = n \times (n - 1)!,\quad n \ge 1</div>
+<p>把问题交给一个规模更小的同类问题，再用它的结果拼出本层答案，这叫<dfn data-def="把问题拆成更小的同类问题，利用子问题的答案求出当前答案。">递归</dfn>（recursion）。在<a href="#eq-factorial"></a>中，感叹号表示阶乘。括号表示先减一，再求阶乘。比如 <span class="math">4!=4\times3!=4\times3\times2\times1</span>。</p>
 <ol class="flow">
-  <li>原问题<small>求 3 的阶乘</small></li>
-  <li>子问题<small>先求 2 的阶乘</small></li>
-  <li>组合<small>3 乘以子问题的答案</small></li>
+  <li>原问题<small>三个人怎么排</small></li>
+  <li>子问题<small>两个人有几种排法</small></li>
+  <li>组合<small>3 种排头，各 2 种</small></li>
 </ol>
-<p>把答案一层层接回来的前提是：每一层都比上一层更靠近终点，递归才停得下来。</p>
 </section>
 
 <section id="recursion-two-keys">
 <h2>递归的两个关键</h2>
-<p>写递归时，只要先回答两个问题，代码的骨架就出来了。</p>
-<dl>
-  <dt>什么时候不再拆？</dt><dd>终止条件：<span class="math">n</span> 为 0 或 1 时直接返回 1。没有它，递归会一直往下调用，直到程序崩溃。</dd>
-  <dt>怎么让问题变小？</dt><dd>递归步骤：把 <span class="math">n!</span> 写成 <span class="math">n</span> 乘以 <span class="math">(n - 1)!</span>，每次调用都让参数减一，稳定地靠近终止条件。</dd>
-</dl>
-<p>把两个回答合在一起，就是阶乘的完整定义：</p>
+<p>只剩一个人时，只有一种排法，直接回答 1。这样不用再拆就能作答的情况叫<dfn data-def="递归中可以直接给出答案、不再调用自身的情况。">终止条件</dfn>（base case）。</p>
+<details class="callout question">
+  <summary>没人需要入列时，<span class="math">0!</span> 应该取 0 还是 1？</summary>
+  <p>只剩空队伍这一种安排。也可以从一个人反推，第一位只有 1 种选法，后面谁都不排，这恰好完成一支队伍。若把空队伍算成 0 种，按乘法规则 <span class="math">1!=1\times 0!=0</span>，就和一个人有一种排法相矛盾。</p>
+</details>
+<p>把终点和减小问题的步骤合起来。左侧的大括号表示按条件选择一行，先看右边的人数，再取对应的左边结果。</p>
 <div class="math">
   n! =
   \begin{cases}
-  1, &amp; n \le 1 \\
+  1, &amp; n=0,1 \\
   n \times (n - 1)!, &amp; n \gt 1
   \end{cases}
 </div>
-<div class="callout memory">
-  <p>一句话记住递归的两半：<strong>一个缩小的动作，一条守得住的边界。</strong>只有动作没有边界，会停不下来；只有边界没有动作，问题永远原地打转。</p>
-</div>
-<p>两者还要配合：边界给出终点，缩小的动作保证每一层都在朝终点迈进。判断一段递归写得对不对，先看这两件事，通常比从头读一遍代码更快。</p>
+<p>每次还要拆时，人数至少是 2，减去 1 仍是非负整数，且比之前小。非负整数不能无限次严格减小，所以迟早走到终点。输入本来就是 0 或 1 时，直接作答。</p>
+<details class="callout pitfall">
+  <summary>如果每次只减一半，参数也越来越小。只等它恰好等于 0，能保证停吗？</summary>
+  <p>若允许精确分数，从 1 开始会依次得到二分之一、四分之一、八分之一……每一步仍是正数。把这段推理与人数对照，刚才用到了“整数”这个条件。若改成对非负整数除以 2 并向下取整，1 的下一步就是 0。</p>
+</details>
 </section>
 
 <section id="recursion-code">
 <h2>写成函数，只有几行</h2>
-<p>把上面两句话翻译成代码。注意它同时包含“向下调用”和“向上返回”：必须先拿到 <code>factorial(n - 1)</code> 的结果，当前这一层的乘法才能完成。下面同样是 Python 与 JavaScript 两版，逻辑一字不差。</p>
+<p>函数名 <code>factorial</code> 是“阶乘”的英文，<code>*</code> 表示乘法。先看一版就够了。读到函数内部再次出现 <code>factorial</code> 时，试着找出它接到的新人数，想一想，先前那次乘法还缺什么？</p>
 <div class="tabs">
   <div data-tab="Python">
     <pre data-lang="python" data-file="factorial.py" data-lines><code>def factorial(n):
@@ -88,99 +101,101 @@ console.log(factorial(0)); // 1</code></pre>
     </ol>
   </div>
 </div>
-<p>为了看清结构，两版都省略了类型检查；实际使用时，应当先确认 <span class="math">n</span> 是非负整数。</p>
-<p>代码里最容易被误读的是 <code>factorial(n - 1)</code> 这一句：它不是“稍后再算”，而是真的暂停当前这一层、进入下一层，直到最底层交回一个具体的数，才开始一层层往回乘。</p>
+<p>最外层求 <code>factorial(5)</code>，先写 <code>5 × □</code>，空格里缺的是 <code>factorial(4)</code> 的返回值。下一层再写 <code>4 × □</code>。<a href="#recursion-same">本讲开头</a>已经算出四个人有 24 种排法，所以第一个方框最终填 24，整个式子得到 120。</p>
+<p>代码只演示较小的非负整数，调用前要检查输入。试想传入 −2，它也满足 <code>n &lt;= 1</code>，程序会交回 1，可题目根本没给负人数定义排法。两版对这里的示例给出相同答案，JavaScript 的普通数值在结果很大时还可能丢失精度。</p>
 </section>
 
 <section id="recursion-stack">
 <h2>沿着调用，再走回来</h2>
-<p>以 <code>factorial(3)</code> 为例，把整个往返过程画出来，会清楚很多。</p>
+<p>回到三个人的队伍。用手遮住右列，从左上角顺着箭头往下读。每到一层，在纸上留下这层没做完的工作。到了 <code>factorial(1)</code>，第一笔已经可以算的乘法是 3 × 1 还是 2 × 1？从图底部转向右列，再沿箭头向上核对。</p>
 <figure id="fig-call-stack" data-drawing>
   <svg data-drawing="wide" viewBox="0 0 660 292" role="img" aria-label="factorial(3) 的调用栈：三层依次向下调用到 factorial(1) 这个边界，再逐层返回 1、2、6">
     <text class="t-title" x="30" y="34">向下调用：层层等待</text>
     <text class="t-title" x="380" y="34">向上返回：层层相乘</text>
-    <g data-node>
+    <defs><marker id="return-wide" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path class="f-ink" d="M0 1L10 5L0 9Z"/></marker></defs>
+    <path data-arrow="call3 call2" class="s-ink w2" marker-end="url(#return-wide)" d="M160 109V130"/>
+    <path data-arrow="call2 base" class="s-ink w2" marker-end="url(#return-wide)" d="M160 191V212"/>
+    <path data-arrow="base one" class="s-ink w2" marker-end="url(#return-wide)" d="M291 243H378"/>
+    <path data-arrow="one two" class="s-ink w2" marker-end="url(#return-wide)" d="M505 213V192"/>
+    <path data-arrow="two result" class="s-ink w2" marker-end="url(#return-wide)" d="M505 131V110"/>
+    <g data-node="call3">
       <rect class="f-card s-muted" x="30" y="50" width="260" height="58" rx="12"/>
-      <text class="t-title" x="160" y="76" text-anchor="middle">factorial(3)</text>
+      <text class="t-title" x="160" y="76" text-anchor="middle" data-fact="call3">factorial(3)</text>
       <text class="t-small" x="160" y="96" text-anchor="middle">等待 factorial(2) 的结果</text>
     </g>
-    <path class="f-ink" d="M156 110 L164 110 L160 130 Z"/>
-    <g data-node>
+    <g data-node="call2">
       <rect class="f-card s-muted" x="30" y="132" width="260" height="58" rx="12"/>
-      <text class="t-title" x="160" y="158" text-anchor="middle">factorial(2)</text>
+      <text class="t-title" x="160" y="158" text-anchor="middle" data-fact="call2">factorial(2)</text>
       <text class="t-small" x="160" y="178" text-anchor="middle">等待 factorial(1) 的结果</text>
     </g>
-    <path class="f-ink" d="M156 192 L164 192 L160 212 Z"/>
-    <g data-node>
+    <g data-node="base">
       <rect class="f-mark-soft s-mark w2" x="30" y="214" width="260" height="58" rx="12"/>
-      <text class="t-title" x="160" y="240" text-anchor="middle">factorial(1)</text>
+      <text class="t-title" x="160" y="240" text-anchor="middle" data-fact="base">factorial(1)</text>
       <text class="t-small" x="160" y="260" text-anchor="middle">命中边界，直接返回 1</text>
     </g>
-    <path class="s-muted" d="M294 243 L362 243"/>
-    <path class="f-ink" d="M360 239 L376 243 L360 247 Z"/>
-    <g data-node>
+    <g data-node="one">
       <rect class="f-card s-muted" x="380" y="214" width="250" height="58" rx="12"/>
       <text class="t-title" x="505" y="240" text-anchor="middle">返回 1</text>
       <text class="t-small" x="505" y="260" text-anchor="middle">边界给出答案</text>
     </g>
-    <path class="f-ink" d="M501 208 L509 208 L505 192 Z"/>
-    <g data-node>
+    <g data-node="two">
       <rect class="f-card s-muted" x="380" y="132" width="250" height="58" rx="12"/>
-      <text class="t-title" x="505" y="158" text-anchor="middle">2 × 1 = 2</text>
+      <text class="t-title" x="505" y="158" text-anchor="middle" data-fact="two">2 × 1 = 2</text>
       <text class="t-small" x="505" y="178" text-anchor="middle">交回上一层</text>
     </g>
-    <path class="f-ink" d="M501 126 L509 126 L505 110 Z"/>
-    <g data-node>
+    <g data-node="result">
       <rect class="f-accent-soft s-accent w2" x="380" y="50" width="250" height="58" rx="12"/>
-      <text class="t-title" x="505" y="76" text-anchor="middle">3 × 2 = 6</text>
+      <text class="t-title" x="505" y="76" text-anchor="middle" data-fact="result">3 × 2 = 6</text>
       <text class="t-small" x="505" y="96" text-anchor="middle">最终答案</text>
     </g>
   </svg>
   <svg data-drawing="compact" viewBox="0 0 316 326" width="316" role="img" aria-label="调用从 3 递减到 1，先返回 1，再乘 2 得 2，最后乘 3 得 6">
     <text class="t-title" x="78" y="26" text-anchor="middle">调用</text>
     <text class="t-title" x="238" y="26" text-anchor="middle">返回</text>
-    <path class="s-line w2" d="M78 68V264H238V68"/>
-    <path class="f-muted" d="M72 113h12l-6 9zM72 209h12l-6 9zM154 258v12l9-6zM232 123h12l-6-9zM232 219h12l-6-9z"/>
-    <g data-node>
+    <defs><marker id="return-compact" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path class="f-ink" d="M0 1L10 5L0 9Z"/></marker></defs>
+    <path data-arrow="call3 call2" class="s-ink w2" marker-end="url(#return-compact)" d="M78 93V142"/>
+    <path data-arrow="call2 base" class="s-ink w2" marker-end="url(#return-compact)" d="M78 191V239"/>
+    <path data-arrow="base one" class="s-ink w2" marker-end="url(#return-compact)" d="M144 264H171"/>
+    <path data-arrow="one two" class="s-ink w2" marker-end="url(#return-compact)" d="M238 240V192"/>
+    <path data-arrow="two result" class="s-ink w2" marker-end="url(#return-compact)" d="M238 143V94"/>
+    <g data-node="call3">
       <rect class="f-card s-line" x="13" y="46" width="130" height="46" rx="6"/>
-      <text class="t-mono" x="78" y="74" text-anchor="middle">factorial(3)</text>
+      <text class="t-mono" x="78" y="74" text-anchor="middle" data-fact="call3">factorial(3)</text>
     </g>
-    <g data-node>
+    <g data-node="call2">
       <rect class="f-card s-line" x="13" y="144" width="130" height="46" rx="6"/>
-      <text class="t-mono" x="78" y="172" text-anchor="middle">factorial(2)</text>
+      <text class="t-mono" x="78" y="172" text-anchor="middle" data-fact="call2">factorial(2)</text>
     </g>
-    <g data-node>
+    <g data-node="base">
       <rect class="f-mark-soft s-mark" x="13" y="241" width="130" height="46" rx="6"/>
-      <text class="t-mono" x="78" y="269" text-anchor="middle">factorial(1)</text>
+      <text class="t-mono" x="78" y="269" text-anchor="middle" data-fact="base">factorial(1)</text>
     </g>
-    <g data-node>
+    <g data-node="one">
       <rect class="f-card s-line" x="173" y="241" width="130" height="46" rx="6"/>
       <text x="238" y="269" text-anchor="middle">1</text>
     </g>
-    <g data-node>
+    <g data-node="two">
       <rect class="f-card s-line" x="173" y="144" width="130" height="46" rx="6"/>
-      <text x="238" y="172" text-anchor="middle">2 × 1 = 2</text>
+      <text x="238" y="172" text-anchor="middle" data-fact="two">2 × 1 = 2</text>
     </g>
-    <g data-node>
+    <g data-node="result">
       <rect class="f-accent-soft s-accent" x="173" y="46" width="130" height="46" rx="6"/>
-      <text x="238" y="74" text-anchor="middle">3 × 2 = 6</text>
+      <text x="238" y="74" text-anchor="middle" data-fact="result">3 × 2 = 6</text>
     </g>
     <text x="158" y="316" text-anchor="middle">到达边界，再逐层返回</text>
   </svg>
   <figcaption>递归的两个阶段：向下调用时每一层都在等待，触到边界之后开始逐层返回，答案在回来的路上才凑齐。</figcaption>
 </figure>
-<p>向下时，三层调用叠在一起，谁也没有算出结果；<code>factorial(1)</code> 直接返回 1 之后，计算才开始“倒着”发生：<span class="math">2 \times 1 = 2</span>，<span class="math">3 \times 2 = 6</span>。这种后进先出的结构，就是<dfn data-def="程序用来记录“还没结束的函数调用”的后进先出结构：每调用一层就压入一格，返回时弹出。">调用栈</dfn>（call stack）。</p>
-<p>换个比喻：把每一层调用想象成往桌上叠一张卡片，最后放上去的，最先被拿走。栈顶永远是正在执行的那一层，压在下面的都在等它；而 6 这个最终答案，要等所有卡片都被取走之后，才出现在桌面中央。</p>
-<p><mark>递归的答案，是回来的时候才凑齐的。</mark>向下走，是为了找到那个可以开始的地方。</p>
+<p>在最深处，手上有三张纸条。最底下写着 <code>3 × □</code>，上面是 <code>2 × □</code>，最新一张写着“直接交回 1”。这个 1 要交给刚刚请求它的人，也就是正在算 <code>2 × □</code> 的那一层。算出 2 后，才轮到 <code>3 × □</code>，这次填进去的是 2，最后得到 6。</p>
+<p>如果第一步算成 3 × 1，就等于绕开了等待中的第二层。试着找出程序下一步该把第二层的结果交给谁，你会发现最外层竟然已经被提前算完了。</p>
+<p>程序用<dfn data-def="记录尚未结束的函数调用的后进先出结构。每层保留自己的参数、局部数据和返回后要继续的位置。">调用栈</dfn>（call stack）保存这些纸条。每次调用，叠上新的一张。每次返回，取走最上面的一张，恢复下面那张。越晚放上去的越先取走，叫作后进先出。不同层都用名字 <code>n</code>，但它们各自保存自己的值，所以最外层的 3 不会被内层的 1 覆盖。</p>
+<p>把结果和开头的排队表对一下。图里有 3 层调用、2 次乘法、6 种排法。三者分别数的是纸条、等待填空的格子和完整队伍。</p>
 </section>
 
 <section id="recursion-cost">
 <h2>递归的代价，和它的用武之地</h2>
-<p>递归让代码更接近定义，但它不免费。每向下调用一层，语言都要在调用栈上保存这一层的位置与局部变量；层数越深，占用越多，而调用栈的大小是有限的。Python 干脆给递归深度定了一个上限<span class="note">默认是 1000 层，可以用 <code>sys.getrecursionlimit()</code> 查看。</span>，超过就报错；C、Java 这类语言不规定层数，但栈用完了同样会出错。</p>
-<div class="callout danger">
-  <p>永远到不了终止条件的递归不会“慢慢算”，而是直接失败：Python 抛出 <code>RecursionError</code>，JavaScript 报告调用栈溢出；在 C 这类语言里，栈被耗尽之后程序通常直接崩溃。</p>
-</div>
-<p>所以直白的阶乘，用循环写往往更省内存；而像文件目录遍历、树形结构的遍历这类“结构本身就是嵌套”的问题，递归反而更自然——它和问题的形状对上了。先看阶乘的两种写法：</p>
+<p>先回想<a href="03-time-complexity.html#complexity-growth"></a>的计数方法。给定正整数 <span class="math">n</span>，依次调用到 1，一共调用 <span class="math">n</span> 次，最后一层直接返回，做乘法的只有 <span class="math">n-1</span> 层。输入是 0 时单独数，调用 1 次，乘法 0 次。</p>
+<p>数乘法还看不出另一项成本。把递归版和循环版都代入 4，看看它们在算出 2 时还保存了什么。</p>
 <div class="tabs">
   <div data-tab="递归">
     <pre data-lang="python"><code>def factorial(n):
@@ -196,26 +211,36 @@ console.log(factorial(0)); // 1</code></pre>
     return result</code></pre>
   </div>
 </div>
-<p>两种写法结果相同：递归版要叠起 <span class="math">n</span> 层调用，循环版自始至终只用一个变量记录乘积。再看一个结构本身就嵌套的问题。</p>
+<p>递归版算出 2 时，上面还有两笔乘法等着，分别要乘 3 和 4。循环版里 <code>range(2, n + 1)</code> 依次给 2、3、4，<code>result *= k</code> 把当前乘积乘以 <code>k</code> 再存回去。乘积从 1 变成 2、6、24。算出 2 时，只需按顺序走到下一个乘数。</p>
+<p>两版都做 3 次乘法。递归版最深处要同时保留 4 层阶乘调用，循环版只要一层。这里比较的是调用层数。随着结果变大，存储整数和做一次乘法也会变贵，所以不能由此推出循环版总共只占固定字节数。</p>
+<div class="callout pitfall">
+  <p>数学上能停的程序，在机器上也可能因调用过深而失败。Python 可用 <a href="https://docs.python.org/3/library/sys.html#sys.getrecursionlimit">sys.getrecursionlimit()</a> 查看解释器限制。当你看到 <code>RecursionError</code>，先用小输入追踪参数是否真的在减小。若小输入正常、大输入才失败，再检查深度，像阶乘这样的单链计算可以直接换循环。</p>
+</div>
+<h3>每一层能不能有好几个子问题？</h3>
 <div class="example" id="ex-nested" data-title="嵌套的文件夹">
-  <p>用嵌套列表表示一个文件夹：数字是文件的大小，列表是子文件夹。下面的函数计算总大小。</p>
+  <p>用一个有限、不含循环引用的嵌套列表表示目录。每个非负整数是一个文件的字节数，每对方括号是一个文件夹。只加总文件的字节数，文件夹本身不计。<code>isinstance(item, int)</code> 检查当前项是不是整数。<code>sum</code> 把括号内依次算出的结果相加，没有任何项时给出 0。</p>
   <pre data-lang="python" data-file="total_size.py" data-lines><code>def total_size(item):
     if isinstance(item, int):
         return item
     return sum(total_size(child) for child in item)
 
 print(total_size([120, [40, [8, 2]], 30]))</code></pre>
-  <p>它的终止条件和递归步骤分别在哪几行？最后一行会打印什么？</p>
+  <p>先找出最内层的列表。它返回多少？上一层又把这个结果和谁加在一起？最后一行会打印什么？</p>
   <details class="answer">
-    <summary>解答</summary>
-    <p>终止条件是第 2–3 行：遇到文件（一个数字）就直接返回它的大小。递归步骤是第 4 行：文件夹的大小等于其中每一项的大小之和，而每一项又交给 <code>total_size</code> 自己去算。打印结果是 <span class="math">120 + 40 + 8 + 2 + 30 = 200</span>。</p>
-    <p>文件夹嵌套多少层，这段代码都不用改；换成循环来写，就得自己维护一份“还没处理的文件夹”清单。</p>
+    <summary>沿原来的括号一层一层算回来</summary>
+    <p>第 2–3 行遇到文件直接返回大小。第 4 行依次取出当前文件夹里的每个子项分别调用。最里面的 <code>[8, 2]</code> 交回 10，于是 <code>[40, [8, 2]]</code> 交回 40 + 10 = 50。最外层算 120 + 50 + 30 = 200，打印 200。</p>
+    <p>再把方括号去掉，只加文件本身。120 + 40 + 8 + 2 + 30 确实等于 200。如果还把 10 与 50 一起加进去，子文件就被重复计算了。</p>
   </details>
 </div>
+<details class="callout question">
+  <summary>只把最里面的 <code>[8, 2]</code> 换成空列表 <code>[]</code>。遇不到数字的文件夹，能停下来吗？</summary>
+  <p>空文件夹进到第 4 行，却没有任何子项需要继续调用。空和是 0，所以它直接交回 0，总数变成 120 + 40 + 0 + 30 = 190。与原答案相比，恰好少掉移走的 10 字节。</p>
+  <p>文件和空文件夹都能让一条分支停下。要说明整个过程会停，可以数当前文件夹连同内部所有文件和文件夹一共有多少项。进入任何子项时，至少去掉了它的父文件夹，规模严格减小。每层要处理的子项也只有有限个。</p>
+</details>
 <p>反过来，写错的递归通常错在两个关键之一。下面三种写法各会发生什么？先想一想，再点开。</p>
 <details name="recursion-bugs">
-  <summary>如果把递归步骤写成 <code>factorial(n)</code> 而不是 <code>factorial(n - 1)</code>，会发生什么？</summary>
-  <p>每一层调用的问题都没有变小，永远到不了 <code>n &lt;= 1</code> 这条边界。程序会不断向下调用，直到调用栈被耗尽，抛出类似“递归深度超出限制”的错误。这提醒我们：边界写得对还不够，<strong>每次调用都必须真的朝边界移动</strong>。</p>
+  <summary>输入 3 时，如果把递归步骤写成 <code>factorial(n)</code> 而不是 <code>factorial(n - 1)</code>，会发生什么？</summary>
+  <p>3 调 3，3 又调 3。每一层调用的问题都没有变小，永远到不了 <code>n &lt;= 1</code> 这条边界。程序会不断向下调用，直到调用栈被耗尽，抛出类似“递归深度超出限制”的错误。这提醒我们：边界写得对还不够，<strong>每次调用都必须真的朝边界移动</strong>。</p>
 </details>
 <details name="recursion-bugs">
   <summary>如果删掉终止条件，只留下递归步骤呢？</summary>
@@ -225,22 +250,20 @@ print(total_size([120, [40, [8, 2]], 30]))</code></pre>
   <summary>如果终止条件写成 <code>n == 1</code>，再调用 <code>factorial(0)</code> 呢？</summary>
   <p>0 不等于 1，于是继续调用 <code>factorial(-1)</code>、<code>factorial(-2)</code>……参数离 1 越来越远。边界存在，却没有覆盖所有可能到达的输入；写成 <code>n &lt;= 1</code> 才守得住。</p>
 </details>
-<div class="callout note">
-  <p>递归与数学归纳法是同一套思路的两种写法：边界情况对应归纳的起点，递归步骤对应“假设小一号的问题成立，推出当前问题也成立”。能读懂归纳证明的人，通常很快就能读懂递归。</p>
-</div>
-<p>第一讲用<dfn>循环不变式</dfn>说明找最大值为什么正确（<a href="01-what-is-an-algorithm.html#algo-demo"></a>），用的也是这种“从起点一步步推到终点”的推理。</p>
+<p>还要警惕另一种失败。若把阶乘代码中的乘法改成加法，参数依旧能到 1，计算 3 时却会得到 <span class="math">3+(2+1)=6</span>，碰巧还对。用 4 再试，结果变成 10，与排队的 24 种矛盾。<strong>能停下来，和停下来时答对，是两件要分别解释的事。</strong></p>
+<p>要证明原来的乘法是对的，先看 0 和 1 的答案，再假定少一人的排法数已经算对。每种排头都配上这份答案，且不重不漏，所以当前人数的结果也对。从小推到大的这种证明叫数学归纳法。第一讲的<dfn>循环不变式</dfn>也用过相似的推理。</p>
 </section>
 
 <section id="recursion-check">
 <h2>检查你的理解</h2>
 <div class="quiz" id="qsv2pp8" data-answer="b">
-  <p>用非负整数衡量子问题的大小，暂不考虑机器的栈深限制。下面哪种设计能保证递归在有限步后正常返回？</p>
+  <p>用非负整数衡量子问题大小。每次调用只产生有限个子问题，其余工作都能正常完成，忽略机器资源限制。下面哪条规则能保证递归在有限步后正常返回？</p>
   <ol>
     <li>只要写了终止条件就行，参数怎么变化无所谓</li>
     <li>大小为 0 时直接返回，否则每个子问题的大小都严格减小</li>
-    <li>递归的层数不超过语言允许的上限</li>
+    <li>每次调用至多产生一个子问题，并且大小不会增加</li>
   </ol>
-  <div class="explain"><p>非负整数不能无限次严格减小，最迟到 0 时就会返回。只写终止条件不够：上一节的反例里边界还在，参数却离它越来越远。层数的上限只管出错时报错，不能让递归自己停下来。</p></div>
+  <div class="explain"><p>非负整数不能无限次严格减小，每条路径最迟到 0 时就会返回。分支数有限、深度有界，总调用次数也就有限。只写终止条件不够，参数可能<a href="#recursion-cost">离它越来越远</a>。只要求不增加也不够，例如 3 一直调用 3。</p></div>
 </div>
 <div class="quiz" id="q1lad273" data-answer="4|四|4次|四次">
   <p>阶乘函数在 <code>n &lt;= 1</code> 时直接返回 1，否则只递归调用一次 <code>factorial(n - 1)</code>。调用 <code>factorial(4)</code>，<code>factorial</code> 这个函数一共被调用了几次（含最外层这一次）？</p>
@@ -255,14 +278,37 @@ print(total_size([120, [40, [8, 2]], 30]))</code></pre>
 
 <section id="recursion-wrap">
 <h2>把四讲连起来</h2>
-<p>把四讲连起来看：找最大值、二分查找、时间复杂度、递归，练的其实是同一件事——<strong>把问题说清楚，找到结构，再让每一步都有根据。</strong></p>
-<dl>
-  <dt>算法</dt><dd>把问题变成明确、能结束的步骤。见<a href="01-what-is-an-algorithm.html"></a>。</dd>
-  <dt>二分查找</dt><dd>利用有序，让每次比较都排除一半候选。见<a href="02-binary-search.html"></a>。</dd>
-  <dt>复杂度</dt><dd>用增长趋势判断规模变大后还能不能做。见<a href="03-time-complexity.html"></a>。</dd>
-  <dt>递归</dt><dd>用一个更小的同类问题，拼出完整答案。</dd>
-</dl>
-<p><mark>真正理解的标志，是你能用自己的话，把它讲给别人听。</mark>四讲到这里结束，练习才刚开始：</p>
+<p>回到第二讲的八张牌 <code>[1, 3, 5, 7, 9, 11, 13, 15]</code>。现在想把二分查找改写成递归。先不看代码，写下每次调用必须知道的两个端点、什么情况代表没有找到、什么情况可以直接交回答案。</p>
+<details class="callout question">
+  <summary>对照一下，递归接手了原来循环里的哪一步？</summary>
+  <p>用 <code>left</code> 和 <code>right</code> 指定闭区间。先检查是否为空，再读中点。没命中时只剩一侧值得查，把新端点交给下一层即可。这里的递归直接转交下标，不需要像阶乘那样再乘一次。</p>
+  <pre data-lang="python" data-file="locate.py"><code>def locate(a, target, left, right):
+    if left &gt; right:
+        return -1
+    mid = left + (right - left) // 2
+    if a[mid] == target:
+        return mid
+    if a[mid] &lt; target:
+        return locate(a, target, mid + 1, right)
+    return locate(a, target, left, mid - 1)
+
+cards = [1, 3, 5, 7, 9, 11, 13, 15]
+print(locate(cards, 6, 0, len(cards) - 1))</code></pre>
+</details>
+<div class="example" id="ex-recursive-search" data-title="比较次数和调用次数相同吗？">
+  <p>用递归二分查找在 <code>[1, 3, 5, 7, 9, 11, 13, 15]</code> 里找 6。下标从 0 开始，区间含两端。每次调用先检查区间，空就返回 −1。否则翻中间一张（偶数张取靠左的），这算一次比较。没命中就递归查剩下的一侧。写出区间、牌面、比较次数和调用次数，调用次数含最外层。</p>
+  <details class="answer">
+    <summary>对照实际走过的区间</summary>
+    <p><code>[0, 7]</code> 翻到 7，去左边。<code>[0, 2]</code> 翻到 3，去右边。<code>[2, 2]</code> 翻到 5，还要去右边。第四次调用接到 <code>[3, 2]</code>，在取中点前直接交回 −1。外面三层把 −1 原样传回。</p>
+    <p>查找 6 共比较 3 次，调用 4 次。如果你把第四次调用也算成比较，打开<a href="02-binary-search.html#binary-demo">二分查找演示</a>，选目标 6，再点三次“下一步”。最后一行里左端已经越过右端，没有牌可以翻。</p>
+  </details>
+</div>
+<details class="callout question">
+  <summary>保持数组和算法不变，改找存在的 5。两种计数还相差一次吗？</summary>
+  <p>前三轮中点仍依次是 7、3、5。第三轮已经相等，直接返回下标 2，无须再调用，于是比较和调用都是 3 次。沿用刚才“总要多一次调用”的说法，会多算一个根本没有进入的空区间。</p>
+</details>
+<p>每次未命中后，递归都保留了<a href="02-binary-search.html#binary-code">闭区间里的保证</a>，还把剩余长度至少削去一半。于是非空数组上，最坏翻牌次数仍是<a href="02-binary-search.html#eq-binary-worst"></a>给出的次数。最深的调用链至多多出检查空区间的那一层。就算一开始给的就是空数组，也得进入函数一次，比较却是零次。</p>
+<p>多一次调用，会改变<a href="03-time-complexity.html#complexity-big-o">增长的上界</a>吗？当 <span class="math">n\ge 2</span> 时，<span class="math">\log_2 n</span> 至少是 1。原来最多翻 <span class="math">\lfloor\log_2 n\rfloor+1</span> 张，再加一次调用，上限是 <span class="math">\lfloor\log_2 n\rfloor+2</span>。其中的 2 最多用两份对数就盖得住，总共至多 <span class="math">3\log_2 n</span> 次调用。这个 3 是固定倍数，所以仍然是对数级增长。</p>
 <ul class="tasks">
   <li>在学习笔记里，用三句话解释一个最有收获的概念</li>
   <li>不看讲义，自己写出阶乘的递归版与循环版</li>
@@ -273,7 +319,7 @@ print(total_size([120, [40, [8, 2]], 30]))</code></pre>
 <section class="recap">
 <h2>本讲小结</h2>
 <ul>
-  <li>递归把问题拆成一个更小的同类问题，再用它的答案拼出当前答案。</li>
+  <li>递归把问题拆成一个或多个更小的同类问题，再用子问题的答案拼出当前答案。</li>
   <li>终止条件给出终点，缩小的动作保证每一层都在靠近它，两者缺一不可。</li>
   <li>调用栈后进先出：向下时层层等待，触到边界后才逐层返回。</li>
   <li>递归有栈深度与内存成本；结构自嵌套的问题用它更自然，简单重复则未必。</li>

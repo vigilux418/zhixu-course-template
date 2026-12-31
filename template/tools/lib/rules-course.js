@@ -1,7 +1,8 @@
 'use strict';
 /* Check glossary definitions, duplicate quiz prompts and unregistered files. */
-const { attr, attrText, getAttr } = require('./dom');
-const { glossary, quizParts, termOf } = require('./anatomy');
+const { attrText, getAttr } = require('./dom');
+const { glossary, termOf } = require('./anatomy');
+const { quizKey } = require('./lesson');
 const { FILE_START } = require('./report');
 
 function checkTerm(dfn, terms, report) {
@@ -39,17 +40,17 @@ function checkTerms(lessons, reportFor) {
 function checkQuizDuplicates(lessons, reportFor) {
   for (const lesson of lessons) {
     const seen = new Map();
-    for (const quiz of lesson.quizzes.filter((element) => !attr(element, 'id'))) {
-      const { stemText } = quizParts(quiz);
-      const first = seen.get(stemText);
+    for (const quiz of lesson.quizzes) {
+      const key = quizKey(quiz);
+      const first = seen.get(key);
       if (first) {
         reportFor(lesson.file).error(
           quiz,
           'quiz/duplicate',
-          `Duplicate quiz prompt from line ${first}. Change the prompt or assign an explicit ID to avoid shared progress records.`
+          `Quiz key ${key} also occurs on line ${first}. Assign unique IDs to avoid sharing progress between questions.`
         );
       } else {
-        seen.set(stemText, quiz.line);
+        seen.set(key, quiz.line);
       }
     }
   }

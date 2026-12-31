@@ -14,7 +14,7 @@ cd ../my-course
 node template/tools/zx.js new 02-practice "Practice"
 ```
 
-Edit `course/course.js` and the lesson files. For agent-assisted writing, provide the [authoring guide](template/AGENTS.md) or use the [course skill](skills/zhixu-course/SKILL.md).
+Edit `course/course.js` and the lesson files. New courses include [instructions for agents](AGENTS.md) at the root. The [course skill](skills/zhixu-course/SKILL.md) is optional.
 
 ```sh
 node template/tools/zx.js build   # Validate the course and regenerate the index
@@ -29,18 +29,21 @@ Use [the editorial prompt](template/teaching.md) to plan an explanation. [Drawin
 ```sh
 node template/tools/zx.js draw visuals/transit-static.json
 node template/tools/zx.js visual visuals/projection.json --shots export/projection --json
-node template/tools/zx.js review 03-time-complexity
+node template/tools/zx.js audit 03-time-complexity
+node template/tools/zx.js review 03-time-complexity --examples
 ```
 
-These examples run in this repository. Solve the exported questions independently before using `review --key` to compare answers. See [design evidence and evaluation limits](engine/EVALUATION.md).
+Use the private reading map to find examples, later definitions and disclosures to check by hand. Supply any missing givens. Solve before adding `--key` to the same review command. See the [review procedure](template/AGENTS.md#8-independent-review) and [evaluation](engine/EVALUATION.md).
 
 ## Read and annotate
+
+Return to a quiz to try it again with the answer hidden. Open **错题回顾** on the course index to revisit a missed question. **查看答案** reveals the solution without changing the score.
 
 Press `/` to search, `[` or `]` to change lessons and `N` to take notes. Right-click a paragraph or use its **…** menu to annotate or privately revise it. In the editor, `Ctrl+/` switches between rich text and Markdown. `Ctrl+Alt+P` toggles preview. Expand the source editor on a wide screen for live side-by-side preview.
 
 **Back up both stores before moving files, upgrading or clearing browser data.** Use **外观与设置 → 导出备份** for progress, quizzes and lesson notes. Use **本讲笔记 → 段落批注 → 批注备份与导出 → 备份批注** for annotations and private revisions.
 
-To upgrade a 6.x course, replace `template/` and rerun `build`. Keep the course ID and lesson filenames stable. Rebuild standalone files with `pack`.
+To upgrade a 6.x course, replace `template/` and rerun `build`. Merge the [root instructions](AGENTS.md) into your course guide. Keep the course ID and lesson filenames stable. Rebuild standalone files with `pack`.
 
 [Drawing guide](template/visual-guide.md) · [Development and testing](engine/README.md) · [Third-party notices](engine/README.md#licenses)
 

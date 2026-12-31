@@ -67,6 +67,8 @@ write('zhixu.css', buildCss());
 write('zhixu.js', read('loader.js'));
 write('app.js', buildJs());
 
+write('course-guide.md', fs.readFileSync(path.join(__dirname, '..', 'AGENTS.md'), 'utf8').replace(/\r\n/g, '\n'));
+
 // A newly initialized course also carries the tested editorial guide, without requiring a skill installation.
 write(
   'teaching.md',

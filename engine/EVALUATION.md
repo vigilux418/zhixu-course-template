@@ -2,7 +2,38 @@
 
 This document separates design evidence, software verification and writing trials. The examples and grading cases are synthetic. No private course materials, transcripts or conversation logs are required.
 
-## Why these changes
+## 6.6 · Review the route to the answer
+
+This iteration started with repairs in three courses that had already used the 6.5 guide. A choice could have the right letter and a false explanation. An observer could miss an intermediate event. A proof could hide a choice in a disclosure. A wide drawing could be correct while the compact drawing reversed a relation. We separated four checks to avoid confusing one with another.
+
+| Check | Evidence | What it supports |
+| --- | --- | --- |
+| Read-only replay on three existing courses | 89 lessons. The original packet covered 613 quizzes. The expanded packet kept all 613 and added 410 worked examples. Four examples without a reliable split were routed to manual review. | More tasks reach the solver. The extraction comparison says nothing about the correctness of all 1,023 answers. |
+| Anonymous comparison of actual sample lessons | One fresh reviewer scored unstyled text against 16 revision targets. Before and after scores were 4→4, 2→4, 2→4 and 1→4. | These texts now support the specified reasoning moves. The rubric was written after the revisions, before scoring. It is tailored to these aims. Images were assessed separately. |
+| Two writing tasks | Authors in separate contexts each received one guide, then the same two briefs in sequence. A third model context solved first, then graded anonymous outputs in alternating order. The ticket exercise scored 12/12 for both versions. An independently designed lightbox exercise scored 8/8 for both. | The new instructions passed these checks. The tie gives no evidence of a prompt-only improvement. One run per version and task does not capture variation. |
+| Rendered inspection | Four lessons at 28 screen widths between 320 and 1440 CSS pixels plus print emulation, 116 views in all. In a separate test all twelve simulated legacy review links worked in both formats. | The selected page and figure checks passed in desktop Chromium. No physical printer or mobile hardware was tested. |
+
+The reader study still needed is a comparison with first-time learners. Have them predict the next state, explain an error without the key, then solve a changed case after a delay. Record where they need outside help. None of the results above measures mastery, retention, scores or teacher approval.
+
+### How to reproduce the review
+
+The public [release evidence](https://github.com/vigilux418/zhixu-course-template/releases/tag/v6.6.0-lts) contains synthetic briefs, frozen rubrics, unedited answers, independent findings, mutation probes and an editable illustrated adaptation. It omits the source courses and personal conversations. Run the [authoring workflow](../template/AGENTS.md#8-independent-review) on your own course to repeat the inventory.
+
+- **Course map.** Read every priority section in order and from its revision link. Identify the first move the reader has to supply. A block of twelve standalone disclosures in one lesson had no quizzes at all. The map now surfaces these even if the packet is empty. It also flags late marked definitions. Plain prose and teaching quality still require judgment.
+- **Questions.** A group of four review lessons had nine quizzes and 118 examples. A quiz-only pass missed all 118. Always inspect context and unstructured questions separately. In adversarial fixtures nested solutions, hidden choices and trailing text escaped the original extractor. Retests withheld those strings, recovered direct text givens and rejected partial identity baselines.
+- **Content.** The reviewer solved the five examples and twelve quizzes before checking their solutions. Correct final values had concealed missing arguments. The revised search lesson holds the target fixed and varies the unseen final card, then exhibits a worst-case input. The cost lesson now distinguishes a sufficient distribution from a necessary one. The final recursion example separates an empty call from a comparison.
+- **Figures.** A marker ID in the enlarged copy resolved to the hidden wide image, removing all five arrowheads. Each copy now owns its references. A medium-width view exposed 9 px subtitles between the usual wide and narrow checks. The new layout switches by available column width. Automated tests inspect declared facts and selected geometry. Inspect the painted image, every significant state and the reference calculation independently.
+- **Recovery.** Test the first miss, leaving after a hint, a return visit with no exposed answer, voluntary reveal without a score change and an unaided retry. Old exports carry the previous reader until repacked. The audit flags changed options and keys. It cannot migrate arbitrary prose selections.
+
+### Design sources
+
+[The Carpentries' open curriculum](https://github.com/carpentries/lesson-development-training) uses [backward design](https://carpentries.github.io/lesson-development-training/lesson-design.html) and [diagnostic questions](https://carpentries.github.io/lesson-development-training/misconceptions-mcqs.html). We mapped a task to the earlier move that prepares it and the step to revisit after an error. The [PRIMM project](https://computingeducationresearch.org/projects/primm/) informed how the example lessons use working code before modification.
+
+In [3Blue1Brown's lesson on linear transformations](https://www.3blue1brown.com/lessons/linear-transformations/) a seemingly convincing picture becomes testable by looking at a different line. The [source](https://github.com/3b1b/videos/blob/master/_2016/eola/chapter3.py) illustrates sequencing. We used the same teaching principle with original examples. Show what changes under a different observation, then ask what is still unknowable. [Ainsworth's DeFT framework](https://doi.org/10.1016/j.learninstruc.2006.03.001) informs the explicit mapping between a mark, an object and a step of reasoning.
+
+[Atkinson, Renkl and Merrill](https://doi.org/10.1037/0022-0663.95.4.774) studied self-explanation prompts and fading worked steps. The [EEF guidance](https://educationendowmentfoundation.org.uk/education-evidence/guidance-reports/metacognition) also discusses modelling and scaffolding. We ask for a model, a consequential step for the reader and a change of condition. A short hint, an interpretation and a full lesson call for different amounts of support.
+
+## 6.5 · Design history
 
 Three recurrent failures informed the test design. A novice could not tell an address from the value stored there. A transfer calculation combined intervals whose endpoints were never specified. A proof tested one permitted choice and treated it as universal. The revised prompt asks the writer to identify the object, state transition or quantifier that makes a difference, and to test what happens when a condition changes.
 
@@ -18,7 +49,7 @@ Three recurrent failures informed the test design. A novice could not tell an ad
 
 These sources motivate specific decisions. None establishes the educational effectiveness of this template.
 
-## Prompt trial
+### 6.5 prompt trial
 
 Use [the cases](../skills/zhixu-course/evals/evals.json) with a fresh writer per version. Give each writer only the editorial prompt and assigned case inputs. Do not send expectations or keys to writers. Keep the same language, length, source constraints and Markdown format. Record the output unchanged. Ask a separate evaluator to solve first, then award one point for each criterion supported by the output. Incorrect conclusions, fabricated evidence and invalid universal arguments block acceptance regardless of score.
 
@@ -27,7 +58,7 @@ Use [the cases](../skills/zhixu-course/evals/evals.json) with a fresh writer per
 | 6.4 editorial guide | 22/24 | Not run | Both the transcription conflict and the incomplete answer sketch were left implicit. |
 | First revision | 23/24 | Not run | A valid pair of possibilities did not explicitly diagnose the incorrect carry-over. Require a specific tempting error and its cause. |
 | Second revision | 24/24 | 7/8 | Close reading stopped at a limit on evidence. Separate positive interpretation from source reconciliation. |
-| Shipped guide | 24/24 | 8/8 | All specified criteria met in this run. |
+| 6.5 guide | 24/24 | 8/8 | All specified criteria met in this run. |
 
 A tests paging at a byte boundary, B distinguishes transmission from arrival, and C tests quantifier order. D requests an unexecuted diagnostic note. E asks for close reading without inventing a biography. Cases D and E were added after the initial comparison. The core comparison used one independent evaluator with anonymous labels and alternating order. Later revisions used separate independent evaluators. The published guide was tuned on these cases. They are regression examples, not a held-out estimate.
 
@@ -35,7 +66,7 @@ After freezing the final wording, a fresh writer received two additional cases w
 
 The protocol follows the [evaluation guidance](https://developers.openai.com/api/docs/guides/evaluation-best-practices) on task-specific criteria and edge cases. One generation per case and version cannot measure variance. Each group was written together. Scores count checks, not independent learners. Grader judgment, especially about diagnostic feedback, can change the result. No claim is made about skill discovery, model superiority or classroom learning. A stronger follow-up would randomize authors across unseen topics, use two independent subject teachers and measure delayed transfer with learners.
 
-## Release review
+### 6.5 release review
 
 - The question-only pass exposed an underdetermined complexity question. An asymptotic upper bound alone cannot establish a fourfold increase. The corrected question states an exact cost model. Factorial questions now state the base case. All twelve existing record keys were preserved.
 - The extraction pass separated superscripts from subscripts, preserved table rows, array boundaries and code indentation, and kept visible callout premises. Reviewers must still check for implicit prerequisites and solutions written into prompts.

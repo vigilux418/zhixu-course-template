@@ -124,7 +124,7 @@ function sectionTitle(section) {
   return heading ? collapse(textOf(heading)) : '';
 }
 
-const quizKeys = (lesson) => lesson.quizzes.map((quiz) => attr(quiz, 'id') || `q${hash(quizParts(quiz).stemText)}`);
+const quizKey = (quiz) => attr(quiz, 'id') || `q${hash(quizParts(quiz).stemText)}`;
 
 function lessonEntry(lesson) {
   return {
@@ -134,7 +134,7 @@ function lessonEntry(lesson) {
     sections: numberedSections(lesson).map((section) => ({ id: attr(section, 'id'), title: sectionTitle(section) })),
     labels: Object.fromEntries(lesson.labels),
     quizzes: lesson.quizzes.length,
-    quizKeys: quizKeys(lesson),
+    quizKeys: lesson.quizzes.map(quizKey),
     code: lesson.elements.some((element) => element.name === 'pre'),
     math: lesson.elements.some((element) => hasClass(element, 'math'))
   };
@@ -157,8 +157,9 @@ function startsNewBlock(element) {
 
 function indexText(node) {
   if (isText(node)) return node.value;
+  if (!node.children) return '';
   if (hasClass(node, 'math')) return ` ${FORMULA} `;
-  if (!node.children || isUnindexed(node)) return '';
+  if (isUnindexed(node)) return '';
   const text = node.children.map(indexText).join('');
   return startsNewBlock(node) ? ` ${text} ` : text;
 }
@@ -186,4 +187,4 @@ function searchEntries(lesson) {
   return entries;
 }
 
-module.exports = { loadLesson, numberedSections, lessonEntry, wordCount, searchEntries };
+module.exports = { quizKey, loadLesson, numberedSections, lessonEntry, wordCount, searchEntries };

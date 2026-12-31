@@ -12,6 +12,31 @@ function judge(media) {
   media.parentElement.classList.toggle('zx-zoom', shrunk);
 }
 
+// Fragment lookups use document order. On phones the original wide SVG is hidden,
+// so a clone that shares its IDs silently loses markers, gradients and use targets.
+function scopeFigureReferences(copy) {
+  const ids = new Map();
+  for (const el of $$('[id]', copy)) {
+    const id = 'zx-zoom-' + ids.size;
+    ids.set(el.id, id);
+    el.id = id;
+  }
+  if (!ids.size) return;
+  for (const el of $$('*', copy)) {
+    for (const attr of el.attributes) {
+      const value = attr.value;
+      if (attr.localName === 'href' && value.startsWith('#') && ids.has(value.slice(1)))
+        attr.value = '#' + ids.get(value.slice(1));
+      else if (attr.name === 'aria-labelledby' || attr.name === 'aria-describedby')
+        attr.value = value.replace(/\S+/g, (key) => ids.get(key) || key);
+      else if (/^(?:marker-(?:start|mid|end)|fill|stroke|filter|clip-path|mask|style)$/.test(attr.name))
+        attr.value = value.replace(/url\(\s*['"]?#([^'"\s)]+)['"]?\s*\)/gi, (all, key) =>
+          ids.has(key) ? 'url(#' + ids.get(key) + ')' : all
+        );
+    }
+  }
+}
+
 export function enhanceFigures(main) {
   for (const table of $$('table', main)) {
     const box = h('div.zx-table');
@@ -29,6 +54,7 @@ export function enhanceFigures(main) {
     $('.zx-zoom-btn', copy).remove();
     $('svg[data-drawing="compact"]', copy)?.remove();
     copy.removeAttribute('data-drawing');
+    scopeFigureReferences(copy);
     lightbox.replaceChildren(copy);
     show(lightbox);
   };

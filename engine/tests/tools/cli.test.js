@@ -282,6 +282,7 @@ test('Scaffolded courses validate with their own tools', () => {
     '01-first-lesson.html',
     'index.html',
     'course/data.js',
+    'AGENTS.md',
     'template/AGENTS.md',
     'template/teaching.md',
     'template/vendor/visual/trace.js',
@@ -297,6 +298,7 @@ test('Scaffolded courses validate with their own tools', () => {
   }
   assert.match(read(target, '01-first-lesson.html'), /<h1>第一讲<\/h1>/);
 
+  assert.equal(read(target, 'AGENTS.md'), readText(path.join(TEMPLATE_DIR, 'course-guide.md')));
   const own = spawnSync(process.execPath, [path.join(target, 'template', 'tools', 'zx.js'), 'check', '--json'], {
     cwd: target,
     encoding: 'utf8'

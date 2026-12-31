@@ -161,7 +161,68 @@ test('Touch revisions require confirmation and can be reverted', async (t) => {
   page.once('dialog', (d) => d.accept());
   await button(page, '撤销改写').click();
   await p.locator('.zx-revision-content').waitFor({ state: 'detached' });
-  assert.match(await p.innerText(), /朋友在/);
+  assert.equal(await p.innerText(), original);
+});
+
+test('An unselected frame is checked without advancing the lesson or disturbing a disclosure', async (t) => {
+  const page = await open(t, '04-recursion.html', 320);
+  const inspect = () => page.evaluate(lib('checkup').checkup, ['svg/arrow', 'svg/fact', 'svg/route', 'svg/reference']);
+  assert.deepEqual(await inspect(), []);
+  await page.locator('#fig-call-stack .zx-zoom-btn').click();
+  const zoom = page.locator('.zx-dialog--lightbox[open] svg[data-drawing="wide"]');
+  assert.equal(
+    await zoom.evaluate(
+      (svg) =>
+        [...svg.querySelectorAll('[data-arrow]')].filter(
+          (path) => document.getElementById(path.getAttribute('marker-end').slice(5, -1))?.ownerSVGElement === svg
+        ).length
+    ),
+    5
+  );
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => {
+    const lesson = document.querySelector('main');
+    const svg = lesson.querySelector('#fig-call-stack [data-drawing="compact"]');
+    svg.querySelector('[data-arrow]').setAttribute('d', 'M78 142V93');
+    svg.querySelector('[data-arrow="base one"]').setAttribute('d', 'M144 264H149V300H313V264H307');
+    svg.querySelector('[data-fact]').setAttribute('opacity', '0');
+    lesson.insertAdjacentHTML(
+      'beforeend',
+      `<details name="group"><summary>Trace</summary>
+      <div class="tabs"><div data-tab="B" hidden><div class="stepper" data-step="1">
+      <figure class="is-current"></figure><figure><svg viewBox="0 0 120 36">
+        <defs><marker id="tip" orient="auto"><path d="M0 0L3 2L0 4Z"/></marker></defs>
+        <path class="s-ink" d="M0 18H110" marker-end="url(#tip)"/><text x="10" y="22">Middle</text>
+      </svg></figure></div></div></div></details>
+      <figure id="tree-test"><ul class="tree"><li>A<ul><li>B</li></ul></li></ul>
+      <div class="cells"><span data-label="Source address">A</span><span data-label="Destination address">B</span></div></figure>`
+    );
+  });
+  const problems = await inspect();
+  assert.ok(problems.some((p) => p.rule === 'svg/arrow' && p.message.includes('call3 call2')));
+  assert.ok(problems.some((p) => p.rule === 'svg/arrow' && p.message.includes('Arrowhead')));
+  assert.ok(problems.some((p) => p.rule === 'svg/fact'));
+  assert.ok(
+    problems.some((p) => p.rule === 'svg/route' && p.message.includes('step 2')),
+    JSON.stringify(problems)
+  );
+  assert.equal(
+    await page
+      .locator('details[name="group"]:not([open]) [data-tab][hidden] [data-step="1"] figure.is-current')
+      .count(),
+    1
+  );
+  assert.ok(
+    await page
+      .locator('#tree-test')
+      .evaluate(
+        (el) =>
+          getComputedStyle(el.querySelector('li')).textAlign === 'left' &&
+          [...el.querySelectorAll('span')].every(
+            (cell) => parseFloat(getComputedStyle(cell, '::after').width) <= cell.clientWidth
+          )
+      )
+  );
 });
 
 test('Packed courses support responsive figures, search, printing and quizzes offline', async (t) => {
@@ -205,4 +266,23 @@ test('Packed courses support responsive figures, search, printing and quizzes of
   assert.equal(await quiz.getAttribute('data-state'), 'right');
   await page.goBack();
   await fig.waitFor();
+  await page.goForward();
+  await quiz.waitFor();
+  assert.equal(await quiz.getAttribute('data-state'), 'review');
+  assert.equal(await quiz.locator('[data-mark]').count(), 0);
+  assert.equal(await quiz.locator('.explain').isVisible(), false);
+  await button(quiz, '查看答案').click();
+  assert.equal(await quiz.locator('.explain').isVisible(), true);
+  await button(quiz, '重做').click();
+  await quiz.locator('label.zx-opt').nth(1).click();
+  await button(quiz, '检查答案').click();
+  assert.equal(await quiz.getAttribute('data-state'), 'wrong');
+  await page.goBack();
+  await fig.waitFor();
+  await page.goForward();
+  await quiz.waitFor();
+  assert.equal(await quiz.locator('[data-mark]').count(), 0);
+  assert.equal(await quiz.locator('.explain').isVisible(), false);
+  await page.evaluate(() => ZHIXU.go(ZHIXU.file, 'zx-quiz-qnu0ayb'));
+  await page.waitForFunction(() => Math.abs(document.querySelector('#qnu0ayb').getBoundingClientRect().top) < 180);
 });

@@ -5478,7 +5478,9 @@ function arrive() {
     }
     return;
   }
-  const target = document.getElementById(anchor);
+  // A rewritten question can pin its former generated key as an explicit ID.
+  const legacy = anchor.startsWith('zx-quiz-') && document.getElementById(anchor.slice('zx-quiz-'.length));
+  const target = document.getElementById(anchor) || (legacy && legacy.matches('.quiz') ? legacy : null);
   if (target) reveal(target);
   if (top !== undefined) scrollTo(0, top);
   else target?.scrollIntoView();
@@ -6153,6 +6155,22 @@ const LETTERS = 'abcdefghijklmnopqrstuvwxyz';
 const KIND_NAMES = { choice: '单选', multi: '多选', fill: '填空', self: '自评' };
 const optionList = (el) => $$(':scope > ol', el).pop();
 
+/* Keep the original stem for storage identity and show only the question on the review list. */
+function reviewLabel(el, list) {
+  const omit = '.hint, .explain, .answer, .quiz, .example, details, [hidden], .note, svg, template, script, style';
+  const chunks = [];
+  for (const node of el.childNodes) {
+    if (node === list || node.matches?.('.hint,.explain,.answer')) break;
+    if (node.nodeType === Node.TEXT_NODE) chunks.push(node.data);
+    else if (node.nodeType === Node.ELEMENT_NODE && !node.matches(omit)) {
+      const copy = node.cloneNode(true);
+      copy.querySelectorAll(omit).forEach((child) => child.remove());
+      chunks.push(copy.textContent);
+    }
+  }
+  return chunks.join(' ').replace(/\s+/g, ' ').trim().slice(0, 80) || '回到原题';
+}
+
 function readQuizzes(main) {
   return $$('div.quiz', main).map((el) => {
     const list = optionList(el);
@@ -6162,7 +6180,7 @@ function readQuizzes(main) {
       .join(' ')
       .replace(/\s+/g, ' ')
       .trim();
-    return { el, stem, key: el.id || `q${hash(stem)}` };
+    return { el, stem: reviewLabel(el, list), key: el.id || `q${hash(stem)}` };
   });
 }
 
@@ -6192,7 +6210,12 @@ function setup({ el, key, stem }, number, onChange) {
   el.setAttribute('aria-label', el.dataset.label);
 
   const options = [...(list?.children ?? [])].map((item, index) => {
-    const input = h('input', { type: kind === 'multi' ? 'checkbox' : 'radio', name: el.id, value: LETTERS[index] });
+    const input = h('input', {
+      type: kind === 'multi' ? 'checkbox' : 'radio',
+      name: el.id,
+      autocomplete: 'off',
+      value: LETTERS[index]
+    });
     item.append(h('label.zx-opt', null, input, h('span', null, ...item.childNodes)));
     return { item, input };
   });
@@ -6204,15 +6227,20 @@ function setup({ el, key, stem }, number, onChange) {
       ? [h('button.zx-btn', { type: 'button' }, '我答对了'), h('button.zx-btn', { type: 'button' }, '没答对')]
       : [];
   const status = h('span.zx-quiz-status', { role: 'status' });
-  const bar = h('div.zx-quiz-bar', null, field, action, verdicts, status);
+  // Retain progress across visits without revealing the solution before a fresh attempt.
+  const saved = own(record().quiz[page.file] ?? dict(), key);
+  const solution = saved && kind !== 'self' ? h('button.zx-btn', { type: 'button' }, '查看答案') : null;
+  const bar = h('div.zx-quiz-bar', null, field, action, solution, verdicts, status);
   if (explain) explain.before(bar);
   else el.append(bar);
 
-  let phase = 'idle';
+  let phase = saved ? 'review' : 'idle';
   let tries = 0;
 
+  const isRevealed = () => ['right', 'wrong', 'solution'].includes(phase);
   function paint(message) {
-    const revealed = phase === 'right' || phase === 'wrong';
+    const revealed = isRevealed();
+    if (solution) solution.hidden = phase !== 'review';
     el.dataset.state = phase;
     status.textContent = message;
     for (const { item, input } of options) {
@@ -6235,16 +6263,21 @@ function setup({ el, key, stem }, number, onChange) {
     phase = 'idle';
     tries = 0;
     paint('');
+    (field ?? options[0]?.input ?? action).focus({ preventScroll: true });
+  }
+
+  function remember(ok) {
+    update((data) => {
+      data.quiz[page.file] ??= dict();
+      data.quiz[page.file][key] = { ok, at: today(), stem, id: el.id };
+    });
+    onChange();
   }
 
   function settle(right, message) {
     phase = right ? 'right' : 'wrong';
-    update((data) => {
-      data.quiz[page.file] ??= dict();
-      data.quiz[page.file][key] = { ok: right && tries === 1, at: today(), stem: stem.slice(0, 80), id: el.id };
-    });
+    remember(right && tries === 1);
     paint(message);
-    onChange();
   }
 
   function check() {
@@ -6262,16 +6295,17 @@ function setup({ el, key, stem }, number, onChange) {
     const next = phaseAfter(question, tries, given);
     if (next === 'retry') {
       phase = next;
+      remember(false);
       paint('不对，再想想');
     } else if (next === 'right') {
-      settle(true, tries === 1 ? '回答正确' : '这次对了');
+      settle(true, tries === 1 ? '回答正确' : '提示后答对，可独立重做');
     } else {
       settle(false, `正确答案：${answerText(kind, answer)}`);
     }
   }
 
   action.addEventListener('click', () => {
-    if (phase === 'right' || phase === 'wrong') {
+    if (isRevealed()) {
       restart();
     } else if (kind === 'self') {
       phase = 'reference';
@@ -6290,9 +6324,12 @@ function setup({ el, key, stem }, number, onChange) {
     if (event.key === 'Enter' && !composing(event)) check();
   });
 
-  const saved = own(record().quiz[page.file] ?? dict(), key);
-  if (saved) phase = saved.ok ? 'right' : 'wrong';
-  paint(!saved ? '' : saved.ok ? '上次答对了' : '上次没答对，可以重做');
+  solution?.addEventListener('click', () => {
+    phase = 'solution';
+    paint(`正确答案：${answerText(kind, answer)}`);
+    action.focus({ preventScroll: true });
+  });
+  paint(!saved ? '' : saved.ok ? '上次独立答对' : '待回顾');
 }
 
 function answerSheet(quizzes) {
@@ -6439,6 +6476,31 @@ function judge(media) {
   media.parentElement.classList.toggle('zx-zoom', shrunk);
 }
 
+// Fragment lookups use document order. On phones the original wide SVG is hidden,
+// so a clone that shares its IDs silently loses markers, gradients and use targets.
+function scopeFigureReferences(copy) {
+  const ids = new Map();
+  for (const el of $$('[id]', copy)) {
+    const id = 'zx-zoom-' + ids.size;
+    ids.set(el.id, id);
+    el.id = id;
+  }
+  if (!ids.size) return;
+  for (const el of $$('*', copy)) {
+    for (const attr of el.attributes) {
+      const value = attr.value;
+      if (attr.localName === 'href' && value.startsWith('#') && ids.has(value.slice(1)))
+        attr.value = '#' + ids.get(value.slice(1));
+      else if (attr.name === 'aria-labelledby' || attr.name === 'aria-describedby')
+        attr.value = value.replace(/\S+/g, (key) => ids.get(key) || key);
+      else if (/^(?:marker-(?:start|mid|end)|fill|stroke|filter|clip-path|mask|style)$/.test(attr.name))
+        attr.value = value.replace(/url\(\s*['"]?#([^'"\s)]+)['"]?\s*\)/gi, (all, key) =>
+          ids.has(key) ? 'url(#' + ids.get(key) + ')' : all
+        );
+    }
+  }
+}
+
 function enhanceFigures(main) {
   for (const table of $$('table', main)) {
     const box = h('div.zx-table');
@@ -6456,6 +6518,7 @@ function enhanceFigures(main) {
     $('.zx-zoom-btn', copy).remove();
     $('svg[data-drawing="compact"]', copy)?.remove();
     copy.removeAttribute('data-drawing');
+    scopeFigureReferences(copy);
     lightbox.replaceChildren(copy);
     show(lightbox);
   };

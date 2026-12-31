@@ -24,8 +24,8 @@ const DEFAULT_PORT = 4173;
 const INDENT = ' '.repeat(2);
 const COMMAND_HELP = [
   [
-    'review [lesson...] [--key]',
-    'Export quiz prompts as JSON. Add --key only after independent solutions are recorded.'
+    'review [lesson...] [--examples] [--key]',
+    'Export quiz prompts and optionally worked problems. Use --key after solving.'
   ],
   ['build [lesson...]', 'Validate lessons, escape code and math, then generate index.html and course/data.js.'],
   ['check [--json]', 'Validate without writing files. Use --json for machine-readable results.'],
@@ -36,6 +36,10 @@ const COMMAND_HELP = [
   [
     'draw <spec.json> [--out fragment.html] [--into lesson.html] [--json]',
     'Render wide and compact inline SVGs. Prints the figure by default.'
+  ],
+  [
+    'audit [lesson...] [--json] [--against previous.json]',
+    'Map teaching and review gaps. Compare an earlier audit for lost anchors and quiz keys.'
   ],
   ['outline', 'List lessons, word counts, durations, sections, references and terms.'],
   ['new <slug> "<title>" [--unit N]', 'Create a lesson in the specified unit (default: last unit).'],
@@ -122,20 +126,38 @@ async function runLook(args) {
   return report.ok ? 0 : 1;
 }
 
-function runReview(args) {
-  const withKey = takeFlag(args, '--key');
+function selectedLessons(args) {
   const root = courseRoot();
   const names = lessonFiles(root, args);
-  const { lessons, result } = checkCourse(root);
+  const { course, lessons, result } = checkCourse(root);
   if (!result.ok) {
     console.error(formatReport(result));
-    return 1;
+    return null;
   }
   const selected = names.length ? lessons.filter((l) => names.includes(l.file)) : lessons;
   if (names.length && new Set(names).size !== selected.length)
     throw new UsageError('Review requires registered lessons.');
-  console.log(JSON.stringify(require('./lib/review').reviewPacket(selected, withKey), null, 2));
+  return { course, lessons, selected };
+}
+
+function runReview(args) {
+  const withKey = takeFlag(args, '--key');
+  const examples = takeFlag(args, '--examples');
+  const scope = selectedLessons(args);
+  if (!scope) return 1;
+  console.log(JSON.stringify(require('./lib/review').reviewPacket(scope.selected, withKey, examples), null, 2));
   return 0;
+}
+
+function runAudit(args) {
+  const json = takeFlag(args, '--json');
+  const against = takeOption(args, '--against');
+  const scope = selectedLessons(args);
+  if (!scope) return 1;
+  const { audit, formatAudit } = require('./lib/audit');
+  const report = audit(scope, against);
+  console.log(json ? JSON.stringify(report, null, 2) : formatAudit(report));
+  return report.changes?.lost.length ? 1 : 0;
 }
 
 function runOutline(args) {
@@ -155,7 +177,7 @@ function runNew(args) {
   if (unit !== undefined && !/^[1-9]\d*$/.test(unit)) throw new UsageError(USAGE);
   const { file, unitTitle } = createLesson(courseRoot(), args[0], args[1], unit && Number(unit));
   console.log(`Created ${file} and registered it in ${COURSE_FILE}${unitTitle ? ` (unit "${unitTitle}")` : ''}.`);
-  console.log('Run build after editing. Use outline to look up cross-references.');
+  console.log('Read template/teaching.md. After editing, run build and audit to plan the reading pass.');
   return 0;
 }
 
@@ -208,7 +230,7 @@ function runInit(args) {
     'Next steps:',
     `${INDENT}cd "${args[0]}"`,
     `${INDENT}node template/tools/zx.js preview`,
-    'See template/AGENTS.md for the authoring guide. Use new to add a lesson.'
+    'Read AGENTS.md before writing. Use new to add a lesson.'
   ];
   console.log(output.join('\n'));
   return exitCode(result);
@@ -285,6 +307,7 @@ const COMMANDS = new Map([
   ['look', runLook],
   ['outline', runOutline],
   ['review', runReview],
+  ['audit', runAudit],
   ['new', runNew],
   ['pack', runPack],
   ['preview', runPreview],

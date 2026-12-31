@@ -2,11 +2,17 @@
 
 Use the smallest applicable review. A one-paragraph interpretation needs an evidence check. A course revision also needs compatibility and rendering checks. Keep solution keys separate until the independent attempt is recorded.
 
+## Read in order
+
+> Begin at the first lesson, then try entering the hardest later topic from its exam link. For each difficult step cover the next line and try to reconstruct it. Cite the earlier sentence, diagram mark or given permitting the move and show the intermediate result. Do not borrow expert knowledge. Flag the first missing premise even if you can supply it. Compare the depth of the last new mechanism and the first one. Try a changed condition.
+
+Keep the private `audit` map separate from the solver. Expand the scope beyond quizzes with `review --examples`. Read each standalone disclosure, manually flagged example and unstructured task. Prepare only the original givens for the solver. Treat absent context as a finding until resolved.
+
 ## Solver pass
 
-> Work only from the questions and evidence supplied. Name the objects, units, assumptions and missing context. Solve independently and show one check. If more than one answer fits, demonstrate the ambiguity with two compatible cases. If no answer follows, name the smallest missing premise. Do not infer the intended answer from a filename or answer key.
+> Work only from the questions and evidence supplied. Name the objects, units, assumptions and missing context. Solve independently and show one check. Test every clause, including the reason attached to an otherwise correct conclusion. Reject a nearest option when none is valid. If more than one answer fits, demonstrate the ambiguity with two compatible cases. If no answer follows, name the smallest missing premise. Do not infer the intended answer from a filename or answer key.
 
-`review` excludes structured solutions, hints, IDs, media payloads and hidden attributes. It preserves code, exponents and indices. A `needsContext` entry indicates material that may not be represented fully in text. An empty list does not certify that a prompt is self-contained. A quotation of the solution inside a question is still visible to the solver.
+`review --examples` excludes structured solutions, hints, IDs, media payloads and hidden attributes. It preserves code, exponents and indices. A `needsContext` entry indicates material that may not be represented fully in text. An empty list does not certify that a prompt is self-contained. A quotation of the solution inside a question is still visible to the solver.
 
 ## Editor pass
 

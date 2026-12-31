@@ -20,6 +20,7 @@ const VIEWS = [
     media: 'print',
     only: [
       'page/overflow',
+      'cells/print',
       'table/crushed',
       'media/broken',
       'svg/text-out',
@@ -28,6 +29,9 @@ const VIEWS = [
       'svg/node-out',
       'svg/node-overlap',
       'svg/text-node',
+      'svg/arrow',
+      'svg/fact',
+      'svg/route',
       'svg/invalid',
       'svg/reference'
     ]
@@ -43,6 +47,7 @@ const ADVICE = {
   'console/error': 'Remove custom scripts from lessons. Report errors in the reader to the maintainer.',
   'page/overflow': 'Wrap long content or use a scrollable table or code block.',
   'cells/wrap': 'Reduce the number of cells or split them into two .cells groups.',
+  'cells/print': 'Shorten pointer labels or split the row. Printed pages cannot scroll horizontally.',
   'control/wrap': 'Shorten the button label.',
   'table/crushed': 'Remove secondary columns or split the table.',
   'line/orphan-punct':
@@ -55,7 +60,11 @@ const ADVICE = {
   'svg/text-out': 'Move the label inside the viewport or expand the viewBox.',
   'svg/text-box': 'Enlarge the node rectangle or shorten the label.',
   'svg/invalid': 'Check the coordinates and calculations before drawing this mark.',
-  'svg/reference': 'Check the fragment ID on <use> and its local SVG definition.',
+  'svg/reference': 'Check the local ID on the marker or <use> reference.',
+  'svg/arrow': 'Match data-arrow source and destination to named rectangles and end the route at the correct node.',
+  'svg/route':
+    'Reroute the arrow to keep the tip visible and clear other nodes. Use data-halo for deliberate label crossings.',
+  'svg/fact': 'Display the declared fact in both SVG layouts.',
   'svg/node-out': 'Move the node inside the viewport or expand the viewBox.',
   'svg/node-overlap': 'Separate the node rectangles or reflow the diagram.',
   'svg/text-node': 'Move the label clear of other nodes. Keep each node label inside its own g[data-node].',

@@ -79,6 +79,7 @@ function initCourse(directory, title, id = freshId(directory)) {
     throw new UsageError(`Invalid course ID "${id}". Use lowercase letters, digits and hyphens.`);
   if (!isFreeDirectory(directory)) throw new UsageError(`Destination is not an empty directory: ${directory}`);
   fs.cpSync(TEMPLATE_DIR, path.join(directory, 'template'), { recursive: true });
+  writeText(path.join(directory, 'AGENTS.md'), readText(path.join(TEMPLATE_DIR, 'course-guide.md')));
   const first = `${FIRST_LESSON}.html`;
   writeText(path.join(directory, COURSE_FILE), courseSource({ id, title, units: [{ lessons: [first] }] }));
   writeLesson(directory, first, '第一讲');

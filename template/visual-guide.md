@@ -107,6 +107,36 @@ For a narrow layout, use `<figure data-drawing>` with two SVGs in order, `data-d
 
 Wrap a rectangular node in `<g data-node>` with one `rect` and one or more `text` labels. Use `data-halo` when a label must cross a line and `data-math` for math variables. See the [component reference](AGENTS.md#58-figures) for the theme palette.
 
+### Keep both layouts truthful
+
+Before drawing, name the sender, receiver and event in ordinary language. A request, a data transfer and a completion signal can follow three different routes. Use separate arrows when those distinctions determine the answer. Work out the next state before looking at the caption.
+
+Give each important directed connection a `data-arrow` containing two space-separated node names, in order. Use one continuous `path`, `line` or `polyline` and an auto-oriented end marker. Place each endpoint just outside its own rectangle, within 8 rendered pixels of the boundary. Each layout needs a unique marker ID. The names in `data-node` are local to the SVG.
+
+```html
+<svg viewBox="0 0 280 72" role="img" aria-label="The controller sends the completion signal to the CPU.">
+  <defs>
+    <marker id="done-wide" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path class="f-ink" d="M0 1L10 5L0 9Z"/>
+    </marker>
+  </defs>
+  <g data-node="controller">
+    <rect class="f-soft s-line" x="4" y="18" width="104" height="44"/>
+    <text x="56" y="45" text-anchor="middle" data-fact="sender">Controller</text>
+  </g>
+  <g data-node="cpu">
+    <rect class="f-soft s-line" x="200" y="18" width="76" height="44"/>
+    <text x="238" y="45" text-anchor="middle" data-fact="receiver">CPU</text>
+  </g>
+  <path data-arrow="controller cpu" d="M109 40H198" class="s-ink w2" marker-end="url(#done-wide)"/>
+  <text x="154" y="28" text-anchor="middle" data-fact="event">Done</text>
+</svg>
+```
+
+In a responsive pair repeat each `text[data-fact]` under the same node with the same name and wording. Reserve these keys for essential facts, such as a time, endpoint or invariant. Other labels may be shortened. `build` compares these facts, directed connections and their counts across the two layouts. It also compares machine states and transitions, timeline intervals and projection coordinates from `draw`. See the recursion lesson in the example course for a complete pair.
+
+`look` measures visible SVGs in every stepper frame, including frames inside tabs and collapsed explanations. It checks arrow endpoints against named rectangles and samples routes with end markers for conflicts. Screenshots capture the default reading state. Open the other frames yourself. Compare the first change, the boundary and the last state in both directions. For a tree, trace each leaf back to its parent. For a row of cells, verify that every pointer still names the correct value. Check print for the same information without interaction.
+
 ## Interactive diagrams
 
 Create an HTML document and a JSON manifest under `visuals/`. Controls, geometry, readouts and explanations should reflect one shared state. Include a reset path. Compare at least one boundary case against an independent result.
@@ -165,6 +195,6 @@ Only use trusted local assets. The compiler inlines local stylesheets, classic s
 
 ## Diagnostic limits
 
-`look` and `visual` share checks for transformed label bounds, text collisions, labels entering unrelated marked nodes, overlapping node rectangles, invalid numeric coordinates and unresolved local use references. Invisible layers are excluded. Arbitrary masks, raster details, route semantics and mathematical proofs still require review. A coordinate assertion alone cannot establish that a visible mark matches its reported value.
+`look` and `visual` share checks for transformed label bounds, collisions, invalid numbers, missing references and declared arrows. Sampling may miss short intersections. The checks cannot infer the meaning of an unmarked path or prove a marked claim. Inspect marker shapes, masks, raster details and actual arrow directions. Give a reviewer the diagram and input alone, then compare their reconstruction with the governing rule and the prose.
 
 Built-in curves are adaptively sampled and clipped. For trigonometric spans over 64 periods, extremely large arguments, discontinuities, or custom functions supply measured points. Near-coincident endpoints and long names may move the key below the plot. Ticks can share a displayed exponent or origin offset. Compare labels and paths at full, narrow and print sizes.

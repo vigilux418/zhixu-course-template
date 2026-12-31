@@ -533,6 +533,20 @@ main dd {
   border-top: 1px solid var(--rule);
 }
 
+/* Long terms can otherwise leave the definition a column only one character wide. */
+@media screen and (max-width: 520px) {
+  main dl {
+    display: block;
+  }
+  main dt {
+    padding-inline-end: 0;
+  }
+  main dd {
+    padding-top: 0;
+    border-top: 0;
+  }
+}
+
 main blockquote {
   margin-inline: 2em;
   font-family: var(--font-kai);
@@ -636,7 +650,7 @@ main figcaption {
 
 .figures {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12em), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
   gap: var(--s-4);
   align-items: start;
 }
@@ -651,7 +665,8 @@ main figure[data-drawing] {
 figure[data-drawing] > svg[data-drawing='compact'] {
   display: none;
 }
-@container drawing (width < 496px) {
+/* A 12-unit caption on a 660-unit drawing still needs about 11 CSS pixels. */
+@container drawing (width < 600px) {
   @media screen {
     main figure[data-drawing] > svg[data-drawing='wide'] {
       display: none;
@@ -1836,6 +1851,25 @@ html.zx-js .math:not(.zx-math) {
   margin: 0;
 }
 
+/* Keep mathematical atoms intact while allowing long tuples and text to wrap. */
+@media screen and (max-width: 370px) {
+  main
+    span.zx-math
+    .katex-html
+    > .katex-base:has(> .mpunct ~ .mpunct ~ .mpunct, > .mord.text):not(:has(.msupsub, .mfrac)) {
+    display: inline;
+    white-space: normal;
+    overflow-wrap: normal;
+  }
+  main
+    span.zx-math
+    .katex-html
+    > .katex-base:has(> .mpunct ~ .mpunct ~ .mpunct):not(:has(.msupsub, .mfrac))
+    > .mpunct::after {
+    content: '\200b';
+  }
+}
+
 div.zx-math {
   padding-block: var(--s-1);
 }
@@ -1936,6 +1970,31 @@ caption[data-label]::before {
 .zx-zoom:hover > .zx-zoom-btn,
 .zx-zoom-btn:focus-visible {
   opacity: 1;
+}
+
+/* Prevent a transient scale or arrow direction when a hidden frame becomes visible. */
+@media (prefers-reduced-motion: reduce) {
+  main figure,
+  main figure svg,
+  main figure svg * {
+    transition-property: none;
+  }
+}
+
+/* On small phones let the drawing borrow the gutters while prose keeps its margins. */
+@media screen and (max-width: 370px) {
+  main > section > .figures,
+  :is(main > section, main > section > .stepper, main > section > .example > .answer) > figure:has(> :is(svg, .cells)) {
+    --figure-gutter: calc(var(--s-5) - var(--s-1));
+    margin-inline: calc(-1 * var(--figure-gutter));
+  }
+  main > section > .callout > figure[data-drawing] {
+    --figure-gutter: var(--s-3);
+    margin-inline: calc(-1 * var(--figure-gutter));
+  }
+  main > section figure > figcaption {
+    margin-inline: var(--figure-gutter, 0px);
+  }
 }
 
 @media (hover: none) {
@@ -2087,6 +2146,7 @@ caption[data-label]::before {
   padding: 0;
   line-height: var(--lh-snug);
   list-style: none;
+  text-align: left;
 }
 
 .tree ul {
@@ -2476,9 +2536,11 @@ li[data-mark] > .zx-opt::after,
 .cells > span {
   position: relative;
   display: grid;
+  grid-template-rows: 1fr 0;
   height: 2.6em;
   padding-inline: 0.3em;
   place-items: center;
+  white-space: nowrap;
   border: 1px solid var(--rule-strong);
   border-radius: var(--r-0);
   background: var(--raise);
@@ -2506,15 +2568,15 @@ li[data-mark] > .zx-opt::after,
 
 .cells > [data-label]::after {
   content: attr(data-label);
-  position: absolute;
-  top: calc(100% + 3px);
-  left: 50%;
+  /* Let the pointer participate in column sizing without shifting the value. */
+  grid-row: 2;
+  align-self: start;
+  margin-top: 4px;
   color: var(--accent);
   font-family: var(--font-sans);
   font-size: var(--ui-xs);
   font-weight: 700;
-  white-space: nowrap;
-  translate: -50% 0;
+  line-height: 1.35;
 }
 
 .tabs:not(.zx-tabs) > [data-tab]::before {

@@ -253,6 +253,20 @@ main dd {
   border-top: 1px solid var(--rule);
 }
 
+/* Long terms can otherwise leave the definition a column only one character wide. */
+@media screen and (max-width: 520px) {
+  main dl {
+    display: block;
+  }
+  main dt {
+    padding-inline-end: 0;
+  }
+  main dd {
+    padding-top: 0;
+    border-top: 0;
+  }
+}
+
 main blockquote {
   margin-inline: 2em;
   font-family: var(--font-kai);
@@ -356,7 +370,7 @@ main figcaption {
 
 .figures {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12em), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
   gap: var(--s-4);
   align-items: start;
 }
@@ -371,7 +385,8 @@ main figure[data-drawing] {
 figure[data-drawing] > svg[data-drawing='compact'] {
   display: none;
 }
-@container drawing (width < 496px) {
+/* A 12-unit caption on a 660-unit drawing still needs about 11 CSS pixels. */
+@container drawing (width < 600px) {
   @media screen {
     main figure[data-drawing] > svg[data-drawing='wide'] {
       display: none;

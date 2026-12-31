@@ -14,8 +14,10 @@ Run from the course root with Node.js 26. No npm installation is required.
 
 ```sh
 node template/tools/zx.js outline
+node template/tools/zx.js audit --json > ../before.json
 node template/tools/zx.js new 05-sorting "Sorting" --unit 2
 node template/tools/zx.js build 05-sorting
+node template/tools/zx.js audit 05-sorting
 node template/tools/zx.js look 05-sorting
 ```
 
@@ -78,7 +80,7 @@ Choose a unique, stable course ID using lowercase letters, numbers and hyphens. 
 <section class="recap">
 <h2>本讲小结</h2>
 <ul>
-  <li>二分查找要求数据有序。</li>
+  <li>用二分查找时，比较的依据要和排序的依据一致。</li>
   <li>每次比较排除一半候选，所以很快。</li>
 </ul>
 </section>
@@ -299,15 +301,16 @@ Use `cards` for two to four parallel concepts. Use a definition list for term–
 
 ```html
 <div class="example">
-  <p>在 <code>[2, 5, 8, 12, 16, 23, 38]</code> 中查找 23，需要比较几次？</p>
+  <p>在按从小到大排好的 <code>[2, 5, 8, 12, 16, 23, 38]</code> 里找 23。每次只翻中间一张，翻出 12 后，下一张应该翻谁？为什么？</p>
   <details class="answer">
     <summary>解答</summary>
-    <p>依次比较 12、23，共两次。</p>
+    <p>先把手指放在 12 上。左边三张都比 12 小，连同 12 本身都不可能是 23。右边剩下 16、23、38，正中间是 23。两次翻牌就找到了。</p>
+    <p>如果第二次还翻出 12，检查你圈的左边界。它应当是 16 的位置，因为 12 刚刚已经被排除了。</p>
   </details>
 </div>
 ```
 
-Examples are numbered automatically. Optionally add `data-title`. Keep the worked solution in `details.answer` to let the reader predict first.
+Examples are numbered automatically. Optionally add `data-title`. Place the complete problem before one direct `details.answer`. Put its reasoning in the body after `summary`. Optional hints may use a separate `details` before the answer. Avoid putting givens only in a title or an earlier solution.
 
 ### 5.12 Quizzes
 
@@ -326,15 +329,16 @@ Examples are numbered automatically. Optionally add `data-title`. Keep the worke
 <div class="quiz" data-answer="a,c">
   <p>下面哪些数据可以直接使用二分查找？</p>
   <ol>
-    <li>按学号排好序的名单</li>
-    <li>随手记下的电话号码</li>
-    <li>按拼音排序的词典</li>
+    <li>按学号排好序的名单，按学号找人</li>
+    <li>未排序的电话号码，按号码查找</li>
+    <li>按拼音排序的词典，按同样的顺序查拼音</li>
   </ol>
+  <div class="explain"><p>学号和拼音都能用来排除一整侧。中间的电话号码比目标大，目标仍可能在它右边，因为号码没有排序。</p></div>
 </div>
 
 <div class="quiz" data-answer="20|二十">
-  <p>在一百万个有序元素中查找，二分查找最多比较大约多少次？</p>
-  <div class="explain"><p>因为 <span class="math">2^{20} \approx 10^6</span>。</p></div>
+  <p>在一百万个不同的升序元素里用二分查找，偶数个时取靠左的中点。每轮检查一个元素，直到找到或区间为空。最多检查多少个元素？填整数。</p>
+  <div class="explain"><p>每轮留下较大的一侧时，剩余个数减半并向下取整。19 轮后最多还剩一个，因为 <span class="math">2^{19} \le 10^6 \lt 2^{20}</span>。找最大值时总能走到较大或等长的右侧，要再查一次。</p></div>
 </div>
 
 <div class="quiz">
@@ -407,14 +411,35 @@ Task text must be unique within a lesson. The reader persists completion locally
 - Use the supplied HTML components. Lesson bodies do not parse Markdown. No custom scripts, CSS, event attributes, iframes or remote media.
 - The bundled body font covers the standard 8,105 Chinese characters plus supplemental glyphs. Review font fallback warnings.
 
-## 7. Teaching
+## 7. Read the lesson as a beginner
 
-Start with a prediction, work through a small example, then state the general rule and its assumptions. Keep notation consistent across text and figures. Give each section one question. Match the recap to the goals. Include boundary cases and quizzes that change one assumption.
+Use `audit` as a private reading map. It lists section and subtopic locations, marked terms defined later, exam callouts, figures, routes, quiz feedback gaps and disclosures. These are places to read, never a score. Unmarked terms and missing reasoning require a real read-through.
+
+For a large course, keep the following working notes privately. One row per difficult decision is enough. Use evidence from real sources. The example below is fictitious.
+
+| Evidence and reader difficulty | First move and its reason | Where to learn, try and recover |
+| --- | --- | --- |
+| Practice `P4` asks for a record by name. The list is sorted by employee number. | Write the lookup field next to the ordering field. A smaller number says nothing about the name. | Demonstrate a three-record counterexample at `#order`. Retry with an alphabetical list at `#lookup`. Link the wrong turn back to the exact comparison. |
+
+Read from the start and from the practice link. Ask a separate reader to cover the next line and derive it using only what was visible earlier. If they need outside knowledge, add the missing step where it is needed. Inspect every important route including the last lesson and optional branches. Keep the student's answer and feedback apart. A quiz hint appears only after a wrong answer. The first miss enters review immediately. Returning learners can try again before revealing the solution. A correct response after a hint stays in review until an independent retry succeeds.
 
 ## 8. Independent review
 
-Run `node template/tools/zx.js review [lesson]` before inspecting the answer key. Give the resulting JSON to a fresh reviewer with just the evidence and missing context. For questions marked `needsContext`, provide the referenced diagram, table or prerequisite explicitly. The command omits structured answer attributes, hints and explanations. It cannot detect answers written into the question itself. Preserve the attempt and reasoning. Then run the same command with `--key`, check the edition and question numbers match, and reconcile differences in the prompt, worked solution or key. An empty context list does not guarantee that all premises are present. Check any unstated conventions. A changed edition requires a fresh review. Do not place these review packets in the course.
+Run these commands from the course root. Use the same lesson filters throughout a batch. Keep packets and the private map outside the course and away from the solver until needed.
+
+```sh
+node template/tools/zx.js audit
+node template/tools/zx.js review --examples > ../questions.json
+# Record independent attempts before running the next command.
+node template/tools/zx.js review --examples --key > ../solutions.json
+node template/tools/zx.js audit --against ../before.json
+```
+
+1. Use the Q numbers from `audit` to locate the source for `review --examples`. Give a fresh solver the questions and the minimum referenced facts. Check `needsContext`, especially `section` for shared givens. Supply neutral copies of figures, table headings, units and prerequisites. Keep keys, filenames, titles and editorial notes private. Inspect for answers embedded in prose.
+2. A `div.example` with a prompt followed by a single direct `details.answer` can join quizzes in the packet. Disclosures including summaries, text after the answer and nested solutions are withheld. `manualExamples` counts examples without a usable split. `manualQuizzes` flags quizzes withheld due to hidden context, nesting or an empty extraction. Use the map to review these and any trailing content. Inspect these, standalone proof disclosures, unmarked exercises and any omitted content separately. Plain `review` retains quiz-only numbering.
+3. Require a justification for each clause of each choice. Accept the possibility of no valid option or several defensible answers. Then compare editions, numbering, text, reasoning, hints and keys. Recheck the full solution including images in the source. A change to the selected source invalidates the packet. Check external evidence and media separately. Retest the failure and a nearby case.
+4. Compare against a full pre-edit `audit --json`. Lost course identity, files, anchors or quiz keys return exit code 1. Inspect `reread` for changed lessons and `regrade` for changed answers or options under an existing key. Preserve an implicit key as an explicit ID when rewording the same problem. Give a different task a new ID. The check cannot prove that arbitrary paragraph annotations still match or that a destination still teaches the right thing.
 
 ## 9. Acceptance
 
-Run a full `build` and resolve every error. Inspect layout reports and actual figures. Verify quiz answers and references independently. If Chromium is unavailable, disclose that rendered layouts remain unverified. When delivering a standalone course, open the packed file and exercise navigation, formulas and interactions offline.
+Run a full `build`. Resolve all errors. Use `look`, inspect the figures and any answer routes in the reader, and check the saved course identity. Confirm wide and compact figures show the same claims. In hand-drawn diagrams mark shared facts with `data-fact` and directed connections with `data-arrow` as described in the [drawing guide](visual-guide.md). Replay intermediate states and check what the arrows actually connect. For standalone delivery, open the exported file offline and exercise links, formulas, quizzes and interactions. Report any areas that remain unverified.

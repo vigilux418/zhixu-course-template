@@ -1,7 +1,7 @@
 'use strict';
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { lib } = require('./tools/helpers');
+const { lib, problemsIn } = require('./tools/helpers');
 const { svg, figure } = lib('drawing');
 
 const plot = { kind: 'lines', alt: 'Measurements', x: [0, 10], y: [0, 10] };
@@ -177,4 +177,27 @@ test('A bypass cannot cross the label of a bidirectional pair', () => {
     assert.equal(img.match(/data-from=/g).length, 3);
     assert.doesNotMatch(img, /d="M[^"]+C[^"]+" data-line="edge"/);
   }
+});
+
+test('Responsive drawings retain declared labels and directed relationships', () => {
+  const frame = (
+    layout,
+    arrow = 'a b',
+    value = '7'
+  ) => `<svg data-drawing="${layout}" viewBox="0 0 160 40" role="img" aria-label="Transfer">
+    <defs><marker id="tip-${layout}" orient="auto"><path d="M0 0L3 2L0 4Z"/></marker></defs>
+    <g data-node="a"><rect width="30" height="30"/><text x="5" y="20">A</text></g>
+    <g data-node="b"><rect x="130" width="30" height="30"/><text x="135" y="20" data-fact="value">${value}</text></g>
+    <line x1="30" y1="15" x2="130" y2="15" marker-end="url(#tip-${layout})" data-arrow="${arrow}"/>
+  </svg>`;
+  const rules = (second) =>
+    problemsIn(`<figure data-drawing>${frame('wide')}${second}<figcaption>Transfer</figcaption></figure>`).map(
+      (p) => p.rule
+    );
+  assert.deepEqual(rules(frame('compact')), []);
+  assert.ok(rules('').includes('svg/pair'));
+  assert.ok(rules(frame('compact', 'b a')).includes('svg/mismatch'));
+  assert.ok(rules(frame('compact', 'a b', '8')).includes('svg/mismatch'));
+  assert.ok(rules(frame('compact', 'a c')).includes('svg/arrow'));
+  assert.ok(rules(frame('compact').replace('#tip-compact', '#gone')).includes('svg/reference'));
 });

@@ -7,6 +7,7 @@ Use Node.js 26 and run `npm ci` in `engine/`. Authors and readers never need the
 | Reader, storage, routes, notebook shell | `src/js/`, `src/css/`, `src/loader.js` | `npm run build` |
 | Rich text, Markdown source and preview | `src/editor/` | `npm run build:notes` |
 | Drawing geometry, shared styles | `../template/tools/lib/{drawing,trace}.js`, `src/visual/` | `npm run build:notes` and `npm run build` |
+| Course entry point | `../AGENTS.md` | `npm run build` copies it into `template/course-guide.md` for `init` |
 | Editorial prompt | `../skills/zhixu-course/references/author-prompt.md` | `npm run build` copies the tested guide into the template |
 | Course CLI and validators | `../template/tools/` | Run directly |
 | Fonts and third-party distributions | [Font guide](fonts/README.md), `vendor.js`, `notes-vendor.mjs` | Only when updating dependencies |
@@ -16,7 +17,7 @@ The dependency-ordered build emits classic scripts for local file URLs. The edit
 ## Tests
 
 - `npm test` checks the build, reading records, editor, drawings and sample assets without launching a browser or writing to the checkout.
-- `npm run e2e` runs four offline reader scenarios in one Chromium process. Install Chromium with `npx playwright install chromium` or point `ZX_BROWSER` to a Chrome or Edge executable.
+- `npm run e2e` runs the offline reader scenarios in one Chromium process. Install Chromium with `npx playwright install chromium` or point `ZX_BROWSER` to a Chrome or Edge executable.
 - `npm run test:tools` covers authoring, CLI behavior, themes, fonts, sample syntax and resource validation. Checking the Python examples requires Python 3.
 - Use `node --test tests/drawing.test.js` to run just one file. Run `npm run format:check` before shipping changes.
 

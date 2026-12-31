@@ -44,7 +44,9 @@ export function arrive() {
     }
     return;
   }
-  const target = document.getElementById(anchor);
+  // A rewritten question can pin its former generated key as an explicit ID.
+  const legacy = anchor.startsWith('zx-quiz-') && document.getElementById(anchor.slice('zx-quiz-'.length));
+  const target = document.getElementById(anchor) || (legacy && legacy.matches('.quiz') ? legacy : null);
   if (target) reveal(target);
   if (top !== undefined) scrollTo(0, top);
   else target?.scrollIntoView();

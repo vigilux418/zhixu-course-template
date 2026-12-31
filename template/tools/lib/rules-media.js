@@ -186,7 +186,78 @@ function isValidViewBox(value) {
   return numbers.every(Number.isFinite) && numbers[2] > 0 && numbers[3] > 0;
 }
 
-function checkSvg(svg, report) {
+// The two layouts may use different scales, labels and routes. Compare only declared invariants.
+function checkDrawing(figure, report) {
+  const images = childElements(figure).filter((node) => node.name === 'svg');
+  const keys = images.map((svg) => attr(svg, 'data-drawing'));
+  if (getAttr(figure, 'data-drawing') === undefined && !keys.some((key) => ['wide', 'compact'].includes(key))) return;
+  if (
+    getAttr(figure, 'data-drawing') === undefined ||
+    keys.length !== 2 ||
+    keys[0] !== 'wide' ||
+    keys[1] !== 'compact'
+  ) {
+    report.error(
+      figure,
+      'svg/pair',
+      'A responsive <figure data-drawing> needs exactly two direct SVG children, wide then compact'
+    );
+    return;
+  }
+  const [wide, compact] = images.map((image) => {
+    const facts = new Map();
+    for (const mark of descendants(image)) {
+      const arrow = attrText(mark, 'data-arrow').replace(/\s+/g, ' ');
+      if (arrow) facts.set('arrow ' + arrow, (facts.get('arrow ' + arrow) || 0) + 1);
+      const key = attrText(mark, 'data-fact');
+      if (getAttr(mark, 'data-fact') !== undefined) {
+        const value = textOf(mark).trim().replace(/\s+/g, ' ');
+        const owner = closest(mark, (element) => element.name === 'g' && !!attrText(element, 'data-node'));
+        if (!key || mark.name !== 'text' || !value || facts.has('label ' + key)) {
+          report.error(mark, 'svg/fact', 'Use a unique data-fact name on a nonempty <text> in each layout');
+        }
+        facts.set('label ' + key, owner ? attrText(owner, 'data-node') + ' / ' + value : value);
+      }
+      if (getAttr(mark, 'data-span') && getAttr(mark, 'data-start') && getAttr(mark, 'data-end'))
+        facts.set('interval ' + attr(mark, 'data-span'), attr(mark, 'data-start') + ' to ' + attr(mark, 'data-end'));
+      if (getAttr(mark, 'data-vector') && getAttr(mark, 'data-x') && getAttr(mark, 'data-y'))
+        facts.set('vector ' + attr(mark, 'data-vector'), attr(mark, 'data-x') + ', ' + attr(mark, 'data-y'));
+      if (getAttr(mark, 'data-state') && mark.name === 'g') {
+        const rings = childElements(mark)
+          .map((el) => attrText(el, 'data-ring'))
+          .filter(Boolean);
+        if (rings.length) facts.set('state ' + attr(mark, 'data-state'), rings.join(', '));
+      }
+      if (getAttr(mark, 'data-from') && getAttr(mark, 'data-to') && mark.name === 'g') {
+        const label = childElements(mark)
+          .filter((el) => attr(el, 'data-type') === 'label')
+          .map(textOf)
+          .join('')
+          .replace(/\s/g, '');
+        facts.set(
+          'transition ' + attr(mark, 'data-from') + ' to ' + attr(mark, 'data-to'),
+          label + ' (' + attrText(mark, 'data-tone') + ')'
+        );
+      }
+    }
+    return facts;
+  });
+  for (const key of new Set([...wide.keys(), ...compact.keys()])) {
+    if (wide.get(key) !== compact.get(key))
+      report.error(
+        images[1],
+        'svg/mismatch',
+        'Check ' +
+          key +
+          ' in both layouts. Wide: ' +
+          (wide.get(key) ?? 'missing') +
+          ', compact: ' +
+          (compact.get(key) ?? 'missing')
+      );
+  }
+}
+
+function checkSvg(svg, report, ids) {
   const viewBox = getAttr(svg, 'viewBox');
   if (!viewBox || !isValidViewBox(viewBox.value)) {
     report.error(
@@ -202,6 +273,38 @@ function checkSvg(svg, report) {
       'svg/label',
       'Label the SVG with role="img" and aria-label. Use aria-hidden="true" for decorative graphics.'
     );
+  }
+  const marks = [...descendants(svg)];
+  for (const mark of marks) {
+    const reference = attrText(mark, 'marker-end');
+    const end = reference.match(/^url\(\s*['"]?#([^'"\s)]+)['"]?\s*\)$/)?.[1];
+    if (end && ids.get(end)?.name !== 'marker') report.error(mark, 'svg/reference', 'Missing marker #' + end);
+    if (getAttr(mark, 'data-arrow') === undefined) continue;
+    if (end && ids.has(end) && closest(ids.get(end), (node) => node.name === 'svg') !== svg)
+      report.error(
+        mark,
+        'svg/reference',
+        'Define marker #' + end + ' inside this SVG so hiding another layout cannot remove its arrowhead'
+      );
+    const route = attrText(mark, 'data-arrow').split(/\s+/);
+    if (
+      !['path', 'line', 'polyline'].includes(mark.name) ||
+      !end ||
+      route.length !== 2 ||
+      (mark.name === 'path' && attrText(mark, 'd').split(/[Mm]/).length !== 2)
+    ) {
+      report.error(
+        mark,
+        'svg/arrow',
+        'Use data-arrow="source destination" on a path, line or polyline with marker-end="url(#id)"'
+      );
+      continue;
+    }
+    for (const key of new Set(route)) {
+      if (marks.filter((item) => item.name === 'g' && attr(item, 'data-node') === key).length !== 1) {
+        report.error(mark, 'svg/arrow', 'Expected exactly one g[data-node="' + key + '"] in this SVG');
+      }
+    }
   }
 }
 
@@ -241,7 +344,8 @@ function checkMedia(lesson, report, site) {
     if (hasClass(element, 'math')) checkMath(element, lesson, report, katexLib);
     if (element.name === 'img') checkImage(element, report, site);
     if (getAttr(element, 'data-zx-visual') !== undefined) checkVisualFigure(element, report);
-    if (element.name === 'svg') checkSvg(element, report);
+    if (element.name === 'figure') checkDrawing(element, report);
+    if (element.name === 'svg') checkSvg(element, report, lesson.ids);
     if (getAttr(element, 'data-node') !== undefined) checkSvgNode(element, report);
     if (PLAYERS.includes(element.name)) checkPlayer(element, report, site);
     if (['img', 'svg', ...PLAYERS].includes(element.name)) checkPlacement(element, report);

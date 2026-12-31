@@ -11,7 +11,7 @@
 <body>
 <main>
 <h1>当问题变大，会发生什么</h1>
-<p class="lead">前一讲我们算过：二分查找最多 11 次，顺序查找最坏 1024 次。但“11 比 1024 小”只是对某一组数据成立的观察。如果数据变成 100 万条，这个比例会保持、缩小还是拉大？要回答这个问题，得换一把尺子。</p>
+<p class="lead">一摞 1024 张排好序的牌，顺序查找最多翻 1024 次，二分查找最多翻 11 次。把牌增加到 2048 张，你猜二分查找要翻 12 次，还是 22 次？</p>
 <ul class="goals">
   <li>区分实际耗时与增长趋势</li>
   <li>读懂 O(1)、O(log n)、O(n)、O(n²)</li>
@@ -21,17 +21,19 @@
 
 <section id="complexity-growth">
 <h2>先数操作，再看增长</h2>
-<p>上一讲比较了两种查找：顺序查找最坏要看遍每一个元素，<dfn>二分查找</dfn>每次砍掉一半。我们真正想知道的，是<strong>当问题规模继续变大，这种差距会缩小、维持，还是拉大</strong>。</p>
-<p>同一段程序，在老笔记本上跑 2 秒，在服务器上只要 0.2 秒；只盯着“秒”，很容易得出错误的结论。为了把“机器有多快”从讨论里拿掉，我们换一个计量单位：不数秒，数<dfn data-def="算法里反复执行、每次耗时大致固定的一步，例如比较两个数。">基本操作</dfn>执行了多少次。找最大值时，基本操作是“比较两个数”，<span class="math">n</span> 个数需要比较 <span class="math">n - 1</span> 次；二分查找里，基本操作是“比较一次中点”，每比一次，候选范围就减半。机器快慢只会改变每秒能做多少次操作，不会改变<em>操作次数随规模增长的方式</em>——而后者，恰恰决定了数据变大之后这个方法还能不能用。</p>
-<p><mark>重要的不只是现在有多快，还有规模翻十倍之后，还站不站得住。</mark><dfn data-def="算法的基本操作次数随问题规模增长的方式，通常用大 O 记号表示。">时间复杂度</dfn>讨论的正是这件事。</p>
-<div class="callout insight">
-  <p>把“几秒”换成“几次操作”，是为了剔除机器差异，只留下可以推理、可以互相比较的部分。这也解释了为什么两台性能悬殊的电脑上，比较两个算法的结论常常一致。</p>
-</div>
+<p>用<a href="02-binary-search.html#binary-example"></a>的办法倒着想。2048 张牌只需多翻一次，就能缩回最多 1024 张。从 1024 张到 2048 张，等于只在原来的最长路径前面添了一轮。所以答案是 <span class="math">1+11=12</span>。若每张都要翻，才会从 1024 次变成 2048 次。</p>
+<p>比较两种方法，先约定一件能重复计数的事，叫作<dfn data-def="分析工作量时选定的一步操作，例如读取一个位置并与目标比较。">基本操作</dfn>。本讲查找时，每翻开一个位置与目标比较，就记一次。假设可以按下标直接取牌，牌上的数都能用固定大小的空间存放，比较一次的成本相近。</p>
+<p>把牌的张数记成 <span class="math">n</span>。同样是八张牌，从左往右查，目标在第一个位置只用 1 次，目标不存在就要 8 次。<strong>同一个规模可以有许多种输入。</strong>要比较最坏情况，就为每个规模找出工作量最大的输入，把这个次数记作 <span class="math">T(n)</span>。</p>
+<details class="callout question">
+  <summary>最好 1 次，最坏 8 次，平均就是 4.5 次吗？</summary>
+  <p>还缺一个条件。若八张牌各不相同，保证命中，且目标落在八个位置的机会相同，那么平均比较次数是 <span class="math">(1+2+\cdots+8)/8=4.5</span> 次。也可能只有首尾两张会被选中，机会各半。这时平均仍是 <span class="math">(1+8)/2=4.5</span> 次。反过来，单凭平均数无法断定每个位置的机会相同。若总在查一个不存在的数，每次都要翻完，平均也就是 8 次。平均情况需要知道各种输入出现的机会。</p>
+</details>
+<p><dfn data-def="在指定的计算模型和输入情形下，算法工作量随问题规模的增长方式。">时间复杂度</dfn>关心的是规模变化时工作量怎样增长。翻牌次数可以在纸上推导。若问实际用了多少秒，还得看每次翻牌的成本、设备和程序实现。</p>
 </section>
 
 <section id="complexity-curves">
 <h2>把三种增长画在同一张图上</h2>
-<p>横轴是问题规模 <span class="math">n</span>，纵轴是基本操作次数。把常见的几种增长叠在一起，差别立刻显形。</p>
+<p>横轴是规模 <span class="math">n</span>，纵轴用操作次数作单位。图里画的是三种增长的代表函数，连续的线帮助我们看趋势。先把手指放在横轴 4 的位置，竖直向上看三条线，分别应该读到 <span class="math">\log_2 4=2</span>、<span class="math">4</span> 和 <span class="math">4^2=16</span>。再移到 8，哪条线已经看不到了？</p>
 <figure id="fig-growth" data-drawing>
   <svg data-drawing="wide" viewBox="0 0 632 360" width="632" role="img" aria-label="横纵轴均从 0 到 20。平方曲线在 n 约为 4.47 时触顶。n 等于 20 时，线性与对数两点的纵坐标分别为 20 和 4.32。">
     <text x="8" y="18" text-anchor="start" data-type="title">基本操作次数</text>
@@ -97,46 +99,48 @@
   </svg>
   <figcaption>同样把规模增到 20，线性增长到 20，对数只到约 4.32。平方增长最快，在 n 不到 5 时就超过了纵轴上限。</figcaption>
 </figure>
-<p>读<a href="#fig-growth"></a>时记住三件事：<strong>曲线的高低不代表绝对耗时</strong>，它只描述增长方式；<strong>起点附近的差距说明不了什么</strong>，规模很小时，系数和低阶项的影响很大；<strong>规模越大，曲线之间张得越开</strong>。当 <span class="math">n = 1000</span> 时，<span class="math">\log_2 n</span> 约为 10，<span class="math">n</span> 是 1000，<span class="math">n^2</span> 已达 1,000,000——同一台机器上，这三者已经不是“快一点”和“慢一点”的关系。</p>
-<blockquote>
-  <p>花哨的算法在 n 很小时很慢，而 n 通常很小。</p>
-  <cite>Rob Pike，《Notes on Programming in C》，1989</cite>
-</blockquote>
-<p>这句来自工程师的提醒，说的正是第二件事：规模很小时，系数和低阶项说了算；只有规模大起来，增长趋势才接管一切。</p>
+<p>从 4 到 8，直线从 4 升到 8，对数从 2 升到 3，平方却从 16 跳到 64。<a href="#fig-growth"></a>纵轴只画到 20，所以平方曲线出了画面，它仍在上升。</p>
+<p>再看最右边，<span class="math">\log_2 20</span> 约为 4.32。实际查找怎么会比较 0.32 次？回到上一讲，精确次数要先向下取整再加 1，20 张最多翻 5 次。图上的对数曲线只保留了增长的形状。</p>
+<details class="callout question">
+  <summary>增长更慢的方法，在 4 张牌时也一定更快吗？</summary>
+  <p>假设甲做 <span class="math">10n</span> 次操作，乙做 <span class="math">n^2</span> 次。4 张时是 40 对 16，10 张时相同，20 张时变成 200 对 400。甲随规模增长得更慢，却要等规模超过 10 才占优。</p>
+</details>
 </section>
 
 <section id="complexity-big-o">
 <h2>用大 O 记下增长</h2>
-<p>把上面的观察写成一个记号，就是<dfn data-def="用规模 n 的增长趋势描述效率的记号：写作 O(…)，省略系数与低阶项。">大 O 记号</dfn>（Big-O notation）<span class="note">这个记号最早由德国数学家巴赫曼（Paul Bachmann）在 1894 年引入，后来经朗道（Edmund Landau）推广开来；高德纳又把它带进算法分析，成为今天的通用写法。</span>。它描述的是规模 <span class="math">n</span> 趋于很大时，操作次数增长的上界。写法上有个约定：省略系数和低阶项，只留下增长最快的那一项。</p>
+<p>有个程序每张牌做 3 次操作，开始前还要做 5 次准备，于是 <span class="math">T(n)=3n+5</span>。能不能给它定个简单预算，保证牌多到一定程度以后，操作总次数永远不超预算？</p>
+<p>先试 <span class="math">3n</span>，每次都少了 5。改成 <span class="math">4n</span>，就相当于每张牌多留 1 次。4 张只能多留 4 次，还差 1 次。到了 5 张正好够，往后都够。因此只要 <span class="math">n \ge 5</span>，就有 <span class="math">3n+5 \le 4n</span>。</p>
+<p>这就证明了 <span class="math">T(n)=O(n)</span>。<dfn data-def="若规模足够大时，工作量总不超过某个固定正倍数的 g(n)，就写作 O(g(n))。">大 O 记号</dfn>（Big O）给的是增长的上界。写成通式，<span class="math">T(n)=O(g(n))</span> 意味着能选定一个正数 <span class="math">c</span> 和一个起点 <span class="math">n_0</span>，使此后<strong>每个</strong> <span class="math">n \ge n_0</span> 都满足 <span class="math">T(n)\le c\,g(n)</span>。刚才用的是 <span class="math">g(n)=n</span>、<span class="math">c=4</span>、<span class="math">n_0=5</span>。选好以后，倍数不能再跟着规模变。</p>
 <div class="math" id="eq-drop">3n + 5 = O(n), \qquad 2n^2 + 5n + 8 = O(n^2)</div>
-<p><span class="math">n</span> 足够大时，低阶项占的份量越来越小，可以略去；系数不会变小，略去它，是因为它不改变增长的方式。</p>
-<p>为什么可以像<a href="#eq-drop"></a>这样省？因为大 O 追问的是“<span class="math">n</span> 变大以后谁说了算”。<span class="math">3n + 5</span> 里，<span class="math">n</span> 增大十倍，总次数也大致增大十倍；系数 3 让直线更陡，常数项 5 把它整体上移，但都不会改变它是一条直线。而 <span class="math">2n^2 + 5n + 8</span> 里，平方项会迅速压过其余部分，决定形状的是 <span class="math">n^2</span>。</p>
+<p>试着给<a href="#eq-drop"></a>的第二个式子定预算。只要 <span class="math">n \ge 1</span>，就有 <span class="math">5n \le 5n^2</span>，也有 <span class="math">8 \le 8n^2</span>。把三项相加，<span class="math">15n^2</span> 一定够用。这就是多项式计数中可以省略固定系数和低阶项的原因。</p>
+<details class="callout pitfall">
+  <summary>那把第一个式子也写成 <span class="math">O(n^2)</span>，算错吗？</summary>
+  <p>它也成立。过了 5 张，连 <span class="math">4n</span> 都够用，<span class="math">4n^2</span> 当然够。代价是界太宽，读者不知道它其实只需要线性预算。看到题目问“最贴近的增长阶”，再检查有没有更紧的界。另见<a href="https://courses.cs.cornell.edu/cs3110/2021sp/textbook/eff/bigoh.html">康奈尔大学关于上界的讲解</a>。</p>
+</details>
 <h3>四种常见的“长相”</h3>
 <p>下面分别用 <span class="math">1</span>、<span class="math">\log_2 n</span>、<span class="math">n</span> 和 <span class="math">n^2</span> 做代表。翻倍的描述针对这些代表函数。单凭大 O 上界，无法推出工作量的具体倍数。</p>
 <div class="cards">
-  <div><h4>常数时间</h4><p><span class="math">O(1)</span>：一步到位。规模怎么变，操作次数都不变。</p></div>
-  <div><h4>对数时间</h4><p><span class="math">O(\log n)</span>：每轮砍掉一半。范围缩得飞快，曲线几乎是平的。</p></div>
-  <div><h4>线性时间</h4><p><span class="math">O(n)</span>：逐个查看。规模翻倍，工作量也翻倍。</p></div>
-  <div><h4>平方时间</h4><p><span class="math">O(n^2)</span>：两两组合。规模翻倍，工作量涨到四倍。</p></div>
+  <div><h4>常数时间</h4><p><span class="math">O(1)</span>：例如只读取第一个位置。即使有时读一次、有时读两次，固定上限也够。</p></div>
+  <div><h4>对数时间</h4><p><span class="math">O(\log n)</span>：例如二分查找。规模翻倍，最坏多翻一次。</p></div>
+  <div><h4>线性时间</h4><p><span class="math">O(n)</span>：例如顺序查找最坏要翻遍全体。张数翻倍，翻牌次数翻倍。</p></div>
+  <div><h4>平方时间</h4><p><span class="math">O(n^2)</span>：例如逐格检查一张边长为 <span class="math">n</span> 的方格表。边长翻倍，格子数变成四倍。</p></div>
 </div>
-<p>只记形状容易混，换成具体数字就直观了。同样处理 1000 个元素，结果列在<a href="#tbl-thousand"></a>里。</p>
+<p>把 1000 代进代表函数，再和具体程序核对。同一个增长阶里，精确次数可能不同。</p>
 <table id="tbl-thousand">
-  <caption>把 1000 代入四个代表函数，比较它们的量级</caption>
+  <caption>规模为 1000 时，函数值和实际计数有什么区别？</caption>
   <thead>
-    <tr><th>复杂度</th><th class="num"><span class="math">n = 1000</span> 时</th><th>本课程里的例子</th></tr>
+    <tr><th>代表函数</th><th class="num">函数值</th><th>例子中的次数</th></tr>
   </thead>
   <tbody>
-    <tr><td><span class="math">O(1)</span></td><td class="num">1 次</td><td>按下标直接读取数组中的元素</td></tr>
-    <tr><td><span class="math">O(\log n)</span></td><td class="num">约 10 次</td><td>有序数组的二分查找</td></tr>
-    <tr><td><span class="math">O(n)</span></td><td class="num">1000 次</td><td>扫描数组找最大值</td></tr>
-    <tr><td><span class="math">O(n^2)</span></td><td class="num">1,000,000 次</td><td>遍历所有有序数对（含自身）</td></tr>
+    <tr><td><span class="math">1</span></td><td class="num">1</td><td>读取指定位置 1 次</td></tr>
+    <tr><td><span class="math">\log_2 n</span></td><td class="num">约 9.97</td><td>有序数组二分查找最多 10 次</td></tr>
+    <tr><td><span class="math">n</span></td><td class="num">1000</td><td>找最大值时，第一张不比，共 999 次</td></tr>
+    <tr><td><span class="math">n^2</span></td><td class="num">1,000,000</td><td>每个位置与所有位置配对，含自己，共 1,000,000 对</td></tr>
   </tbody>
 </table>
-<div class="callout exam">
-  <p>写复杂度有两个动作不能省：<strong>先说清分析的是最好、平均还是最坏情况</strong>，<strong>再省略系数与低阶项</strong>。顺序查找最坏是 <span class="math">O(n)</span>；“目标恰好在第一个”只是最好情况，不能拿它当一般结论。</p>
-</div>
-<h3>动手数一次</h3>
-<p><a href="#tbl-thousand"></a>最后一行的“两两比较所有数对”，可以用一段很短的程序来体会：检查一组数里有没有重复。</p>
+<h3>两层循环就要做一百万次吗？</h3>
+<p>沿用<a href="#tbl-thousand"></a>最后一行的方格表，横纵两边都写下标。第 0 行、第 2 列表示拿第一个数和第三个数比。如果只想找出是否有重复，和自己比毫无意义。比过第 0 行第 2 列，也就不用再比第 2 行第 0 列。</p>
 <div class="example" id="ex-count-pairs" data-title="数一数两层循环">
   <pre data-lang="python" data-file="has_duplicate.py" data-lines><code>def has_duplicate(numbers):
     n = len(numbers)
@@ -145,11 +149,15 @@
             if numbers[i] == numbers[j]:
                 return True
     return False</code></pre>
-  <p>把第 5 行的比较当作基本操作。最坏情况下（没有任何重复），<span class="math">n</span> 个数一共要比较多少次？时间复杂度是多少？</p>
+  <p>第 3 行让 <code>i</code> 从 0 走到最后一个下标。第 4 行的 <code>j</code> 从 <code>i + 1</code> 开始，所以每一行只看右上半边。一旦发现相等，就立刻返回 <code>True</code>。始终没发现才返回 <code>False</code>。</p>
+  <p>先试四个不同的数。第 0 行要比下标 1、2、3。请写下余下三行要比哪些下标，再合计次数。</p>
+  <p>把第 5 行的比较当作基本操作。最坏情况下（例如没有任何重复），<span class="math">n</span> 个数一共要比较多少次？时间复杂度是多少？</p>
   <details class="answer">
     <summary>解答</summary>
-    <p>第一个数要和后面的 <span class="math">n - 1</span> 个数各比一次，第二个数比 <span class="math">n - 2</span> 次……最后一个数不用再比。加起来是</p>
+    <p>第 1 行只比 2、3，第 2 行只比 3，第 3 行已没有下标可比。共 <span class="math">3+2+1+0=6</span> 次。再验一次，整张表 16 格，去掉对角线上 4 格，余下 12 格两两对称，只取其中一半，仍是 6 次。</p>
+    <p>一般地，<span class="math">n \ge 2</span> 时，第一个数要和后面的 <span class="math">n - 1</span> 个数各比一次，第二个数比 <span class="math">n - 2</span> 次……最后一个数不用再比。加起来是</p>
     <div class="math" id="eq-pairs">(n - 1) + (n - 2) + \cdots + 1 = \frac{n(n - 1)}{2}</div>
+    <p>等号右边也能从方格表读出来。去掉对角线后剩 <span class="math">n^2-n</span> 格，再除以 2 就是实际要比的次数。零个或一个数时没有配对，公式右边也给出 0。</p>
     <p>展开得 <span class="math">\frac{1}{2}n^2 - \frac{1}{2}n</span>，省略系数与低阶项，时间复杂度是 <span class="math">O(n^2)</span>。<span class="math">n = 1000</span> 时，<a href="#eq-pairs"></a>给出 499,500 次，与表中的一百万次是同一个量级。</p>
   </details>
 </div>
@@ -172,69 +180,87 @@
   <div>
     <h4>二分查找</h4>
     <ul>
-      <li>每次比较后丢掉一半候选</li>
-      <li>最坏比较 <span class="math">\lfloor \log_2 n \rfloor + 1</span> 次</li>
+      <li>每次未命中，至少排除一半候选</li>
+      <li>非空时最坏比较 <span class="math">\lfloor \log_2 n \rfloor + 1</span> 次，空数组比较 0 次</li>
       <li>时间复杂度 <span class="math">O(\log n)</span></li>
       <li>要求数据事先有序</li>
       <li>1,000,000 个元素最坏 20 次比较</li>
     </ul>
   </div>
 </div>
-<p>20 与 1,000,000 相差五万倍。查一次，一百万次比较对今天的计算机也只是一眨眼；可同样的查找如果每秒要做上万次，差距就从“察觉不到”变成“等不起”。规模再涨十倍，顺序查找要多做十倍的工作，二分查找只多比较三四次。</p>
-<div class="callout pitfall">
-  <p>别只算查找那一步。原始数据若无序，为了用二分查找先排序，排序本身通常要 <span class="math">O(n \log n)</span>。只查一两次的话，准备成本可能高过直接顺序查找；只有当同一份有序数据要被反复查询，提前排序才真正划算。</p>
-</div>
-<p>数据库的“索引”就是这笔账的工业版本。建索引相当于提前把数据按某一列排好序：要花时间，也占空间；换来的是此后每一次按这一列查询，都不必再逐行扫描。</p>
-<pre data-lang="sql"><code>-- 没有索引：逐行扫描整张表，O(n)
-SELECT name FROM students WHERE student_no = 20231;
-
--- 建立索引：数据库维护一份按 student_no 排序的结构
+<p>一百万除以 20 是五万。这说明两种方法最坏比较次数相差五万倍，尚不能据此断言实际耗时也相差五万倍。</p>
+<h3>如果交到手里的是乱序数据呢？</h3>
+<p>试着替图书室选方案。假设有 8 条互不相同的记录，查的编号全比现有编号大。甲每次顺序查找，乙先排序再二分。为方便核算，题设给出排好一次需要 16 次比较，后续记录不变，只算比较次数。需要查多少次，乙才开始严格省事？</p>
+<details class="callout question">
+  <summary>先分别算查 1 次和查 4 次，再找出首次胜出的次数</summary>
+  <p>每次甲比较 8 次，乙查找时沿较长的右侧走，每次比较 4 次。第一次总数是 8 对 20，查四次则是 32 对 32。乙每次省 4 次，刚好抵偿了 16 次准备工作。</p>
+  <p>令查询次数为 <span class="math">q</span>。要使 <span class="math">16+4q \lt 8q</span>，就得有 <span class="math">q\gt 4</span>。第一次严格胜出是第 5 次，乙用了 36 次，甲用了 40 次。</p>
+</details>
+<details class="callout question">
+  <summary>如果每次查找前都换成一批新的乱序记录，其他条件不变呢？</summary>
+  <p>排序成果无法复用。乙每批都要花 <span class="math">16+4=20</span> 次，查五批要 100 次。若仍算成 36 次，漏掉的是余下四批的准备工作。</p>
+</details>
+<details>
+  <summary>选读 · 怎样观察数据库有没有使用索引？</summary>
+  <p>数据库也可以先花成本建一份索引，帮助以后按学号定位记录。下面是一段可在空白 SQLite 数据库里运行的实验。两次查询相同，中间只添加索引。<code>EXPLAIN QUERY PLAN</code> 显示程序打算怎样找记录。</p>
+  <pre data-lang="sql"><code>CREATE TABLE students(student_no INTEGER, name TEXT);
+INSERT INTO students VALUES (20231, 'Li'), (20232, 'Chen');
+EXPLAIN QUERY PLAN SELECT name FROM students WHERE student_no = 20231;
 CREATE INDEX idx_student_no ON students (student_no);
-
--- 同一条查询，现在约 O(log n)
-SELECT name FROM students WHERE student_no = 20231;</code></pre>
-<p>在 SQLite 里给查询加上 <code>EXPLAIN QUERY PLAN</code>，可以看到执行方式从 <code>SCAN</code>（逐行扫描）变成了 <code>SEARCH … USING INDEX</code>（按索引查找）。</p>
+EXPLAIN QUERY PLAN SELECT name FROM students WHERE student_no = 20231;</code></pre>
+  <p>观察第一份计划中是否出现 <code>SCAN students</code>（扫描整张表），第二份是否出现 <code>SEARCH students USING INDEX</code>（按索引定位）。即使建了索引，数据库也可能选择扫描，尤其是小表。具体输出随版本和统计信息变化，详见<a href="https://www.sqlite.org/eqp.html">SQLite 查询计划文档</a>。</p>
+</details>
 </section>
 
 <section id="complexity-history">
-<h2>这条路是怎么走过来的</h2>
-<p>把“效率”当成可以量化的学问，并不是一开始就有的想法。它经历了从“能不能算出来”到“要算多久”的转变，下面几个节点大致标出了这条路。</p>
+<h2>能很快核对，也能很快找出来吗？</h2>
+<p>给甲、乙、丙三个小组选教室。甲和乙不能同室，乙和丙也不能同室。只有两间教室。有人交来一张安排表，甲和丙在一室，乙在二室。你只要把两条限制各核对一遍，就知道安排可行。现在再加一条“甲和丙也不能同室”，还有办法吗？</p>
+<details class="callout question">
+  <summary>一张安排表失败，能否直接断定无解？</summary>
+  <p>只说明这张表不行。要排除全部可能，先看乙，无论它在哪间，甲和丙都只能进另一间。两人必然同室，违反新条件，所以确实无解。</p>
+</details>
+<p>把问题扩大到任意多个小组和任意份冲突清单，改用三间教室。给出一张安排表，仍然只需确认每组恰好占一间、逐条核对冲突。可是如果尝试列出所有安排，每多一个小组，安排总数就变成原来的三倍。列举法很慢，这能证明所有方法都很慢吗？前面用二分代替逐个查找的经历提醒我们，<strong>某个算法的代价，和问题本身有多难，是两个问题。</strong></p>
+<p>这也是复杂度理论发展中的一条线索。人们把“所需步数有一个固定次数的多项式上界”作为一种效率标准。例如输入长度为 <span class="math">n</span>，上界是 <span class="math">O(n^2)</span> 或 <span class="math">O(n^3)</span> 都算。这里只讨论能回答“是或否”的问题。</p>
 <ol class="timeline">
-  <li><time>1936</time> <strong>图灵：先问“能不能算”。</strong>图灵用图灵机刻画“可计算”的含义。一个问题先要存在算法解，才谈得上快慢；这是后来复杂度理论的起点。</li>
-  <li><time>1965</time> <strong>埃德蒙兹：多项式时间算“有效”。</strong>Jack Edmonds 在研究图的匹配问题时提出，把“存在多项式时间的算法”作为问题算得上有效可解的判据。此后 P 类问题有了明确的直觉含义。</li>
-  <li><time>1971</time> <strong>库克：第一个 NP 完全问题。</strong>Stephen Cook 证明布尔可满足性问题（SAT）属于 NP，且所有 NP 问题都能在多项式时间内归约到它。从此“看起来难”有了严格的说法。</li>
-  <li><time>1972</time> <strong>卡普：21 个 NP 完全问题。</strong>Richard Karp 用归约把 NP 完全性扩展到 21 个实际问题，从图着色到背包。人们这才发现，难解问题不是零星特例，而是一大片<span class="note">P 是否等于 NP，至今仍无定论。它是克雷数学研究所七道“千禧年大奖难题”之一，悬赏一百万美元；如果某个 NP 完全问题被找到多项式时间算法，P 与 NP 就会相等。</span>。</li>
+  <li><time>1971</time> <a href="https://amturing.acm.org/pdf/CookTuringTranscript.pdf">库克</a>的工作把许多能迅速核验证据的问题，联系到同一个逻辑问题。这里的“迅速”按刚才的多项式时间衡量。</li>
+  <li><time>1972</time> <a href="https://amturing.acm.org/pdf/KarpTuringTranscript.pdf">卡普</a>又展示了 21 个彼此关联的问题，其中就有给相邻地点分配不同颜色的问题。把小组画成点，冲突画成连线，教室当成颜色，就得到了同一种约束。</li>
 </ol>
-<p>这些年份不需要背下来，它们留下的是两个习惯：拿到一个问题，先看它的工作量随规模怎样增长；再确认自己面对的是“相对容易”的一类，还是“公认困难”的一类，好决定是求精确解，还是接受一个够用的近似。</p>
+<p>回到教室里。直接判断有没有办法，和拿着别人给的安排表检查，是两份不同的工作。数学上分别追问这两份工作能否在多项式时间内完成。</p>
+<dl>
+  <dt>P</dt><dd>有算法能在多项式时间内对每个输入正确回答“是”或“否”的判定问题。</dd>
+  <dt>NP</dt><dd>有多项式时间核验算法的判定问题。答案为“是”时，至少有一份证据能通过核验，证据长度有输入长度的多项式上界。答案为“否”时，任何证据都不能通过。比如教室确实排得开，交一张可行的安排表就能证明。若排不开，每份表都应被驳回。</dd>
+</dl>
+<p>假如已经有一个快的判定算法，核验者甚至可以不看交来的证据，直接运行这个算法。它会接受每个有解的输入，拒绝每个无解的输入。因此 P 里的问题也都属于 NP。反过来呢？</p>
+<p><a href="https://www.claymath.org/millennium/p-vs-np/">P 与 NP 是否相等</a>追问的是，后一类问题是不是也都能在多项式时间内解决。到这里，只需分清解题和验解两件事。</p>
 </section>
 
 <section id="complexity-check">
 <h2>检查你的理解</h2>
 <p>用几道题检验刚才的三个结论：数操作、认增长、说清前提。</p>
-<div class="quiz" data-answer="c">
+<div class="quiz" id="q11gh1ot" data-answer="c">
   <p>某算法在最坏情况下要做 <span class="math">2n^2 + 5n + 8</span> 次基本操作，最贴近其增长阶的写法是？</p>
   <ol>
     <li><span class="math">O(1)</span></li>
     <li><span class="math">O(n)</span></li>
     <li><span class="math">O(n^2)</span></li>
   </ol>
-  <div class="explain"><p><span class="math">n</span> 足够大时，<span class="math">2n^2</span> 这一项主导增长，<span class="math">5n</span> 与常数项 8 都可以略去，因此常用写法是 <span class="math">O(n^2)</span>。注意前提：这里说的是最坏情况下的增长阶。</p></div>
+  <div class="explain"><p>对 <span class="math">n\ge 1</span>，每项都能用平方项来估计，合计至多 <span class="math">(2+5+8)n^2=15n^2</span> 次。更小的预算也够吗？无论固定多大的正数 <span class="math">c</span>，只要 <span class="math">n\gt c</span>，单是 <span class="math">n^2</span> 就超过了 <span class="math">cn</span>，更不用说整个式子。线性和常数预算都不够。<a href="#complexity-big-o">回看倍数为什么必须固定</a>。</p></div>
 </div>
 <div class="quiz" id="q1mw099a" data-answer="4|四|4倍|四倍">
-  <p>若操作次数恰好是 <span class="math">T(n)=c n^2</span>，其中 <span class="math">c</span> 是固定正数，数据量从 1000 增加到 2000，工作量变成原来的几倍？</p>
+  <p>若操作次数恰好是 <span class="math">T(n)=c n^2</span>，其中 <span class="math">c</span> 是固定正数，数据量 <span class="math">n</span> 从 1000 增加到 2000，工作量变成原来的几倍？</p>
   <p class="hint">把 <span class="math">n</span> 换成 <span class="math">2n</span>，看看 <span class="math">n^2</span> 变成了什么。</p>
   <div class="explain"><p><span class="math">(2n)^2 = 4n^2</span>：系数相同，代入后比值为 4。如果只知道 <span class="math">T(n)=O(n^2)</span>，就不能确定比值。例如 <span class="math">T(n)=n</span> 也满足这个上界，翻倍后只变成两倍。</p></div>
 </div>
-<div class="quiz" data-answer="b,d">
-  <p>下面哪些说法是正确的？</p>
+<div class="quiz" id="q1nmwc3l" data-answer="b,d">
+  <p>统一比较最坏情况下的基本操作次数，哪些说法是正确的？这里的增长指实际次数随规模增长的趋势。</p>
   <ol>
-    <li>复杂度更低的算法，在任何规模下都更快</li>
-    <li>大 O 记号省略系数与低阶项</li>
+    <li>增长更慢的算法，在任何规模下操作次数都更少</li>
+    <li>给正系数多项式写大 O 上界时，可以只保留最高次项的幂</li>
     <li>顺序查找的时间复杂度是 <span class="math">O(1)</span>，因为目标可能恰好在第一个</li>
-    <li>数据量足够大时，对数增长的算法终将比线性增长的算法做更少的操作</li>
+    <li>当 <span class="math">n</span> 足够大时，<span class="math">10\log_2 n</span> 次操作向上取整后仍会少于 <span class="math">n</span> 次</li>
   </ol>
   <p class="hint">留意“任何规模”“可能恰好”这类字眼：它们说的是哪一种情况？</p>
-  <div class="explain"><p>第二、四项正确。第一项错在“任何规模”：规模很小时，系数更小的算法可能反而更快。第三项把最好情况当成了一般结论，顺序查找最坏要看完全部元素，是 <span class="math">O(n)</span>。</p></div>
+  <div class="explain"><p>第二、四项正确。多项式里的低次幂在规模至少为 1 后都不超过最高次幂。第四项可按翻倍区间检查，从 64 到 127，左边至多 70，还不能据此保证。改从 128 到 255，左边至多 80，右边至少 128。以后每个区间左边上界只加 10，右边下界却翻倍。第一项可用 <span class="math">10n</span> 与 <span class="math">n^2</span> 在 4 时反驳。第三项把最好情况当成了最坏情况。</p></div>
 </div>
 </section>
 
@@ -242,8 +268,8 @@ SELECT name FROM students WHERE student_no = 20231;</code></pre>
 <h2>本讲小结</h2>
 <ul>
   <li>用基本操作次数代替秒数，才能把机器差异从讨论里去掉。</li>
-  <li>大 O 记录增长趋势：省略系数与低阶项，但要先说明最好、平均还是最坏情况。</li>
-  <li><span class="math">\log n</span>、<span class="math">n</span>、<span class="math">n^2</span> 在规模小时差距有限，规模一大就判若云泥。</li>
+  <li>先说明分析的输入情形，再用大 O 给出增长上界。仅凭上界无法还原准确次数。</li>
+  <li><span class="math">\log_2 n</span>、<span class="math">n</span>、<span class="math">n^2</span> 分别代表对数、线性、平方增长。规模翻倍时分别加 1、乘 2、乘 4。</li>
   <li>复杂度低不等于一定更快：准备数据的代价、被大 O 略去的系数，同样算成本。</li>
 </ul>
 <p>最后一讲（<a href="04-recursion.html"></a>）换一个方向：不再问“多快”，而是问“能不能把一个大问题，换成更小的同类问题”，让它借助更小的自己得到答案。</p>

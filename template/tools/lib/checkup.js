@@ -145,13 +145,16 @@ function checkup(only, visual = false) {
       ]
     };
     const figure = svg.closest('figure');
+    const stepper = figure?.parentElement.closest('.stepper');
+    const step = stepper ? [...stepper.querySelectorAll(':scope > figure')].indexOf(figure) + 1 : 0;
     const name =
       figure?.querySelector(':scope > figcaption')?.dataset.label ||
       figure?.id ||
       svg.id ||
       svg.getAttribute('aria-label')?.slice(0, 28);
     const issue = (rule, message) => {
-      if (!only || only.includes(rule)) report(rule, `${place(svg)}: ${name || 'SVG'} — ${message}`);
+      const prefix = step ? 'step ' + step + ', ' : '';
+      if (!only || only.includes(rule)) report(rule, `${place(svg)}: ${prefix}${name || 'SVG'} — ${message}`);
     };
     const words = (el) => el?.textContent.trim().replace(/\s+/g, ' ').slice(0, 24);
     // A failed numeric calculation can silently drop a mark before it has a box to measure.
@@ -170,6 +173,12 @@ function checkup(only, visual = false) {
         const target = mark.href.baseVal;
         if (target.startsWith('#') && !document.getElementById(target.slice(1)) && rendered(mark))
           issue('svg/reference', `Missing <use> target ${target}`);
+      }
+      for (const ref of mark.attributes) {
+        if (!['marker-start', 'marker-mid', 'marker-end'].includes(ref.name)) continue;
+        const id = ref.value.trim().match(/^url\(\s*['"]?#([^'"\s)]+)['"]?\s*\)$/)?.[1];
+        if (id && document.getElementById(id)?.localName !== 'marker' && rendered(mark))
+          issue('svg/reference', 'Missing ' + ref.name + ' marker #' + id);
       }
     }
     const nodes = new Map();
@@ -191,17 +200,19 @@ function checkup(only, visual = false) {
     let small = false;
     for (const text of svg.querySelectorAll('text')) {
       const label = words(text);
-      if (!label) continue;
       const box = measure(text);
-      if (!box) continue;
       const style = getComputedStyle(text);
-      if (
+      const unpainted =
         !text.childElementCount &&
         !painted(style.fill, style.fillOpacity) &&
-        !painted(style.stroke, style.strokeOpacity)
-      )
+        !painted(style.stroke, style.strokeOpacity);
+      if (!label || !box || unpainted) {
+        if (text.hasAttribute('data-fact'))
+          issue('svg/fact', 'Declared label "' + text.dataset.fact + '" is not visible');
         continue;
+      }
       box.label = true;
+      box.halo = text.hasAttribute('data-halo');
       box.name = `label "${label}"`;
       box.owner = text.closest('g[data-node]');
       boxes.push(box);
@@ -216,6 +227,150 @@ function checkup(only, visual = false) {
       const excess = node && overflow(box, node);
       if (excess) issue('svg/text-box', `${box.name} exceeds its node bounds (${excess})`);
     }
+    // Distances to the four sides are measured along the transformed box normals.
+    const depth = (point, box) =>
+      Math.min(
+        ...box.axes.map(([nx, ny]) => {
+          const [lo, hi] = project(box.points, [nx, ny]);
+          const dot = point.x * nx + point.y * ny;
+          return Math.min(dot - lo, hi - dot);
+        })
+      );
+    // Sample simple marker outlines in their actual tangent frame. A path can end
+    // inside the viewport while the back of its arrowhead extends past the edge.
+    const checkTip = (marker, line, length, matrix, style) => {
+      const shape = marker.firstElementChild;
+      const view = marker.viewBox.baseVal;
+      if (
+        !shape?.matches('path:only-child, polygon:only-child, polyline:only-child') ||
+        !view.width ||
+        !view.height ||
+        getComputedStyle(shape).transform !== 'none' ||
+        style.vectorEffect === 'non-scaling-stroke'
+      )
+        return;
+      const sx = marker.markerWidth.baseVal.value / view.width;
+      const sy = marker.markerHeight.baseVal.value / view.height;
+      if (Math.abs(sx - sy) > 1e-6) return;
+      const scale = sx * (marker.getAttribute('markerUnits') === 'userSpaceOnUse' ? 1 : parseFloat(style.strokeWidth));
+      const end = line.getPointAtLength(length);
+      const prev = line.getPointAtLength(length - Math.min(0.05, length / 2));
+      const transform = matrix
+        .translate(end.x, end.y)
+        .rotate((Math.atan2(end.y - prev.y, end.x - prev.x) * 180) / Math.PI)
+        .scale(scale)
+        .translate(-marker.refX.baseVal.value, -marker.refY.baseVal.value);
+      const perimeter = shape.getTotalLength();
+      if (!perimeter) return;
+      for (let i = 0; i <= 24; i++) {
+        const p = shape.getPointAtLength((perimeter * i) / 24);
+        if (p.x < view.x || p.x > view.x + view.width || p.y < view.y || p.y > view.y + view.height) continue;
+        if (depth(p.matrixTransform(transform), viewport) < -1.5) {
+          issue('svg/arrow', 'Arrowhead of "' + line.dataset.arrow + '" extends beyond the viewport');
+          return;
+        }
+      }
+    };
+    for (const mark of svg.querySelectorAll('[data-arrow], [marker-end]')) {
+      const arrow = mark.dataset.arrow;
+      const style = getComputedStyle(mark);
+      const matrix = mark.getScreenCTM?.();
+      if (
+        !matrix ||
+        !rendered(mark) ||
+        !mark.getTotalLength ||
+        !painted(style.stroke, style.strokeOpacity) ||
+        !parseFloat(style.strokeWidth)
+      ) {
+        if (arrow) issue('svg/arrow', 'No visible stroke for "' + arrow + '"');
+        continue;
+      }
+      const length = mark.getTotalLength();
+      const at = (fraction) => mark.getPointAtLength(length * fraction).matrixTransform(matrix);
+      if (arrow) {
+        const route = arrow.trim().split(/\s+/);
+        const marker = document.getElementById(style.markerEnd.match(/#([^"')]+)["']?\)$/)?.[1] || '');
+        if (
+          !length ||
+          route.length !== 2 ||
+          marker?.localName !== 'marker' ||
+          marker.ownerSVGElement !== svg ||
+          ![...marker.querySelectorAll('path,polygon,polyline,rect,line,circle,ellipse,use')].some((shape) => {
+            const paint = getComputedStyle(shape);
+            return (
+              paint.display !== 'none' &&
+              paint.visibility === 'visible' &&
+              Number(paint.opacity) > 0 &&
+              (painted(paint.fill, paint.fillOpacity) || painted(paint.stroke, paint.strokeOpacity))
+            );
+          }) ||
+          !['auto', 'auto-start-reverse'].includes(marker.getAttribute('orient')) ||
+          !marker.markerWidth.baseVal.value ||
+          !marker.markerHeight.baseVal.value
+        ) {
+          issue(
+            'svg/arrow',
+            'Use a nonempty route and a painted, auto-oriented end marker in this SVG for "' + arrow + '"'
+          );
+          continue;
+        }
+        checkTip(marker, mark, length, matrix, style);
+        route.forEach((key, index) => {
+          const ends = [...nodes.values()].filter((node) => node.owner.dataset.node === key);
+          const end = index ? 'End' : 'Start';
+          const distance = ends.length === 1 ? depth(at(index), ends[0]) : NaN;
+          if (!(distance >= -8 && distance <= 2))
+            issue('svg/arrow', end + ' of "' + arrow + '" must touch the boundary of node "' + key + '" (within 8 px)');
+        });
+      }
+      if (!length || style.markerEnd === 'none') continue;
+      // Sample the centerline, excluding deliberate halos and node labels behind opaque fills.
+      const bounds = mark.getBoundingClientRect();
+      const candidates = boxes.filter(
+        (box) =>
+          (box.label ? !box.halo && !box.owner : arrow) &&
+          box.left < bounds.right &&
+          box.right > bounds.left &&
+          box.top < bounds.bottom &&
+          box.bottom > bounds.top
+      );
+      if (!candidates.length && !arrow) continue;
+      // Later opaque swatches can hide the shaft deliberately. Never let one hide the tip.
+      const covers = [...svg.querySelectorAll('rect,circle,ellipse')]
+        .filter((shape) => {
+          if (!(mark.compareDocumentPosition(shape) & Node.DOCUMENT_POSITION_FOLLOWING) || !rendered(shape))
+            return false;
+          const fill = getComputedStyle(shape);
+          return (
+            Number(fill.opacity) === 1 &&
+            Number(fill.fillOpacity) === 1 &&
+            fill.fill !== 'none' &&
+            !fill.fill.startsWith('rgba(')
+          );
+        })
+        .map((shape) => {
+          const inverse = shape.getScreenCTM().inverse();
+          return (point) => shape.isPointInFill(point.matrixTransform(inverse));
+        });
+      const count = Math.min(384, Math.ceil((length * Math.hypot(matrix.a, matrix.b, matrix.c, matrix.d)) / 3));
+      if (count && covers.some((covered) => covered(at(1)) && covered(at(1 - Math.min(2 / count, 0.5))))) {
+        issue(
+          'svg/route',
+          'An opaque shape overlaps the end of ' + (arrow || 'a marked line') + '. Check the arrowhead.'
+        );
+        continue;
+      }
+      for (let j = 0; j <= count && count; j++) {
+        const point = at(j / count);
+        const hit = candidates.find(
+          (box) => depth(point, box) > 3.5 && (!box.label || !covers.some((covered) => covered(point)))
+        );
+        if (hit) {
+          issue('svg/route', 'Arrow crosses ' + hit.name);
+          break;
+        }
+      }
+    }
     boxes.sort((a, b) => a.left - b.left);
     for (let i = 0; i < boxes.length; i++) {
       const a = boxes[i];
@@ -229,9 +384,40 @@ function checkup(only, visual = false) {
     }
   }
 
-  for (const svg of main.querySelectorAll('svg')) inspectSvg(svg);
+  // Inspect every screen layout without advancing reader state or changing the captured page.
+  const restore = [];
+  if (!visual && !matchMedia('print').matches) {
+    const expose = (query, attr, value) => {
+      for (const el of main.querySelectorAll(query)) {
+        const before = el.getAttribute(attr);
+        if (value === null) el.removeAttribute(attr);
+        else el.setAttribute(attr, value);
+        restore.push(() => (before === null ? el.removeAttribute(attr) : el.setAttribute(attr, before)));
+      }
+    };
+    expose('.stepper[data-step] > figure:not(.is-current):has(svg)', 'style', 'visibility:visible');
+    expose('.tabs > [data-tab][hidden]:has(figure svg)', 'hidden', null);
+    expose('details[name]:has(figure svg)', 'name', null);
+    expose('details:not([open]):has(figure svg)', 'open', '');
+  }
+  try {
+    for (const svg of main.querySelectorAll('svg')) inspectSvg(svg);
+  } finally {
+    for (const reset of restore.reverse()) reset();
+  }
 
   const checks = {
+    'cells/print'() {
+      if (!matchMedia('print').matches) return;
+      for (const row of main.querySelectorAll('.cells')) {
+        if (visible(row) && row.scrollWidth > row.clientWidth + 1)
+          report(
+            'cells/print',
+            place(row) + ': printed cells exceed the available width by ' + (row.scrollWidth - row.clientWidth) + ' px'
+          );
+      }
+    },
+
     'boot/failed'() {
       if (!html.classList.contains('zx-failed')) return;
       report('boot/failed', document.querySelector('.zx-alert')?.textContent.trim() ?? 'The reader failed to start');
