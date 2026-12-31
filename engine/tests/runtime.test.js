@@ -255,12 +255,95 @@ test('Progress counts only quizzes present in the current edition', async () => 
     quiz: { 'a.html': { kept: answer('还在的题'), gone: answer('删掉的题') }, 'b.html': { any: answer('没开过的讲') } }
   });
   assert.deepEqual(
-    answersOf(data, 'a.html', ['kept', 'added']).map((item) => item.stem),
+    answersOf(data, 'a.html', ['kept', 'added']).map((item) => item.entry.stem),
     ['还在的题']
   );
   assert.deepEqual(
-    answersOf(data, 'b.html').map((item) => item.stem),
+    answersOf(data, 'b.html').map((item) => item.entry.stem),
     ['没开过的讲']
   );
   assert.deepEqual(answersOf(data, 'c.html', []), []);
+});
+
+const quizTarget = {
+  file: 'a.html',
+  key: 'constructor',
+  version: 'g1-0123456789abcdef',
+  id: 'constructor',
+  stem: '1+1?'
+};
+const DAY = '2026-12-27';
+
+test('Unknown grades stay unverified and reopening another edition preserves both outcomes', async () => {
+  const { appendAttempt, quizProgress } = await load('attempts');
+  const { filled, isAttempts, answersOf } = await load('record-shape');
+  const { file, key, version, stem, id } = quizTarget;
+  const legacy = filled({ quiz: { [file]: { [key]: { ok: true, at: DAY, stem, id } } } });
+  const history = {};
+  const progress = (v) => quizProgress(legacy, history, file, key, v);
+  assert.equal(progress(version).state, 'legacy');
+  assert.equal(progress(version).independent, false);
+  assert.equal(progress(version).review, true);
+  appendAttempt(history, quizTarget, DAY, 'correct', 'a');
+  assert.equal(progress(version).independent, true);
+  assert.deepEqual(answersOf(legacy, file, [], history, {}), []);
+  assert.equal(answersOf(legacy, file, [key], history, { [key]: version })[0].independent, true);
+  const changed = 'g1-1111111111111111';
+  assert.equal(progress(changed).state, 'changed');
+  assert.equal(progress(changed).completed, false);
+  appendAttempt(history, { ...quizTarget, version: changed }, DAY, 'wrong', 'a');
+  for (let n = 0; n < 40; n++) appendAttempt(history, quizTarget, DAY, 'restart');
+  assert.equal(progress(version).independent, true);
+  assert.equal(progress(changed).state, 'wrong');
+  assert.equal(progress(undefined).independent, false);
+  assert.equal(isAttempts(JSON.parse(JSON.stringify(history))), true);
+  assert.ok(history[file][key].length <= 9);
+  assert.equal(legacy.quiz[file][key].ok, true);
+});
+
+test('Same-day help survives retries and reloads, and self-assessment is never independent', async () => {
+  const { appendAttempt, quizProgress } = await load('attempts');
+  const { filled, isAttempts } = await load('record-shape');
+  const { file, key, version } = quizTarget;
+  const progress = (history) => quizProgress(filled(null), history, file, key, version);
+  for (const aid of ['hint', 'solution', 'ai']) {
+    let history = {};
+    appendAttempt(history, quizTarget, DAY, aid);
+    for (let n = 0; n < 25; n++) {
+      appendAttempt(history, quizTarget, DAY, 'restart');
+      history = JSON.parse(JSON.stringify(history));
+      const result = appendAttempt(history, quizTarget, DAY, 'correct', 'b');
+      assert.equal(result.type, 'assisted');
+      assert.equal(result.via, aid);
+    }
+    assert.ok(progress(history).review && progress(history).completed && !progress(history).independent);
+    assert.equal(appendAttempt(history, quizTarget, '2026-12-28', 'correct', 'b').type, 'redo-correct');
+    assert.ok(progress(history).independent && !progress(history).review);
+    assert.equal(isAttempts(history), true);
+  }
+  const history = {};
+  appendAttempt(history, quizTarget, DAY, 'reference');
+  assert.equal(progress(history).completed, false);
+  appendAttempt(history, quizTarget, DAY, 'self-right');
+  assert.equal(progress(history).completed, true);
+  assert.equal(progress(history).independent, false);
+  assert.equal(progress(history).state, 'self-right');
+});
+
+test('Versioned history is bounded and malformed event backups are rejected', async () => {
+  const { appendAttempt } = await load('attempts');
+  const { isAttempts } = await load('record-shape');
+  const history = {};
+  for (let n = 0; n < 12; n++) {
+    const version = 'g1-' + String(n).padStart(16, '0');
+    appendAttempt(history, { ...quizTarget, version }, DAY, 'wrong', 'x'.repeat(1000));
+  }
+  assert.equal(isAttempts(history), true);
+  const list = history[quizTarget.file][quizTarget.key];
+  assert.equal(list.length, 4);
+  assert.equal(list.at(-1).given.length, 256);
+  const entry = list[0];
+  for (const bad of [null, {}, { ...entry, type: 'unknown' }, { ...entry, version: '' }, { ...entry, given: 42 }])
+    assert.equal(isAttempts({ file: { key: [bad] } }), false);
+  assert.equal(isAttempts({ file: { key: Array(9).fill(entry) } }), false);
 });

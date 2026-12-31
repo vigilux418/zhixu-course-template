@@ -3,10 +3,12 @@
 import { $, h } from './dom.js';
 import { course, lessonByFile, lessonName, lessons, minutesText, page, terms } from './course.js';
 import { answersOf } from './record-shape.js';
-import { record } from './store.js';
+import { progressLabel } from './attempts.js';
+import { attempts, record } from './store.js';
 import { seal } from './seal.js';
 import { stairPlan } from './stairs.js';
-import { arrive, carryFind } from './find.js';
+import { arrive } from './find.js';
+import { carryFind } from './search-state.js';
 import { pageSignal } from './boot.js';
 
 const REVIEW_ID = 'zx-review';
@@ -25,7 +27,7 @@ export function renderHome() {
     : started
       ? ['继续阅读', `${lessonName(target)} ${target.title}`]
       : ['开始阅读'];
-  const wrong = wrongAnswers(state);
+  const wrong = wrongAnswers(state, attempts());
 
   const cover = h(
     'section.zx-cover',
@@ -47,7 +49,7 @@ export function renderHome() {
     ),
 
     wrong.length > 0 &&
-      h('a.zx-cover-review', { href: ZHIXU.url(page.file, REVIEW_ID) }, `${wrong.length} 道错题待回顾`),
+      h('a.zx-cover-review', { href: ZHIXU.url(page.file, REVIEW_ID) }, `${wrong.length} 道小测待回顾`),
     allDone && h('div.zx-cover-seal', null, seal('全书读毕')),
     course.author && h('p.zx-cover-author', null, course.author)
   );
@@ -120,17 +122,17 @@ function stairs(isDone, target) {
   return map;
 }
 
-function wrongAnswers(state) {
-  return lessons.flatMap((lesson) =>
-    answersOf(state, lesson.file, lesson.quizKeys)
-      .filter((entry) => !entry.ok)
-      .map((entry) => ({ lesson, entry }))
-  );
+function wrongAnswers(state, history) {
+  return lessons.flatMap((lesson) => {
+    return answersOf(state, lesson.file, lesson.quizKeys, history, lesson.quizVersions)
+      .filter((item) => item.review)
+      .map((item) => ({ lesson, entry: item.entry, label: progressLabel(item) }));
+  });
 }
 
 function review(wrong) {
   if (wrong.length === 0) return null;
-  const items = wrong.map(({ lesson, entry }) =>
+  const items = wrong.map(({ lesson, entry, label }) =>
     h(
       'li',
       null,
@@ -138,11 +140,11 @@ function review(wrong) {
         'a',
         { href: ZHIXU.url(lesson.file, entry.id) },
         entry.stem,
-        h('span', null, `${lessonName(lesson)}　${lesson.title}`)
+        h('span', null, `${lessonName(lesson)}　${lesson.title}　·　${label}`)
       )
     )
   );
-  const section = part('错题回顾', h('ul.zx-review', null, items));
+  const section = part('小测回顾', h('ul.zx-review', null, items));
   section.id = REVIEW_ID;
   return section;
 }

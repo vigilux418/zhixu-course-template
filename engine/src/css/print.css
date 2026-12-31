@@ -231,6 +231,14 @@
     break-before: page;
   }
 
+  .example:has(> details.answer[data-print-page]) {
+    break-inside: auto;
+  }
+
+  details.answer[data-print-page] {
+    break-before: page;
+  }
+
   .zx-box {
     print-color-adjust: exact;
   }

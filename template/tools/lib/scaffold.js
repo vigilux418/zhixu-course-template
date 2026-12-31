@@ -7,6 +7,7 @@ const { COURSE_ID, courseSource, editableCourse, registerLesson } = require('./c
 const { TEMPLATE_DIR, COURSE_FILE, UsageError, isLessonFile, readText, writeText } = require('./files');
 const { parse, applyEdits, escapeHtml } = require('./html');
 const { descendants } = require('./dom');
+const { templateFiles } = require('./release');
 
 const FIRST_LESSON = '01-first-lesson';
 
@@ -78,7 +79,11 @@ function initCourse(directory, title, id = freshId(directory)) {
   if (!COURSE_ID.test(id))
     throw new UsageError(`Invalid course ID "${id}". Use lowercase letters, digits and hyphens.`);
   if (!isFreeDirectory(directory)) throw new UsageError(`Destination is not an empty directory: ${directory}`);
-  fs.cpSync(TEMPLATE_DIR, path.join(directory, 'template'), { recursive: true });
+  for (const [name, file] of templateFiles()) {
+    const output = path.join(directory, name);
+    fs.mkdirSync(path.dirname(output), { recursive: true });
+    fs.copyFileSync(file, output);
+  }
   writeText(path.join(directory, 'AGENTS.md'), readText(path.join(TEMPLATE_DIR, 'course-guide.md')));
   const first = `${FIRST_LESSON}.html`;
   writeText(path.join(directory, COURSE_FILE), courseSource({ id, title, units: [{ lessons: [first] }] }));

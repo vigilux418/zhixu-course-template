@@ -64,7 +64,7 @@ function readUnit(unit, index, unitCount, expect) {
     lessons.length === listed.length,
     `${label}.lessons contains an invalid filename. Use lowercase letters, digits and hyphens followed by .html. The name ${INDEX_FILE} is reserved.`
   );
-  return { title: trimmed(unit.title), lessons };
+  return { title: trimmed(unit.title) || undefined, description: trimmed(unit.description) || undefined, lessons };
 }
 
 function readCourse(source, report) {
@@ -105,6 +105,7 @@ function readCourse(source, report) {
     title: trimmed(raw.title),
     subtitle: trimmed(raw.subtitle),
     description: trimmed(raw.description),
+    author: trimmed(raw.author) || undefined,
     units: units.map((unit, index) => readUnit(unit, index, units.length, expect))
   };
 }

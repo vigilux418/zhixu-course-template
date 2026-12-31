@@ -69,11 +69,14 @@ const OPERATING_ACTIONS = new Set(['click', 'input', 'drag', 'hover', 'keydown']
 const OBSERVING_ACTIONS = new Set(['text', 'value', 'count', 'visible', 'attr']);
 const ACTIONS = new Set([...OPERATING_ACTIONS, ...OBSERVING_ACTIONS, 'wait']);
 
-function localVisualFile(root, base, name) {
+function localVisualFile(root, base, name, onSource) {
   if (typeof name !== 'string' || !name || path.isAbsolute(name) || /[:?#]/.test(name)) {
     throw new Error('Visual assets must use local paths relative to the course directory');
   }
-  const file = fs.realpathSync(path.resolve(base, name));
+  if (onSource && name.includes('\\')) throw new Error(`Use forward slashes in visual source paths: ${name}`);
+  const target = path.resolve(base, name);
+  onSource?.(path.relative(root, target).split(path.sep).join('/'));
+  const file = fs.realpathSync(target);
   if (!isInside(root, file) || !fs.statSync(file).isFile())
     throw new Error(`Path escapes the course directory: ${name}`);
   return file;
@@ -87,8 +90,8 @@ function styleText(text) {
   return text.replace(/<\/style/gi, '<\\/style');
 }
 
-function safeAsset(root, base, file, expected) {
-  const asset = localVisualFile(root, base, file);
+function safeAsset(root, base, file, expected, onSource) {
+  const asset = localVisualFile(root, base, file, onSource);
   if (path.extname(asset).toLowerCase() !== expected) throw new Error(`Expected resource type ${expected}: ${file}`);
   return fs.readFileSync(asset, 'utf8');
 }
@@ -550,7 +553,11 @@ const VISUAL_BASE_STYLE = `:root{color-scheme:light;--visual-paper:#fcfcfa;--vis
 body{margin:0;background:var(--visual-paper);color:var(--visual-ink);font-family:system-ui,-apple-system,'Segoe UI','PingFang SC','Microsoft YaHei UI',sans-serif;line-height:1.5}svg,img,canvas{max-width:100%;height:auto}`;
 
 /** Compile the original visual document into one offline, author-supplied artifact. */
-function bundleVisual(root, sourceFile, { inlineLibs = false, templateDir = path.resolve(VENDOR_DIR, '../..') } = {}) {
+function bundleVisual(
+  root,
+  sourceFile,
+  { inlineLibs = false, templateDir = path.resolve(VENDOR_DIR, '../..'), onSource } = {}
+) {
   const source = fs.readFileSync(sourceFile, 'utf8');
   const parsed = parse(source);
   if (parsed.problems.length) {
@@ -624,7 +631,7 @@ function bundleVisual(root, sourceFile, { inlineLibs = false, templateDir = path
         }
         continue;
       }
-      const text = safeAsset(root, base, src.value, '.js');
+      const text = safeAsset(root, base, src.value, '.js', onSource);
       edits.push(replaceElement(source, el, `<script${attrs}>${scriptText(text)}</script>`));
       continue;
     }
@@ -650,14 +657,14 @@ function bundleVisual(root, sourceFile, { inlineLibs = false, templateDir = path
         }
         continue;
       }
-      const css = safeAsset(root, base, href.value, '.css');
+      const css = safeAsset(root, base, href.value, '.css', onSource);
       validateVisualCss(css, `${at}, stylesheet`);
       edits.push(replaceElement(source, el, `<style${mediaAttr}>${css}</style>`));
       continue;
     }
     if (el.name === 'img' && src) {
       if (/^data:image\/(?:png|jpeg|jpg|webp|gif|svg\+xml|avif);/i.test(src.value.trim())) continue;
-      const imageFile = localVisualFile(root, base, src.value);
+      const imageFile = localVisualFile(root, base, src.value, onSource);
       if (!IMAGES.has(path.extname(imageFile).toLowerCase())) throw new Error(`${at}: unsupported local image`);
       const data = fs.readFileSync(imageFile).toString('base64');
       edits.push({ start: src.offset, end: src.end, text: `src="data:${mimeOf(imageFile)};base64,${data}"` });
@@ -707,7 +714,7 @@ function bundleVisual(root, sourceFile, { inlineLibs = false, templateDir = path
 
 function readVisual(root, name, options = {}) {
   const realRoot = fs.realpathSync(root);
-  const at = localVisualFile(realRoot, realRoot, name);
+  const at = localVisualFile(realRoot, realRoot, name, options.onSource);
   const data = JSON.parse(fs.readFileSync(at, 'utf8'));
   const { version, id, title, entry, fallback, checks, height = 480 } = data ?? {};
   if (
@@ -776,7 +783,7 @@ function readVisual(root, name, options = {}) {
     if (!observed) throw new Error(`${sample.name}: add at least one assertion`);
   }
   if (!operates) throw new Error('At least one check must operate an interactive control');
-  const file = localVisualFile(realRoot, path.dirname(at), entry);
+  const file = localVisualFile(realRoot, path.dirname(at), entry, options.onSource);
   if (!/\.html$/i.test(file)) throw new Error('The visual entry point must be an HTML file');
   return { id, title, fallback, checks, height, ...bundleVisual(realRoot, file, options) };
 }
@@ -809,6 +816,17 @@ function visualBridge(replay) {
       const sendHeight = () => parent.postMessage({ kind: 'zx-visual-size', height: document.body.scrollHeight }, '*');
       new ResizeObserver(sendHeight).observe(document.body);
       sendHeight();
+      // Authors can expose the current observation without sharing the frame DOM or future states.
+      const evidence = () =>
+        parent.postMessage(
+          {
+            kind: 'zx-visual-evidence',
+            text: (document.body.dataset.zxEvidence || '').slice(0, 600)
+          },
+          '*'
+        );
+      new MutationObserver(evidence).observe(document.body, { attributeFilter: ['data-zx-evidence'] });
+      if (document.body.dataset.zxEvidence) evidence();
     },
     { once: true }
   );
@@ -1134,14 +1152,21 @@ async function captureSettledShot(page, width, height) {
         ),
       extraMs
     );
-  await waitParentPaint(45);
-  let buf = await page.screenshot({ x: 0, y: 0, width, height, scale: 1 });
-  if (buf.length < 4800) {
-    await waitParentPaint(180);
-    const retry = await page.screenshot({ x: 0, y: 0, width, height, scale: 1 });
-    if (retry.length > buf.length) buf = retry;
+  // Frame metadata can arrive before the compositor paints a sandboxed child.
+  for (const delay of [60, 180, 400]) {
+    await waitParentPaint(delay);
+    const image = await page.screenshot({ x: 0, y: 0, width, height, scale: 1 });
+    const painted = await page.evaluate(async (encoded) => {
+      const bitmap = await createImageBitmap(new Blob([Uint8Array.fromBase64(encoded)], { type: 'image/jpeg' }));
+      const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d');
+      context.drawImage(bitmap, 0, 0);
+      bitmap.close();
+      const { data } = context.getImageData(0, 0, context.canvas.width, context.canvas.height);
+      return data.some((channel, index) => Math.abs(channel - data[index % 4]) > 10);
+    }, image.toString('base64'));
+    if (painted) return image;
   }
-  return buf;
+  throw new Error('The diagram snapshot is blank. Check the initial frame and retry.');
 }
 
 async function runFrameCheck(page, html, steps, tone) {
@@ -1455,6 +1480,8 @@ function writeVisualIntoLesson(root, lessonRel, figureHtml, figureId) {
   if (end <= target.contentEnd || !/^<\/figure\s*>$/i.test(source.slice(target.contentEnd, end))) {
     throw new Error(`Invalid closing tag for figure "${figureId}" in ${lessonRel}`);
   }
+  const spec = attr(target, 'data-source');
+  if (spec) figureHtml = figureHtml.replace(/^<figure /, () => `<figure data-source="${escapeHtml(spec)}" `);
   const updated = applyEdits(source, [{ start: target.offset, end, text: figureHtml }]);
   writeAtomically(file, updated);
   return path.relative(realRoot, file).replace(/\\/g, '/');

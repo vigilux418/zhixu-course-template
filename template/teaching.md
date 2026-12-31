@@ -35,6 +35,8 @@ Apply these moves within each substantial difficulty, including the last one. Va
 
 Use two independent passes when possible. Label self-review honestly.
 
+For each high-risk decision, keep one private record with its source, the learner's first view (capture the actual frame for a diagram), the facts visible there and the inference still owed. Require a fresh reader to record a prediction and its evidence from that view before seeing the key. For a diagram, have them read the marks without the caption first. Compare the first view, the reveal and one changed condition, including alternative text and print. If a premise is missing or the answer is already visible, repair that view and repeat the check. Report any missing independent pass.
+
 - **Read in order.** Cover the next line and all solutions. Using only earlier visible premises, reconstruct the first difficult move in each substantive section. State the prior fact, intermediate result and why an attractive alternative fails. Mark the earliest missing bridge. Check the final third, optional paths, and any place multiple steps became one. Re-enter from a review problem without the chapter introduction. Bring essential prerequisites into view.
 - **Challenge the result.** Give a fresh solver the problems, including worked examples, and only the required context. Record the attempt before revealing keys. Judge each clause of every option. Allow no valid option, several valid options or insufficient information. Compare the reasoning, answer, hint, figure and grading behavior separately. Reject a correct letter with a false reason. Verify diagrams from the marks without captions, including intermediate frames, narrow layouts and print. Compare against an independently derived state.
 

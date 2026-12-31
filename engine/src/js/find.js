@@ -5,15 +5,11 @@ import { page } from './course.js';
 import { onClear, pageSignal } from './boot.js';
 import { revealRevisionOriginal, waitRevisionsSettled } from './notebook.js';
 
-const FIND_KEY = 'zhixu:find';
+import { FIND_KEY } from './search-state.js';
 
 const UNSEARCHED =
   '.katex, svg, .hint, .explain, details.answer, .zx-answers, .zx-ref, .zx-quiz-bar, .zx-stepper-bar, .zx-tablist, .zx-code-bar, .zx-revision-original[hidden], .zx-revision-content, button';
 const HIDDEN_ORIGINAL_SKIP = '.katex, svg, .zx-ref, button';
-
-export function carryFind(words, file, id) {
-  ZHIXU.write(FIND_KEY, { words, file, id }, 'sessionStorage');
-}
 
 /* History restoration takes precedence over search hits and anchors. */
 export function arrive() {

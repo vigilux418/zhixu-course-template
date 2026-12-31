@@ -108,7 +108,7 @@ console.log(factorial(0)); // 1</code></pre>
 <section id="recursion-stack">
 <h2>沿着调用，再走回来</h2>
 <p>回到三个人的队伍。用手遮住右列，从左上角顺着箭头往下读。每到一层，在纸上留下这层没做完的工作。到了 <code>factorial(1)</code>，第一笔已经可以算的乘法是 3 × 1 还是 2 × 1？从图底部转向右列，再沿箭头向上核对。</p>
-<figure id="fig-call-stack" data-drawing>
+<figure id="fig-call-stack" data-drawing data-source="inline">
   <svg data-drawing="wide" viewBox="0 0 660 292" role="img" aria-label="factorial(3) 的调用栈：三层依次向下调用到 factorial(1) 这个边界，再逐层返回 1、2、6">
     <text class="t-title" x="30" y="34">向下调用：层层等待</text>
     <text class="t-title" x="380" y="34">向上返回：层层相乘</text>
@@ -300,7 +300,7 @@ print(locate(cards, 6, 0, len(cards) - 1))</code></pre>
   <details class="answer">
     <summary>对照实际走过的区间</summary>
     <p><code>[0, 7]</code> 翻到 7，去左边。<code>[0, 2]</code> 翻到 3，去右边。<code>[2, 2]</code> 翻到 5，还要去右边。第四次调用接到 <code>[3, 2]</code>，在取中点前直接交回 −1。外面三层把 −1 原样传回。</p>
-    <p>查找 6 共比较 3 次，调用 4 次。如果你把第四次调用也算成比较，打开<a href="02-binary-search.html#binary-demo">二分查找演示</a>，选目标 6，再点三次“下一步”。最后一行里左端已经越过右端，没有牌可以翻。</p>
+    <p>查找 6 共比较 3 次，调用 4 次。若把第四次调用也算成比较，打开<a href="02-binary-search.html#binary-demo">二分查找演示</a>，选“试找 6”，再按“看示范”。练习牌和这里的明牌不同，翻到的三张牌却相同。点两次“下一步”，左端已越过右端，没有牌可以翻。</p>
   </details>
 </div>
 <details class="callout question">

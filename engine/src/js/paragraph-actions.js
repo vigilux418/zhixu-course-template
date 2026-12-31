@@ -23,13 +23,19 @@ export function installParagraphActions(main, groups, begin) {
     const section = target.anchor.kind === 'section';
     const entries = [
       [section ? '小节批注' : '段落批注', 'annotation'],
-      ...(!section ? [['编辑段落', 'revision']] : [])
+      ...(!section
+        ? [
+            ['编辑段落', 'revision'],
+            ['摘录并提问', 'study']
+          ]
+        : [])
     ];
     const choices = entries.map(([label, mode], index) => {
       const button = h('button', { type: 'button', role: 'menuitem', tabindex: index ? '-1' : '0' }, label);
       button.addEventListener('click', () => {
         close();
-        begin(target, mode, control);
+        if (mode === 'study') target.element.dispatchEvent(new Event('zx-quote-paragraph', { bubbles: true }));
+        else begin(target, mode, control);
       });
       return button;
     });

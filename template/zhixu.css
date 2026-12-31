@@ -102,7 +102,7 @@
   --c-note: #448aff;
   --c-insight: #00bfa5;
   --c-memory: #00b0ff;
-  --c-question: #64dd17;
+  --c-question: var(--good);
   --c-pitfall: #ff9100;
   --c-danger: #ff1744;
   --c-exam: #7c4dff;
@@ -4916,6 +4916,283 @@ li > .zx-revision-blocks {
   }
 }
 
+/* Keep the reading surface quiet until the reader makes a selection. */
+.zx-study-label {
+  display: none;
+}
+.zx-study-count {
+  position: absolute;
+  top: -3px;
+  right: -2px;
+  padding: 1px 4px;
+  background: var(--accent);
+  color: var(--on-accent);
+  border-radius: var(--r-pill);
+  font: 600 var(--ui-xs)/1.2 var(--font-sans);
+}
+@media (min-width: 820px) {
+  .zx-study-tool {
+    display: flex;
+    align-items: center;
+    width: auto;
+    padding: 0 var(--s-2);
+    gap: var(--s-1);
+  }
+  .zx-study-label {
+    display: block;
+    font: 500 var(--ui-sm) var(--font-sans);
+  }
+  .zx-study-count {
+    position: static;
+  }
+}
+.zx-quote-bar,
+.zx-study-notice {
+  position: fixed;
+  z-index: 49;
+  display: flex;
+  align-items: center;
+  color: var(--paper);
+  background: var(--ink);
+  border-radius: var(--r-2);
+  box-shadow: 0 4px 16px var(--shade);
+  font: 500 var(--ui-md)/1.6 var(--font-sans);
+}
+.zx-quote-bar button {
+  background: transparent;
+  color: inherit;
+  border: 0;
+  padding: 10px 14px;
+  cursor: pointer;
+  font: inherit;
+}
+.zx-quote-bar button + button {
+  border-inline-start: 1px solid var(--muted);
+}
+.zx-quote-bar button:hover {
+  text-decoration: underline;
+}
+.zx-study-notice {
+  bottom: 5vh;
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: 90vw;
+  padding: 10px 16px;
+  pointer-events: none;
+}
+.zx-study {
+  width: min(574px, calc(100vw - 24px));
+  max-height: min(780px, calc(100dvh - 24px));
+  line-height: 1.65;
+}
+.zx-study-body {
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-4);
+  min-height: 0;
+}
+.zx-study-body > * {
+  flex: none;
+}
+.zx-study-body p,
+.zx-study-body h3 {
+  margin: 0;
+}
+.zx-study-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+}
+@media screen and (max-width: 480px) {
+  .zx-running {
+    display: none;
+  }
+  .zx-study-body > .zx-study-row:has(.zx-btn--primary) {
+    gap: 6px;
+  }
+  .zx-study-body > .zx-study-row:has(.zx-btn--primary) .zx-btn {
+    font-size: var(--ui-sm);
+    padding: 8px;
+  }
+  .zx-study-body .zx-study-row select {
+    max-width: 58%;
+  }
+}
+.zx-study-body > .zx-study-row > strong:first-child,
+.zx-study-body select {
+  margin-inline-end: auto;
+}
+.zx-study .zx-btn,
+.zx-study select {
+  min-height: 38px;
+  padding: 8px 12px;
+  font-weight: 550;
+}
+.zx-study select,
+.zx-study textarea {
+  font: inherit;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--r-1);
+  background: var(--paper);
+  color: var(--ink);
+  max-width: 100%;
+}
+.zx-study textarea {
+  width: 100%;
+  padding: 12px;
+  resize: vertical;
+  font-size: var(--ui-lg);
+  min-height: 80px;
+}
+.zx-study-quote {
+  background: var(--wash);
+  border-inline-start: 3px solid var(--accent);
+  padding: 12px 14px;
+  border-radius: 0 var(--r-1) var(--r-1) 0;
+}
+.zx-study-quote .zx-btn {
+  font-size: var(--ui-sm);
+  padding: 5px 8px;
+  min-height: 30px;
+  font-weight: 400;
+}
+.zx-study-quote .zx-study-row {
+  flex-wrap: nowrap;
+  margin-bottom: 6px;
+  justify-content: space-between;
+}
+.zx-study-link,
+.zx-study-figure {
+  display: inline-flex;
+  font: 600 var(--ui-sm)/1.6 var(--font-sans);
+  border: 0;
+  color: var(--accent);
+  background: none;
+  padding: 0;
+  cursor: pointer;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.zx-study-figure {
+  margin: var(--s-2) auto 0;
+  padding: var(--s-2) var(--s-3);
+  border-radius: var(--r-pill);
+  background: var(--accent-wash);
+}
+.zx-study-link:hover,
+.zx-study-figure:hover {
+  text-decoration: underline;
+}
+.zx-study-note,
+.zx-study-body details {
+  color: var(--muted);
+  font-size: var(--ui-sm);
+}
+.zx-study-body details > summary {
+  cursor: pointer;
+  color: var(--accent);
+  font-weight: 600;
+}
+.zx-study-body details[open] > * {
+  margin-bottom: 10px;
+}
+.zx-study-text .katex {
+  font-size: 1.05em;
+}
+.zx-study-quote .zx-study-text {
+  overflow-x: auto;
+}
+.zx-study-body > .zx-study-row:has(.zx-btn--primary) {
+  position: sticky;
+  bottom: calc(-1 * var(--s-5));
+  background: var(--raise);
+  padding-block: var(--s-3);
+  margin-block: calc(-1 * var(--s-2));
+  border-top: 1px solid var(--rule);
+}
+.zx-study-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 400 var(--ui-lg)/1.75 var(--font-read);
+  color: var(--text);
+}
+.zx-study-status {
+  flex: none;
+  padding: 10px var(--s-5);
+  color: var(--accent-strong);
+  background: var(--accent-wash);
+  margin: 0;
+}
+.zx-study-status:empty,
+.zx-study-reply:empty {
+  display: none;
+}
+.zx-study-reply {
+  display: grid;
+  gap: 10px;
+}
+.zx-card-item {
+  display: grid;
+  gap: 6px;
+}
+.zx-card-item .zx-btn {
+  text-align: start;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  display: block;
+  min-width: 0;
+}
+::highlight(zx-origin) {
+  background-color: var(--lit);
+  color: var(--ink);
+}
+.zx-goals-toggle {
+  display: none;
+}
+@media screen and (max-width: 600px) {
+  .zx-study-body {
+    padding: var(--s-4);
+  }
+  .zx-study-body > .zx-study-row:has(.zx-btn--primary) {
+    bottom: calc(-1 * var(--s-4));
+  }
+  .zx-study .zx-btn {
+    min-height: 42px;
+  }
+  .zx-study-quote .zx-btn {
+    flex: none;
+  }
+  .zx-goals-toggle {
+    display: inline-flex;
+    align-items: center;
+    cursor: pointer;
+    font: 550 var(--ui-md) var(--font-sans);
+    color: var(--accent);
+    padding: 10px 0;
+    margin-top: var(--s-2);
+    background: none;
+    border: 0;
+  }
+  .zx-goals-toggle[aria-expanded='false'] + .goals {
+    display: none;
+  }
+  .zx-head:has(.zx-goals-toggle) {
+    margin-bottom: var(--s-3);
+  }
+}
+@media print {
+  .zx-quote-bar,
+  .zx-study-notice,
+  .zx-study,
+  .zx-study-figure,
+  .zx-goals-toggle {
+    display: none !important;
+  }
+}
+
 /* Print overrides and reduced motion. */
 
 /* Running headers and page counters use Chromium print margin boxes. */
@@ -5146,6 +5423,14 @@ li > .zx-revision-blocks {
 
   .zx-answers {
     display: block !important;
+    break-before: page;
+  }
+
+  .example:has(> details.answer[data-print-page]) {
+    break-inside: auto;
+  }
+
+  details.answer[data-print-page] {
     break-before: page;
   }
 

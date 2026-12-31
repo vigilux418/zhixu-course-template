@@ -1,10 +1,10 @@
 {
   "version": 1,
   "id": "binary",
-  "title": "上方是下标。每行保留本轮的候选数，实色标出正在比较的中点。",
+  "title": "三角指向本轮中点，括线标出候选区间，斜线划去已排除的位置。",
   "entry": "binary.html",
-  "height": 260,
-  "fallback": "查找 13 时，中点的值依次为 7、11、13，三次比较就找到下标 6。查找 6 时，比较 7、3、5 后，左端 3 大于右端 2，返回 −1。",
+  "height": 480,
+  "fallback": "示范用升序牌找 13。第一轮查 [0, 7]，下标 3 的牌面是 7。练习另换新牌，未翻开的牌面未知。",
   "checks": [
     {
       "name": "命中与回退",
@@ -53,7 +53,99 @@
       ]
     },
     {
-      "name": "空区间",
+      "name": "首帧只公开中点",
+      "steps": [
+        {
+          "action": "click",
+          "selector": "#miss"
+        },
+        {
+          "action": "attr",
+          "selector": "#track",
+          "name": "aria-label",
+          "value": "下标 0 至 7 的牌面依次是未知、未知、未知、7、未知、未知、未知、未知。中点下标 3。框内下标 [0, 7]。"
+        },
+        {
+          "action": "attr",
+          "selector": "body",
+          "name": "data-zx-evidence",
+          "value": "升序找 6，第 1 轮 · [0, 7]。中点下标 3。已翻开下标 3 为 7，其余牌面未知。偶数张取靠左的中点。"
+        },
+        {
+          "action": "count",
+          "selector": "#track .row",
+          "value": 8
+        },
+        {
+          "action": "text",
+          "selector": "#decision",
+          "value": "下标 3 翻到 7"
+        }
+      ]
+    },
+    {
+      "name": "提示与订正",
+      "steps": [
+        {
+          "action": "click",
+          "selector": "#miss"
+        },
+        {
+          "action": "input",
+          "selector": "#left",
+          "value": "0"
+        },
+        {
+          "action": "input",
+          "selector": "#right",
+          "value": "3"
+        },
+        {
+          "action": "click",
+          "selector": "#submit"
+        },
+        {
+          "action": "text",
+          "selector": "#error",
+          "value": "你还留着下标 3。刚翻到的 7 还可能等于 6 吗？"
+        },
+        {
+          "action": "click",
+          "selector": "#hint"
+        },
+        {
+          "action": "input",
+          "selector": "#left",
+          "value": "0"
+        },
+        {
+          "action": "input",
+          "selector": "#right",
+          "value": "2"
+        },
+        {
+          "action": "click",
+          "selector": "#submit"
+        },
+        {
+          "action": "text",
+          "selector": "#result",
+          "value": "留下 [0, 2]"
+        },
+        {
+          "action": "count",
+          "selector": "#track .row",
+          "value": 3
+        },
+        {
+          "action": "text",
+          "selector": "#status",
+          "value": "订正完成"
+        }
+      ]
+    },
+    {
+      "name": "主动看示范到空区间",
       "steps": [
         {
           "action": "click",
@@ -61,7 +153,7 @@
         },
         {
           "action": "click",
-          "selector": "#next"
+          "selector": "#show"
         },
         {
           "action": "click",
@@ -80,6 +172,11 @@
           "action": "text",
           "selector": "#range",
           "value": "左端 3，右端 2"
+        },
+        {
+          "action": "count",
+          "selector": "#track .row",
+          "value": 0
         }
       ]
     },
@@ -111,6 +208,81 @@
           "action": "count",
           "selector": "#track .row rect",
           "value": 1
+        }
+      ]
+    },
+    {
+      "name": "降序的方向与存在性",
+      "steps": [
+        {
+          "action": "click",
+          "selector": "#reverse"
+        },
+        {
+          "action": "input",
+          "selector": "#left",
+          "value": "4"
+        },
+        {
+          "action": "input",
+          "selector": "#right",
+          "value": "7"
+        },
+        {
+          "action": "click",
+          "selector": "#submit"
+        },
+        {
+          "action": "text",
+          "selector": "#result",
+          "value": "留下 [4, 7]"
+        },
+        {
+          "action": "click",
+          "selector": "#next"
+        },
+        {
+          "action": "input",
+          "selector": "#left",
+          "value": "4"
+        },
+        {
+          "action": "input",
+          "selector": "#right",
+          "value": "4"
+        },
+        {
+          "action": "input",
+          "selector": "#exists",
+          "value": "unknown"
+        },
+        {
+          "action": "click",
+          "selector": "#submit"
+        },
+        {
+          "action": "text",
+          "selector": "#result",
+          "value": "留下 [4, 4]"
+        },
+        {
+          "action": "text",
+          "selector": "#code",
+          "value": "right = middle - 1"
+        },
+        {
+          "action": "count",
+          "selector": "#track .row",
+          "value": 1
+        },
+        {
+          "action": "click",
+          "selector": "#next"
+        },
+        {
+          "action": "text",
+          "selector": "#why",
+          "value": "第 3 次翻到 14。返回它的位置 4，从左数是第 5 张。"
         }
       ]
     }

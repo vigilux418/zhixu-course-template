@@ -1,6 +1,7 @@
 /* Validate imported records before replacing browser storage. */
 
 import { dict, own } from './plain.js';
+import { isAttemptList, quizProgress } from './attempts.js';
 
 const isText = (value) => typeof value === 'string';
 const isList = (isItem) => (value) => Array.isArray(value) && value.every(isItem);
@@ -21,6 +22,8 @@ const FIELDS = {
 
 const LEGACY = { quizKeys: [dict, isMap(isList(isText))] };
 
+export const isAttempts = isMap(isMap(isAttemptList));
+
 export const filled = (data) => {
   const source = data ?? dict();
   return Object.fromEntries(
@@ -39,8 +42,9 @@ export const isRecord = (data) => {
   });
 };
 
-export function answersOf(data, file, keys) {
-  return Object.entries(data.quiz[file] ?? dict())
-    .filter(([key]) => !keys || keys.includes(key))
-    .map(([, answer]) => answer);
+export function answersOf(data, file, keys, history = dict(), versions = dict()) {
+  const current = keys ?? Object.keys(own(data.quiz, file) ?? dict());
+  return current
+    .map((key) => quizProgress(data, history, file, key, own(versions, key)))
+    .filter((progress) => progress.entry);
 }

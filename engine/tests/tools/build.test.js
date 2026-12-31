@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
+const { createHash } = require('node:crypto');
 const { lib, pad, lessonPage, section, fragmentPage, courseSource, makeCourse, rulesOf } = require('./helpers');
 const { lines, code } = require('./rule-cases');
 
@@ -147,6 +148,7 @@ test('Lesson metadata contains titles, sections, labels and quiz totals', () => 
   assert.deepEqual(lessons['01-first.html'], {
     title: '测试讲',
     description: '用于测试的一讲。',
+    sourceVersion: createHash('sha256').update(FIRST).digest('hex').slice(0, 16),
     minutes: 1,
     sections: [
       { id: 'what', title: '小节' },
@@ -155,6 +157,7 @@ test('Lesson metadata contains titles, sections, labels and quiz totals', () => 
     labels: { 'fig-flow': '图 1-1', 'tab-compare': '表 1-1', 'ex-first': '例 1-1', 'fig-after': '图 1-2' },
     quizzes: 0,
     quizKeys: [],
+    quizVersions: {},
     code: false,
     math: false
   });
@@ -167,6 +170,55 @@ test('Lesson metadata contains titles, sections, labels and quiz totals', () => 
   assert.equal(lessons['02-second.html'].quizzes, 2);
 
   assert.deepEqual(lessons['02-second.html'].quizKeys, ['q1e8cmln', 'qz9bzf3']);
+});
+
+test('A grading revision follows the task, not the stable anchor or cosmetic changes', () => {
+  const text = '<div class="quiz" id="stable" data-answer="a"><p>1+1？</p><ol><li>3</li><li>2</li></ol></div>';
+  const root = makeCourse({ 'lesson.html': fragmentPage(text) });
+  function publish(markup) {
+    fs.writeFileSync(path.join(root, 'lesson.html'), fragmentPage(markup));
+    assert.equal(build(root).result.ok, true);
+    const lesson = readData(root).lessons['lesson.html'];
+    assert.deepEqual(lesson.quizKeys, ['stable']);
+    const version = lesson.quizVersions.stable;
+    assert.match(version, /^g1-[a-f0-9]{16}$/);
+    const map = lib('audit').audit(lib('check').checkCourse(root));
+    assert.equal(map.lessons[0].questions[0].grading, version);
+    return version;
+  }
+  const initial = publish(text);
+  const cells = text.replace('<p>1+1？</p>', '<div class="cells"><span class="hit">1</span><span>2</span></div>');
+  assert.notEqual(publish(cells), publish(cells.replace('hit', 'off')));
+  const lines = text.replace('1+1', 'a<br>bc');
+  assert.notEqual(publish(lines), publish(lines.replace('a<br>bc', 'ab<br>c')));
+  assert.equal(publish(text.replace('1+1？', '<strong>1+1</strong>。')), initial);
+  assert.equal(publish(text.replace('</div>', '<p class="hint">Count.</p></div>')), initial);
+  for (const edited of [
+    text.replace('data-answer="a"', 'data-answer="b"'),
+    text.replace('1+1', '1+2'),
+    text.replace('3</li><li>2', '2</li><li>3'),
+    text.replace('data-answer', 'data-grade-version="2" data-answer')
+  ])
+    assert.notEqual(publish(edited), initial);
+  const self = '<div class="quiz" id="stable"><p>1+1？</p><p class="explain">3</p></div>';
+  assert.notEqual(publish(self), publish(self.replace('>3<', '>2<')));
+  assert.equal(publish(text), initial);
+});
+
+test('Existing audit baselines retain their original comparison semantics', () => {
+  const root = makeCourse({ 'a.html': fragmentPage('<div class="quiz" id="x" data-answer="2"><p>1+1?</p></div>') });
+  const course = lib('check').checkCourse(root);
+  const { audit } = lib('audit');
+  const base = audit(course);
+  const pathToBaseline = path.join(root, 'audit.json');
+  for (const answer of ['2', '3']) {
+    const digest = createHash('sha256')
+      .update(JSON.stringify([answer, []]))
+      .digest('hex');
+    base.lessons[0].questions[0].grading = digest;
+    fs.writeFileSync(pathToBaseline, JSON.stringify(base));
+    assert.deepEqual(audit(course, pathToBaseline).changes.regrade, answer === '2' ? [] : ['a.html quiz x']);
+  }
 });
 
 test('Reading time accounts for prose, code and quizzes', () => {

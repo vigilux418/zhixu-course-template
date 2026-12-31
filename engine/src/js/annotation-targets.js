@@ -124,7 +124,7 @@ export function snapshotAnnotationTargets(main) {
               kind,
               quote,
               block: element.id,
-              source: revisionSource(element),
+              source: '',
               sourceHash: semanticSourceHash(element)
             }
           ]

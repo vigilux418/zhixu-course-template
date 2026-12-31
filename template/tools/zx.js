@@ -44,6 +44,7 @@ const COMMAND_HELP = [
   ['outline', 'List lessons, word counts, durations, sections, references and terms.'],
   ['new <slug> "<title>" [--unit N]', 'Create a lesson in the specified unit (default: last unit).'],
   ['pack', 'Export a standalone offline HTML file to export/.'],
+  ['export --format zip', 'Export an editable offline course with its reader and build tools to export/.'],
   ['preview [--port N]', 'Serve a local preview and regenerate the index on refresh.'],
   [
     'visual <manifest.json> [--json] [--emit] [--out file] [--into lesson.html [--id ID]] [--shots dir]',
@@ -199,6 +200,26 @@ function runPack(args) {
   return 0;
 }
 
+async function runExport(args) {
+  if (takeOption(args, '--format') !== 'zip' || args.length) throw new UsageError(USAGE);
+  const root = courseRoot();
+  try {
+    const { result, file, count, size, warnings } = await require('./lib/export').exportCourse(root);
+    if (!result.ok) {
+      console.log(formatReport(result));
+      console.log('Export failed validation. The previous export is unchanged.');
+      return 1;
+    }
+    for (const warning of warnings) console.log(`Warning: ${warning}`);
+    console.log(`Exported ${file} (${count} files, ${(size / 1048576).toFixed(1)} MiB).`);
+    console.log('Extract the entire archive and open index.html. See README.md for rebuild instructions.');
+    return 0;
+  } catch (error) {
+    console.error(`ZIP export failed: ${error.message}\nThe previous export is unchanged.`);
+    return 1;
+  }
+}
+
 function readPort(args) {
   if (args.length === 0) return DEFAULT_PORT;
   const port = Number(args[1]);
@@ -310,6 +331,7 @@ const COMMANDS = new Map([
   ['audit', runAudit],
   ['new', runNew],
   ['pack', runPack],
+  ['export', runExport],
   ['preview', runPreview],
   ['visual', runVisual],
   ['draw', runDraw],

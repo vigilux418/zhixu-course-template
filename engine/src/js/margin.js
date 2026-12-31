@@ -2,7 +2,7 @@
 
 import { $$, h, revealable } from './dom.js';
 import { lessonByFile, lessonName, page, terms } from './course.js';
-import { carryFind } from './find.js';
+import { carryFind } from './search-state.js';
 import { onClear } from './boot.js';
 
 const PLAIN = 'p, li, ul:not([class]), ol:not([class])';

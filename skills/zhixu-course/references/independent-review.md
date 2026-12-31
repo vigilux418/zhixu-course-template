@@ -8,6 +8,8 @@ Use the smallest applicable review. A one-paragraph interpretation needs an evid
 
 Keep the private `audit` map separate from the solver. Expand the scope beyond quizzes with `review --examples`. Read each standalone disclosure, manually flagged example and unstructured task. Prepare only the original givens for the solver. Treat absent context as a finding until resolved.
 
+For each high-risk prediction, save the first view and its visible premises privately. Give a fresh reader the actual figure without the caption or answer. Record what is known, what is still hidden, their next move and why. Then restore the caption and compare against an independently derived state. Check for leaks through headings, focus, alternative text, hints, search, print and the next frame. Repeat on a narrow screen and after changing one assumption. Keep the record outside the course.
+
 ## Solver pass
 
 > Work only from the questions and evidence supplied. Name the objects, units, assumptions and missing context. Solve independently and show one check. Test every clause, including the reason attached to an otherwise correct conclusion. Reject a nearest option when none is valid. If more than one answer fits, demonstrate the ambiguity with two compatible cases. If no answer follows, name the smallest missing premise. Do not infer the intended answer from a filename or answer key.

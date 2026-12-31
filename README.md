@@ -4,6 +4,10 @@ Write a course in semantic HTML. Open [index.html](index.html) in Chrome or Edge
 
 The included Chinese course explores algorithms in four lessons. Try [binary search](02-binary-search.html#binary-demo) or [compare growth rates](03-time-complexity.html#fig-growth). Lessons can contain English, Chinese or both. Developer tools use English. The reader controls are in Chinese.
 
+## Study a question
+
+Select a passage and choose **摘录**. Collect evidence across lessons, include a diagram step and press `Q`. Save a review card, try it again with the answer hidden, or export it as Markdown. [Direct model questions](template/TUTOR.md) require an explicitly started local companion and a configured provider. Standalone reading needs neither.
+
 ## Create a course
 
 Use Node.js 26 from the repository root. Course authors need no npm dependencies.
@@ -19,7 +23,8 @@ Edit `course/course.js` and the lesson files. New courses include [instructions 
 ```sh
 node template/tools/zx.js build   # Validate the course and regenerate the index
 node template/tools/zx.js look    # Check desktop, narrow and print layouts in Chromium
-node template/tools/zx.js pack    # Write a standalone HTML file to export/
+node template/tools/zx.js pack    # Export a single offline HTML file
+node template/tools/zx.js export --format zip  # Export an editable course
 ```
 
 ## Draw and review
@@ -37,14 +42,14 @@ Use the private reading map to find examples, later definitions and disclosures 
 
 ## Read and annotate
 
-Return to a quiz to try it again with the answer hidden. Open **错题回顾** on the course index to revisit a missed question. **查看答案** reveals the solution without changing the score.
+Return to **错题回顾** for missed questions and changed tasks. Self-reports and correct answers after help are separate from unaided results. A hint, solution or in-reader model request marks that task as assisted for the local calendar day.
 
 Press `/` to search, `[` or `]` to change lessons and `N` to take notes. Right-click a paragraph or use its **…** menu to annotate or privately revise it. In the editor, `Ctrl+/` switches between rich text and Markdown. `Ctrl+Alt+P` toggles preview. Expand the source editor on a wide screen for live side-by-side preview.
 
-**Back up both stores before moving files, upgrading or clearing browser data.** Use **外观与设置 → 导出备份** for progress, quizzes and lesson notes. Use **本讲笔记 → 段落批注 → 批注备份与导出 → 备份批注** for annotations and private revisions.
+**Before an upgrade**, export your data from the original reader. In 6.7, **外观与设置 → 导出备份** covers progress, attempts, lecture notes, study cards, annotations and private revisions. Older readers require a second export under **本讲笔记 → 段落批注 → 批注备份与导出**. Keep backups private.
 
-To upgrade a 6.x course, replace `template/` and rerun `build`. Merge the [root instructions](AGENTS.md) into your course guide. Keep the course ID and lesson filenames stable. Rebuild standalone files with `pack`.
+For a 6.x course, replace `template/`, merge the author instructions, preserve the course ID and lesson filenames, and rerun `build` after every edit. Repack existing exports. Keep stable quiz IDs. Legacy results without an edition remain historical. See [publishing and migration](template/AGENTS.md#publication-and-upgrades).
 
-[Drawing guide](template/visual-guide.md) · [Development and testing](engine/README.md) · [Third-party notices](engine/README.md#licenses)
+[Research decisions](engine/ROADMAP.md) · [Development](engine/README.md) · [Third-party notices](engine/README.md#licenses)
 
 Created by [vigilux418](https://github.com/vigilux418). The engine, documentation and examples use the [MIT license](LICENSE). Authors choose the license for their own course content.

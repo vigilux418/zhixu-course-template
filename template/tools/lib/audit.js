@@ -4,7 +4,7 @@ const { createHash } = require('node:crypto');
 const { UsageError, readText } = require('./files');
 const { attr, hasClass, is, closest, textOf, collapse, childElements } = require('./dom');
 const { sectionAnchor, glossary, termOf, isRecap, quizParts } = require('./anatomy');
-const { quizKey } = require('./lesson');
+const { quizKey, quizVersion } = require('./lesson');
 const { reviewItems } = require('./review');
 
 const SCHEMA = 'zhixu-audit/v1';
@@ -18,11 +18,7 @@ function topic(node, anchor, title) {
 
 function mapLesson(lesson, terms, order, numbers) {
   const { file, title, main, source } = lesson;
-  const questions = lesson.quizzes.map((node) => {
-    const { options } = quizParts(node);
-    const choices = options ? childElements(options).map((li) => source.slice(li.offset, li.contentEnd)) : [];
-    return { id: quizKey(node), grading: digest([attr(node, 'data-answer'), choices]) };
-  });
+  const questions = lesson.quizzes.map((node) => ({ id: quizKey(node), grading: quizVersion(node) }));
   const sections = [topic(main, '', title)];
   let current = sections[0];
   for (const el of lesson.elements) {
@@ -63,7 +59,14 @@ function mapLesson(lesson, terms, order, numbers) {
   return { file, revision: digest(source), anchors, questions, sections };
 }
 
-function compare(report, filename) {
+/* Baselines from 6.6 and earlier only had answer and option digests. */
+function legacyGrading(node, source) {
+  const { options } = quizParts(node);
+  const choices = options ? childElements(options).map((li) => source.slice(li.offset, li.contentEnd)) : [];
+  return digest([attr(node, 'data-answer'), choices]);
+}
+
+function compare(report, filename, sources) {
   let base;
   try {
     base = JSON.parse(readText(filename));
@@ -101,11 +104,18 @@ function compare(report, filename) {
     if (old.revision !== lesson.revision) reread.push(old.file);
     const anchors = new Set(lesson.anchors);
     for (const id of old.anchors) if (!anchors.has(id)) lost.push(`${old.file}#${id}`);
-    const grading = new Map(lesson.questions.map((q) => [q.id, q.grading]));
+    const grading = new Map(lesson.questions.map((q, index) => [q.id, index]));
     for (const { id, grading: previous } of old.questions) {
       const key = `${old.file} quiz ${id}`;
-      if (!grading.has(id)) lost.push(key);
-      else if (grading.get(id) !== previous) regrade.push(key);
+      const index = grading.get(id);
+      if (index === undefined) lost.push(key);
+      else {
+        const source = sources.get(old.file);
+        const now = /^[a-f0-9]{64}$/.test(previous)
+          ? legacyGrading(source.quizzes[index], source.source)
+          : lesson.questions[index].grading;
+        if (now !== previous) regrade.push(key);
+      }
     }
     current.delete(old.file);
   }
@@ -129,7 +139,7 @@ function audit({ course, lessons, selected = lessons }, against) {
   };
   if (against) {
     if (report.scope !== 'course') throw new UsageError('Compare from the full course. Omit lesson filters.');
-    report.changes = compare(report, against);
+    report.changes = compare(report, against, new Map(lessons.map((lesson) => [lesson.file, lesson])));
   }
   return report;
 }

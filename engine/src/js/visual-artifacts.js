@@ -486,10 +486,19 @@ export function enhanceVisualArtifacts(main) {
     'message',
     (event) => {
       const kind = event.data?.kind;
-      if (!['zx-visual-size', 'zx-visual-error'].includes(kind)) return;
+      if (!['zx-visual-size', 'zx-visual-error', 'zx-visual-evidence'].includes(kind)) return;
       for (const [figure, frame] of frames) {
         if (event.source !== frame.contentWindow) continue;
+        if (kind === 'zx-visual-evidence') {
+          if (typeof event.data.text === 'string') {
+            figure.dispatchEvent(
+              new CustomEvent('zx-evidence', { detail: event.data.text.slice(0, 600), bubbles: true })
+            );
+          }
+          return;
+        }
         if (kind === 'zx-visual-error') {
+          figure.dispatchEvent(new CustomEvent('zx-evidence', { detail: '', bubbles: true }));
           if (/^ResizeObserver loop\b/i.test(String(event.data?.message ?? ''))) return;
           if (figure.classList.contains('zx-visual-ready')) {
             showRuntimeNotice(figure);

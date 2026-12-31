@@ -2,7 +2,7 @@
 
 import { $, $$, h, icon, keyboardScrollable, today } from './dom.js';
 import { course, lessonByFile, lessonName, lessons, minutesText, page } from './course.js';
-import { record, update } from './store.js';
+import { attempts, record, update } from './store.js';
 import { numberLesson } from './numbering.js';
 import { enhanceCode } from './code.js';
 import { enhanceMath } from './math.js';
@@ -48,10 +48,12 @@ export async function renderLesson() {
   $$('.cells', main).forEach(keyboardScrollable);
   routeLinks(main);
   linkHeadings(outline);
+  const state = record();
+  const history = attempts();
   const repaintFoot = buildFoot(main, lesson, quizzes);
-  enhanceQuizzes(main, quizzes, repaintFoot);
-  repaintFoot();
-  buildHead(main, lesson, outline, { sections: sections.length, quizzes: quizzes.length });
+  enhanceQuizzes(main, quizzes, repaintFoot, state, history);
+  repaintFoot(false, state, history);
+  buildHead(main, lesson, outline, { sections: sections.length, quizzes: quizzes.length }, state.place[file]);
 
   await Promise.all([enhanceCode(main), enhanceMath(main)]);
   tuneBreaks(main);
@@ -95,7 +97,7 @@ function linkHeadings(outline) {
   }
 }
 
-function buildHead(main, lesson, outline, counts) {
+function buildHead(main, lesson, outline, counts, savedPlace) {
   const kicker =
     lesson &&
     h(
@@ -112,7 +114,7 @@ function buildHead(main, lesson, outline, counts) {
     counts.quizzes > 0 && h('span', null, `${counts.quizzes} 道小测`)
   );
 
-  const place = outline.findIndex((section) => section.id === record().place[page.file]);
+  const place = outline.findIndex((section) => section.id === savedPlace);
   const resume =
     place > 0 &&
     !ZHIXU.anchor() &&
@@ -145,16 +147,18 @@ function buildFoot(main, lesson, quizzes) {
   const heading = h('p.zx-finish-title');
   const detail = h('p.zx-finish-note');
 
-  const paint = (fresh = false) => {
-    const date = record().done[page.file];
-    const score = quizScore(quizzes);
+  const paint = (fresh = false, state = record(), history = attempts()) => {
+    const date = state.done[page.file];
+    const score = quizScore(quizzes, state, history);
     slot.setAttribute('aria-pressed', String(Boolean(date)));
     slot.title = date ? '取消盖章' : '盖章，标记这一讲已读完';
     slot.replaceChildren(date ? seal('知序读毕', fresh) : '盖章');
     heading.textContent = date ? '这一讲读完了' : '读完了？盖个章';
     detail.textContent = [
       date ? `${date} 读毕` : '目录里会留下一枚小印',
-      score.total && `小测答对 ${score.right} / ${score.total}`
+      score.total && `练习完成 ${score.completed} / ${score.total}`,
+      score.objective && `独立答对 ${score.right} / ${score.objective}`,
+      score.pending && `${score.pending} 题待核验或重做`
     ]
       .filter(Boolean)
       .join('　');

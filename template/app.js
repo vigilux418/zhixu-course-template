@@ -50,6 +50,8 @@ function parse(html) {
 }
 
 const ICONS = {
+  study:
+    '<path d="M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-8l-6 4v-4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z"/><path d="M8 9h8M8 13h5"/>',
   menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
   search: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>',
   note: '<path d="M4 20h4L19.5 8.5a2.1 2.1 0 0 0-3-3L5 17z"/><path d="M14.5 7.5l3 3"/>',
@@ -283,6 +285,125 @@ function rebuild() {
   else location.reload();
 }
 
+// —— attempts.js ——
+/* One interpretation of versioned evidence for the lesson, score and review list. */
+
+const VERDICTS = ['correct', 'redo-correct', 'assisted', 'wrong', 'self-right', 'self-wrong'];
+const HELP = ['hint', 'solution', 'reference', 'ai'];
+const MAX_EDITIONS = 4;
+const MAX_EVENTS = 8;
+const MAX_GIVEN = 256;
+const verdictOf = (events) => events.findLast((event) => VERDICTS.includes(event.type));
+const helpOf = (events) => events.findLast((event) => HELP.includes(event.type));
+
+function isAttemptList(events) {
+  if (!Array.isArray(events) || !events.length || events.length > MAX_EDITIONS * MAX_EVENTS) return false;
+  const counts = new Map();
+  return events.every((event) => {
+    if (!event || typeof event !== 'object' || Array.isArray(event)) return false;
+    const { version, at, type, id, stem, given, via } = event;
+    counts.set(version, (counts.get(version) ?? 0) + 1);
+    const answer = ['correct', 'redo-correct', 'assisted', 'wrong'].includes(type);
+    return (
+      counts.size <= MAX_EDITIONS &&
+      counts.get(version) <= MAX_EVENTS &&
+      typeof version === 'string' &&
+      /^g1-[a-f0-9]{16}$/.test(version) &&
+      typeof at === 'string' &&
+      /^\d{4}-\d{2}-\d{2}$/.test(at) &&
+      typeof id === 'string' &&
+      id !== '' &&
+      typeof stem === 'string' &&
+      stem.length <= 80 &&
+      (VERDICTS.includes(type) || HELP.includes(type) || type === 'restart') &&
+      (answer ? typeof given === 'string' && given.length <= MAX_GIVEN : given === undefined) &&
+      (type === 'assisted' ? HELP.includes(via) : via === undefined) &&
+      Object.keys(event).every((key) => ['version', 'at', 'type', 'id', 'stem', 'given', 'via'].includes(key))
+    );
+  });
+}
+
+function historyFor(history, file, key) {
+  return own(own(history, file) ?? dict(), key) ?? [];
+}
+
+/* Keep the last verdict and last help even after repeated restarts. Revisiting an older edition
+   must not replace the result for the current one. Keep the four most recently used editions. */
+function appendAttempt(history, { file, key, version, id, stem }, at, type, given) {
+  const prior = historyFor(history, file, key);
+  const current = prior.filter((item) => item.version === version);
+  const help = helpOf(current);
+  if (type === 'correct') {
+    if (help?.at === at) type = 'assisted';
+    else if (verdictOf(current)) type = 'redo-correct';
+  }
+  const event = { version, at, type, id, stem };
+  if (type === 'assisted') event.via = help.type;
+  if (given !== undefined) event.given = given.slice(0, MAX_GIVEN);
+  current.push(event);
+  const keep = new Set([verdictOf(current), helpOf(current)].filter(Boolean));
+  const versions = [...new Set([...prior, event].reverse().map((item) => item.version))].slice(0, MAX_EDITIONS);
+  for (let i = current.length - 1; i >= 0 && keep.size < MAX_EVENTS; i--) keep.add(current[i]);
+  const retained = [...prior, event].filter((item) =>
+    item.version === version ? keep.has(item) : versions.includes(item.version)
+  );
+  const lesson = own(history, file) ?? dict();
+  Object.defineProperty(lesson, key, { value: retained, enumerable: true, configurable: true });
+  Object.defineProperty(history, file, { value: lesson, enumerable: true, configurable: true });
+  return event;
+}
+
+function quizProgress(data, history, file, key, version) {
+  const events = historyFor(history, file, key);
+  const current = events.filter((item) => version && item.version === version);
+  const entry = current.at(-1) ?? events.at(-1) ?? own(own(data.quiz, file) ?? dict(), key);
+  const verdict = verdictOf(current);
+  const help = helpOf(current);
+  const independent = verdict?.type === 'correct' || verdict?.type === 'redo-correct';
+  const state = !entry
+    ? 'new'
+    : !current.length
+      ? events.length
+        ? 'changed'
+        : 'legacy'
+      : (verdict?.type ?? help?.type ?? 'new');
+  return {
+    state,
+    entry,
+    verdict,
+    help,
+    independent,
+    completed: Boolean(verdict),
+    review: Boolean(entry) && !independent && state !== 'self-right'
+  };
+}
+
+function assistedLabel(via) {
+  return { hint: '提示后答对', solution: '看解后答对', ai: '求助后答对', reference: '对照后答对' }[via];
+}
+
+function progressLabel(progress) {
+  if (progress.state === 'legacy') {
+    const { at, ok } = progress.entry;
+    return `${at} 的历史记录为${ok ? '答对' : '答错'}，待核验`;
+  }
+  if (progress.state === 'assisted') return `上次${assistedLabel(progress.verdict.via)}，待独立重做`;
+  const labels = {
+    new: '',
+    changed: '题目已更新，请重新作答',
+    correct: '上次独立答对',
+    'redo-correct': '上次独立重做答对',
+    wrong: '上次答错，待回顾',
+    'self-right': '上次自评答对',
+    'self-wrong': '上次自评未答对',
+    reference: '已看参考答案，待自评',
+    hint: '已看提示，待练习',
+    solution: '已看答案，待练习',
+    ai: '已求助，待练习'
+  };
+  return labels[progress.state];
+}
+
 // —— record-shape.js ——
 /* Validate imported records before replacing browser storage. */
 
@@ -306,6 +427,8 @@ const FIELDS = {
 
 const LEGACY = { quizKeys: [dict, isMap(isList(isText))] };
 
+const isAttempts = isMap(isMap(isAttemptList));
+
 const filled = (data) => {
   const source = data ?? dict();
   return Object.fromEntries(
@@ -324,10 +447,11 @@ const isRecord = (data) => {
   });
 };
 
-function answersOf(data, file, keys) {
-  return Object.entries(data.quiz[file] ?? dict())
-    .filter(([key]) => !keys || keys.includes(key))
-    .map(([, answer]) => answer);
+function answersOf(data, file, keys, history = dict(), versions = dict()) {
+  const current = keys ?? Object.keys(own(data.quiz, file) ?? dict());
+  return current
+    .map((key) => quizProgress(data, history, file, key, own(versions, key)))
+    .filter((progress) => progress.entry);
 }
 
 // —— store.js ——
@@ -335,15 +459,23 @@ function answersOf(data, file, keys) {
 
 
 const KEY = `zhixu:course:${course.id}`;
+// Older readers write a closed set of fields to KEY. Never put versioned history there.
+const ATTEMPTS_KEY = `zhixu:attempts:1:${course.id}`;
 
 function record() {
   return filled(ZHIXU.read(KEY));
 }
 
+function readCourseRecord() {
+  const data = JSON.parse(localStorage.getItem(KEY));
+  if (data !== null && !isRecord(data)) throw new Error('Invalid reading record');
+  return filled(data);
+}
+
 let warned = false;
 
-function persist(data) {
-  const saved = ZHIXU.write(KEY, data);
+function persist(data, key = KEY) {
+  const saved = ZHIXU.write(key, data);
   if (!saved && !warned) {
     warned = true;
     const text = '学习记录无法保存：浏览器不允许这个页面存储数据。阅读不受影响，但进度、小测和笔记不会留下来。';
@@ -353,15 +485,94 @@ function persist(data) {
 }
 
 function update(change) {
-  const data = record();
+  let data;
+  try {
+    data = readCourseRecord();
+  } catch {
+    return false;
+  }
   change(data);
   return persist(data);
 }
 
-const saveRecord = persist;
+const saveRecord = (data) => persist(data);
+
+function attempts() {
+  const history = ZHIXU.read(ATTEMPTS_KEY);
+  return isAttempts(history) ? history : dict();
+}
+
+/* A backup or destructive operation must distinguish an empty journal from an unreadable one. */
+function readAttempts() {
+  const history = JSON.parse(localStorage.getItem(ATTEMPTS_KEY)) ?? dict();
+  if (!isAttempts(history)) throw new Error('Invalid quiz history');
+  return history;
+}
+
+function saveAttempts(history) {
+  return (history === null || isAttempts(history)) && persist(history, ATTEMPTS_KEY);
+}
+
+function recordAttempt(target, type, given, followup, unsavedHelp) {
+  if (!target.version) return null;
+  let history;
+  try {
+    history = readAttempts();
+  } catch {
+    return null;
+  }
+  const date = today();
+  if (unsavedHelp && unsavedHelp.at === date) appendAttempt(history, target, date, unsavedHelp.type);
+  const event = appendAttempt(history, target, date, type, given);
+  if (followup) appendAttempt(history, target, date, followup);
+  return isAttemptList(history[target.file][target.key]) && persist(history, ATTEMPTS_KEY) ? event : null;
+}
+
+/* Validate all references first, then account for one question with one history write. */
+function markStudyHelp(refs) {
+  if (!refs.some((r) => r.quiz)) return true;
+  const notified = new Set();
+  const marked = new Set();
+  let history;
+  try {
+    history = readAttempts();
+  } catch {
+    return false;
+  }
+  const at = today();
+  for (const { file, quiz: key, version: edition } of refs) {
+    if (!key) continue;
+    const lesson = lessonByFile(file);
+    const version = own(lesson?.quizVersions ?? dict(), key);
+    if (!version || !edition || edition !== lesson.sourceVersion) return false;
+    const identity = file + '#' + key;
+    if (marked.has(identity)) continue;
+    marked.add(identity);
+    const fallback = 'zx-quiz-' + key;
+    const el =
+      page.file === file
+        ? [document.getElementById(key), document.getElementById(fallback)].find((node) => node?.dataset.key === key)
+        : null;
+    appendAttempt(
+      history,
+      { file, key, version, id: el?.id ?? fallback, stem: el?.dataset.stem || '回到原题' },
+      at,
+      'ai'
+    );
+    if (el) notified.add(el);
+  }
+  if (!saveAttempts(history)) return false;
+  for (const el of notified) el.dispatchEvent(new CustomEvent('zx-quiz-help', { detail: at }));
+  return true;
+}
 
 function saveLectureNote(file, baseline, markdown) {
-  const data = record();
+  let data;
+  try {
+    data = readCourseRecord();
+  } catch {
+    return 'unavailable';
+  }
   if ((data.notes[file] ?? '') !== baseline) return 'conflict';
   if (markdown) data.notes[file] = markdown;
   else delete data.notes[file];
@@ -410,6 +621,7 @@ function buildHeader(actions) {
       'div.zx-tools',
       null,
       find,
+      actions.study,
       actions.notes && tool('note', '本讲笔记', actions.notes),
       !page.home && tool('print', '打印本讲', () => print(), '.zx-tool--wide'),
       tool('type', '外观与设置', actions.settings)
@@ -2469,7 +2681,7 @@ function snapshotAnnotationTargets(main) {
               kind,
               quote,
               block: element.id,
-              source: revisionSource(element),
+              source: '',
               sourceHash: semanticSourceHash(element)
             }
           ]
@@ -3269,13 +3481,19 @@ function installParagraphActions(main, groups, begin) {
     const section = target.anchor.kind === 'section';
     const entries = [
       [section ? '小节批注' : '段落批注', 'annotation'],
-      ...(!section ? [['编辑段落', 'revision']] : [])
+      ...(!section
+        ? [
+            ['编辑段落', 'revision'],
+            ['摘录并提问', 'study']
+          ]
+        : [])
     ];
     const choices = entries.map(([label, mode], index) => {
       const button = h('button', { type: 'button', role: 'menuitem', tabindex: index ? '-1' : '0' }, label);
       button.addEventListener('click', () => {
         close();
-        begin(target, mode, control);
+        if (mode === 'study') target.element.dispatchEvent(new Event('zx-quote-paragraph', { bubbles: true }));
+        else begin(target, mode, control);
       });
       return button;
     });
@@ -3371,6 +3589,14 @@ function installParagraphActions(main, groups, begin) {
   addEventListener('scroll', () => close(), { signal, passive: true });
   addEventListener('resize', () => close(), { signal });
   signal.addEventListener('abort', () => close(), { once: true });
+}
+
+// —— search-state.js ——
+/* Navigation state is independent of the search dialog and notebook rendering. */
+const FIND_KEY = 'zhixu:find';
+
+function carryFind(words, file, id) {
+  ZHIXU.write(FIND_KEY, { words, file, id }, 'sessionStorage');
 }
 
 // —— margin.js ——
@@ -5439,15 +5665,10 @@ function buildNotebook() {
 /* Carry search terms across lesson navigation and highlight the first visible match. */
 
 
-const FIND_KEY = 'zhixu:find';
 
 const UNSEARCHED =
   '.katex, svg, .hint, .explain, details.answer, .zx-answers, .zx-ref, .zx-quiz-bar, .zx-stepper-bar, .zx-tablist, .zx-code-bar, .zx-revision-original[hidden], .zx-revision-content, button';
 const HIDDEN_ORIGINAL_SKIP = '.katex, svg, .zx-ref, button';
-
-function carryFind(words, file, id) {
-  ZHIXU.write(FIND_KEY, { words, file, id }, 'sessionStorage');
-}
 
 /* History restoration takes precedence over search hits and anchors. */
 function arrive() {
@@ -5600,7 +5821,7 @@ function renderHome() {
     : started
       ? ['继续阅读', `${lessonName(target)} ${target.title}`]
       : ['开始阅读'];
-  const wrong = wrongAnswers(state);
+  const wrong = wrongAnswers(state, attempts());
 
   const cover = h(
     'section.zx-cover',
@@ -5622,7 +5843,7 @@ function renderHome() {
     ),
 
     wrong.length > 0 &&
-      h('a.zx-cover-review', { href: ZHIXU.url(page.file, REVIEW_ID) }, `${wrong.length} 道错题待回顾`),
+      h('a.zx-cover-review', { href: ZHIXU.url(page.file, REVIEW_ID) }, `${wrong.length} 道小测待回顾`),
     allDone && h('div.zx-cover-seal', null, seal('全书读毕')),
     course.author && h('p.zx-cover-author', null, course.author)
   );
@@ -5695,17 +5916,17 @@ function stairs(isDone, target) {
   return map;
 }
 
-function wrongAnswers(state) {
-  return lessons.flatMap((lesson) =>
-    answersOf(state, lesson.file, lesson.quizKeys)
-      .filter((entry) => !entry.ok)
-      .map((entry) => ({ lesson, entry }))
-  );
+function wrongAnswers(state, history) {
+  return lessons.flatMap((lesson) => {
+    return answersOf(state, lesson.file, lesson.quizKeys, history, lesson.quizVersions)
+      .filter((item) => item.review)
+      .map((item) => ({ lesson, entry: item.entry, label: progressLabel(item) }));
+  });
 }
 
 function review(wrong) {
   if (wrong.length === 0) return null;
-  const items = wrong.map(({ lesson, entry }) =>
+  const items = wrong.map(({ lesson, entry, label }) =>
     h(
       'li',
       null,
@@ -5713,11 +5934,11 @@ function review(wrong) {
         'a',
         { href: ZHIXU.url(lesson.file, entry.id) },
         entry.stem,
-        h('span', null, `${lessonName(lesson)}　${lesson.title}`)
+        h('span', null, `${lessonName(lesson)}　${lesson.title}　·　${label}`)
       )
     )
   );
-  const section = part('错题回顾', h('ul.zx-review', null, items));
+  const section = part('小测回顾', h('ul.zx-review', null, items));
   section.id = REVIEW_ID;
   return section;
 }
@@ -6180,21 +6401,31 @@ function readQuizzes(main) {
       .join(' ')
       .replace(/\s+/g, ' ')
       .trim();
-    return { el, stem: reviewLabel(el, list), key: el.id || `q${hash(stem)}` };
+    const key = el.id || `q${hash(stem)}`;
+    const version = own(page.lesson?.quizVersions ?? dict(), key);
+    return { el, stem: reviewLabel(el, list), key, version };
   });
 }
 
-function enhanceQuizzes(main, quizzes, onChange) {
-  quizzes.forEach((quiz, index) => setup(quiz, index + 1, onChange));
+function enhanceQuizzes(main, quizzes, onChange, state, history) {
+  quizzes.forEach((quiz, index) =>
+    setup(quiz, index + 1, onChange, quizProgress(state, history, page.file, quiz.key, quiz.version))
+  );
   if (quizzes.length) main.append(answerSheet(quizzes));
 }
 
-function quizScore(quizzes) {
-  const saved = record().quiz[page.file] ?? dict();
-  return { total: quizzes.length, right: quizzes.filter((quiz) => own(saved, quiz.key)?.ok).length };
+function quizScore(quizzes, state = record(), history = attempts()) {
+  const results = quizzes.map(({ key, version }) => quizProgress(state, history, page.file, key, version));
+  return {
+    total: quizzes.length,
+    objective: quizzes.filter(({ el }) => el.dataset.kind !== 'self').length,
+    right: results.filter((result) => result.independent).length,
+    completed: results.filter((result) => result.completed).length,
+    pending: results.filter((result) => ['legacy', 'changed'].includes(result.state)).length
+  };
 }
 
-function setup({ el, key, stem }, number, onChange) {
+function setup({ el, key, stem, version }, number, onChange, progress) {
   const list = optionList(el);
   const answer = el.dataset.answer ?? '';
   const kind = kindOf(Boolean(list), answer);
@@ -6204,6 +6435,7 @@ function setup({ el, key, stem }, number, onChange) {
 
   el.id ||= `zx-quiz-${key}`;
   el.dataset.key = key;
+  el.dataset.stem = stem;
   el.dataset.kind = kind;
   el.dataset.label = `小测 ${number} · ${KIND_NAMES[kind]}`;
   el.setAttribute('role', 'group');
@@ -6228,21 +6460,39 @@ function setup({ el, key, stem }, number, onChange) {
       : [];
   const status = h('span.zx-quiz-status', { role: 'status' });
   // Retain progress across visits without revealing the solution before a fresh attempt.
-  const saved = own(record().quiz[page.file] ?? dict(), key);
+  const saved = progress.completed;
+  const target = { file: page.file, key, version, id: el.id, stem };
   const solution = saved && kind !== 'self' ? h('button.zx-btn', { type: 'button' }, '查看答案') : null;
   const bar = h('div.zx-quiz-bar', null, field, action, solution, verdicts, status);
   if (explain) explain.before(bar);
   else el.append(bar);
 
   let phase = saved ? 'review' : 'idle';
-  let tries = 0;
+  let helpedOn = progress.help?.at;
+  let hintShown = helpedOn === today() && progress.help?.type === 'hint';
+  let failed = false;
+  // If storage is full, an already visible hint still counts on the next successful write.
+  let unsavedHelp;
+  const helpNotice = () => (kind !== 'self' && helpedOn === today() ? '今天已获帮助，明天可独立重做' : '');
+
+  function remember(type, given, followup) {
+    if (followup || type === 'solution') helpedOn = today();
+    const event = recordAttempt(target, type, given, followup, unsavedHelp);
+    if (event) unsavedHelp = undefined;
+    else if (followup || type === 'solution') unsavedHelp = { at: helpedOn, type: followup || type };
+    failed = !event;
+    onChange();
+    return event;
+  }
 
   const isRevealed = () => ['right', 'wrong', 'solution'].includes(phase);
   function paint(message) {
     const revealed = isRevealed();
     if (solution) solution.hidden = phase !== 'review';
     el.dataset.state = phase;
-    status.textContent = message;
+    status.textContent = [message, !version ? '缺少评分版本，请重新构建课程' : failed && '本次操作未保存']
+      .filter(Boolean)
+      .join(' · ');
     for (const { item, input } of options) {
       input.disabled = revealed;
       if (!revealed) delete item.dataset.mark;
@@ -6261,23 +6511,9 @@ function setup({ el, key, stem }, number, onChange) {
     for (const { input } of options) input.checked = false;
     if (field) field.value = '';
     phase = 'idle';
-    tries = 0;
-    paint('');
+    remember('restart');
+    paint(helpNotice());
     (field ?? options[0]?.input ?? action).focus({ preventScroll: true });
-  }
-
-  function remember(ok) {
-    update((data) => {
-      data.quiz[page.file] ??= dict();
-      data.quiz[page.file][key] = { ok, at: today(), stem, id: el.id };
-    });
-    onChange();
-  }
-
-  function settle(right, message) {
-    phase = right ? 'right' : 'wrong';
-    remember(right && tries === 1);
-    paint(message);
   }
 
   function check() {
@@ -6291,16 +6527,18 @@ function setup({ el, key, stem }, number, onChange) {
       paint(field ? '先填写答案' : '先选一个选项');
       return;
     }
-    tries += 1;
-    const next = phaseAfter(question, tries, given);
-    if (next === 'retry') {
-      phase = next;
-      remember(false);
-      paint('不对，再想想');
-    } else if (next === 'right') {
-      settle(true, tries === 1 ? '回答正确' : '提示后答对，可独立重做');
+    phase = phaseAfter(question, hintShown ? 2 : 1, given);
+    if (phase === 'right') {
+      const event = remember('correct', given);
+      if (event?.type === 'assisted') {
+        helpedOn = event.at;
+        paint(`${assistedLabel(event.via)}，明天可独立重做`);
+      } else if (!event && helpedOn === today()) paint('帮助后答对，不计入独立答对');
+      else paint(event?.type === 'redo-correct' ? '独立重做答对' : '回答正确');
     } else {
-      settle(false, `正确答案：${answerText(kind, answer)}`);
+      if (phase === 'retry') hintShown = true;
+      remember('wrong', given, phase === 'retry' ? 'hint' : 'solution');
+      paint(phase === 'retry' ? '不对，参考提示再想想' : `正确答案：${answerText(kind, answer)}`);
     }
   }
 
@@ -6309,6 +6547,7 @@ function setup({ el, key, stem }, number, onChange) {
       restart();
     } else if (kind === 'self') {
       phase = 'reference';
+      remember('reference');
       paint('对照参考答案，自己判断');
     } else {
       check();
@@ -6316,8 +6555,9 @@ function setup({ el, key, stem }, number, onChange) {
   });
   verdicts.forEach((button, index) => {
     button.addEventListener('click', () => {
-      tries = 1;
-      settle(index === 0, index === 0 ? '记为答对' : '记为没答对');
+      phase = index === 0 ? 'right' : 'wrong';
+      remember(index === 0 ? 'self-right' : 'self-wrong');
+      paint(index === 0 ? '自评答对，不计入独立答对' : '自评未答对');
     });
   });
   field?.addEventListener('keydown', (event) => {
@@ -6326,10 +6566,15 @@ function setup({ el, key, stem }, number, onChange) {
 
   solution?.addEventListener('click', () => {
     phase = 'solution';
+    remember('solution');
     paint(`正确答案：${answerText(kind, answer)}`);
     action.focus({ preventScroll: true });
   });
-  paint(!saved ? '' : saved.ok ? '上次独立答对' : '待回顾');
+  el.addEventListener('zx-quiz-help', (event) => {
+    helpedOn = event.detail;
+    if (kind !== 'self' && !isRevealed()) paint(helpNotice());
+  });
+  paint([progressLabel(progress), helpNotice()].filter(Boolean).join(' · '));
 }
 
 function answerSheet(quizzes) {
@@ -7066,10 +7311,19 @@ function enhanceVisualArtifacts(main) {
     'message',
     (event) => {
       const kind = event.data?.kind;
-      if (!['zx-visual-size', 'zx-visual-error'].includes(kind)) return;
+      if (!['zx-visual-size', 'zx-visual-error', 'zx-visual-evidence'].includes(kind)) return;
       for (const [figure, frame] of frames) {
         if (event.source !== frame.contentWindow) continue;
+        if (kind === 'zx-visual-evidence') {
+          if (typeof event.data.text === 'string') {
+            figure.dispatchEvent(
+              new CustomEvent('zx-evidence', { detail: event.data.text.slice(0, 600), bubbles: true })
+            );
+          }
+          return;
+        }
         if (kind === 'zx-visual-error') {
+          figure.dispatchEvent(new CustomEvent('zx-evidence', { detail: '', bubbles: true }));
           if (/^ResizeObserver loop\b/i.test(String(event.data?.message ?? ''))) return;
           if (figure.classList.contains('zx-visual-ready')) {
             showRuntimeNotice(figure);
@@ -7131,10 +7385,12 @@ async function renderLesson() {
   $$('.cells', main).forEach(keyboardScrollable);
   routeLinks(main);
   linkHeadings(outline);
+  const state = record();
+  const history = attempts();
   const repaintFoot = buildFoot(main, lesson, quizzes);
-  enhanceQuizzes(main, quizzes, repaintFoot);
-  repaintFoot();
-  buildHead(main, lesson, outline, { sections: sections.length, quizzes: quizzes.length });
+  enhanceQuizzes(main, quizzes, repaintFoot, state, history);
+  repaintFoot(false, state, history);
+  buildHead(main, lesson, outline, { sections: sections.length, quizzes: quizzes.length }, state.place[file]);
 
   await Promise.all([enhanceCode(main), enhanceMath(main)]);
   tuneBreaks(main);
@@ -7178,7 +7434,7 @@ function linkHeadings(outline) {
   }
 }
 
-function buildHead(main, lesson, outline, counts) {
+function buildHead(main, lesson, outline, counts, savedPlace) {
   const kicker =
     lesson &&
     h(
@@ -7195,7 +7451,7 @@ function buildHead(main, lesson, outline, counts) {
     counts.quizzes > 0 && h('span', null, `${counts.quizzes} 道小测`)
   );
 
-  const place = outline.findIndex((section) => section.id === record().place[page.file]);
+  const place = outline.findIndex((section) => section.id === savedPlace);
   const resume =
     place > 0 &&
     !ZHIXU.anchor() &&
@@ -7228,16 +7484,18 @@ function buildFoot(main, lesson, quizzes) {
   const heading = h('p.zx-finish-title');
   const detail = h('p.zx-finish-note');
 
-  const paint = (fresh = false) => {
-    const date = record().done[page.file];
-    const score = quizScore(quizzes);
+  const paint = (fresh = false, state = record(), history = attempts()) => {
+    const date = state.done[page.file];
+    const score = quizScore(quizzes, state, history);
     slot.setAttribute('aria-pressed', String(Boolean(date)));
     slot.title = date ? '取消盖章' : '盖章，标记这一讲已读完';
     slot.replaceChildren(date ? seal('知序读毕', fresh) : '盖章');
     heading.textContent = date ? '这一讲读完了' : '读完了？盖个章';
     detail.textContent = [
       date ? `${date} 读毕` : '目录里会留下一枚小印',
-      score.total && `小测答对 ${score.right} / ${score.total}`
+      score.total && `练习完成 ${score.completed} / ${score.total}`,
+      score.objective && `独立答对 ${score.right} / ${score.objective}`,
+      score.pending && `${score.pending} 题待核验或重做`
     ]
       .filter(Boolean)
       .join('　');
@@ -7404,6 +7662,778 @@ function highlight(text, words) {
   return splitHits(text, words).map(([piece, hit]) => (hit ? h('mark', null, piece) : piece));
 }
 
+// —— excerpts.js ——
+/* Map a visible selection to private, versioned evidence. Never serialize surrounding HTML. */
+
+const EXCERPT_UI =
+  '.zx-resume,.zx-finish,.zx-foot,.zx-stepper-bar,.zx-visual-notice,.zx-revision-content,.zx-answers,.zx-find-banner,.zx-note-marker';
+const OMIT_EXCERPT =
+  EXCERPT_UI +
+  ',button, input, textarea, select, script, style, [hidden], [aria-hidden="true"]:not(.katex-html), .zx-answers, .zx-quiz-bar, .zx-revision-content, .zx-revision-tools, .zx-find-banner, .zx-note-marker, .zx-hint, .hint, .explain, .answer, .zx-study-figure, .katex-mathml, svg, .zx-meta, .zx-kicker';
+const EXCERPT_BLOCK = 'p,li,td,th,pre,figcaption,h1,h2,h3,h4,summary,.quiz,div.math,.cells,section';
+function excerptBlocks() {
+  return Array.from(document.querySelectorAll('main :is(' + EXCERPT_BLOCK + ')')).filter(
+    (el) => !el.closest(EXCERPT_UI)
+  );
+}
+
+const EXCERPT_ROOT = 'section[id], .zx-head';
+const EXCERPT_FLASH = 'zx-origin';
+
+function excerptAnchor(el) {
+  const root = el.closest(EXCERPT_ROOT);
+  const target = el.closest('[id]');
+  return target && root?.contains(target) && /^[a-z][a-z0-9-]*$/.test(target.id) ? target.id : root?.id || '';
+}
+
+function excerptAt(el, text, figure = false) {
+  return {
+    file: page.file,
+    anchor: excerptAnchor(el),
+    version: page.lesson?.sourceVersion || '',
+    text,
+    figure,
+    quiz: el.closest('.quiz')?.dataset.key || ''
+  };
+}
+
+function excerptPieces(scope, selection) {
+  const doc = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT);
+  const pieces = [];
+  const mathSeen = new Set();
+  let priorLine, priorCell;
+  for (let node = doc.nextNode(); node; node = doc.nextNode()) {
+    if (selection && !selection.intersectsNode(node)) continue;
+    const el = node.parentElement;
+    if (!el || el.closest(OMIT_EXCERPT) || !el.checkVisibility({ visibilityProperty: true, opacityProperty: true }))
+      continue;
+    const start = selection?.startContainer === node ? selection.startOffset : 0;
+    const end = selection?.endContainer === node ? selection.endOffset : node.length;
+    if (end <= start) continue;
+    const formula = el.closest('.zx-math');
+    if (formula) {
+      if (mathSeen.has(formula)) continue;
+      mathSeen.add(formula);
+      const tex = $('annotation[encoding="application/x-tex"]', formula)?.textContent;
+      if (tex) pieces.push({ el: formula, text: '$' + tex + '$', node: formula });
+      continue;
+    }
+    const range = new Range();
+    range.setStart(node, start);
+    range.setEnd(node, end);
+    if (!range.getClientRects().length) continue;
+    const cell = el.closest('.cells > span');
+    if (cell && cell !== priorCell && cell.parentElement === priorCell?.parentElement) {
+      pieces.push({ el, text: ' · ', node: cell });
+    }
+    priorCell = cell;
+    const line = el.closest('.zx-line');
+    if (line && priorLine && line !== priorLine && line.parentElement === priorLine.parentElement) {
+      const distance = Number(line.dataset.line) - Number(priorLine.dataset.line);
+      pieces.push({ el, text: '\n'.repeat(Math.max(1, Math.min(2001, distance))), node: line });
+    }
+    priorLine = line;
+    pieces.push({ el, text: node.data.slice(start, end), node });
+  }
+  return pieces;
+}
+
+function readExcerpts(range) {
+  const main = $('main');
+  if (!main || !main.contains(range.commonAncestorContainer) || range.collapsed) return [];
+  const records = [];
+  const blocks = excerptBlocks();
+  let last;
+  for (const { el, text } of excerptPieces(main, range)) {
+    const block = el.closest(EXCERPT_BLOCK) || main;
+    if (last !== block) {
+      const fingerprint = hash(
+        excerptPieces(block)
+          .map((piece) => piece.text)
+          .join('')
+      );
+      records.push({
+        ...excerptAt(block, ''),
+        code: block.matches('pre'),
+        position: blocks.indexOf(block),
+        fingerprint
+      });
+      last = block;
+    }
+    records.at(-1).text += text;
+  }
+  return records.map(({ code, ...r }) => ({ ...r, text: code ? r.text : r.text.trim() })).filter((r) => r.text.trim());
+}
+
+/* Exact, unique evidence only. A missing or repeated quote is never silently assigned to another sentence. */
+function locateExcerpt(ref, notify) {
+  CSS.highlights.delete(EXCERPT_FLASH);
+  const scope = ref.anchor ? document.getElementById(ref.anchor) : $('main');
+  if (!scope || !$('main')?.contains(scope)) return notify('原位置已变化，摘录仍保留在研读卡中。');
+  reveal(scope);
+  scope.scrollIntoView({ block: 'center' });
+  if (!ref.version || ref.version !== page.lesson?.sourceVersion) return notify('讲义已更新，请对照旧摘录重新核对。');
+  if (ref.figure) return notify('已回到原图。研读卡保留了摘录时的画面数据。');
+  const block = excerptBlocks()[ref.position];
+  if (!block || !scope.contains(block)) return notify('摘录所在的段落已变化，请核对原文。');
+  reveal(block);
+  const pieces = excerptPieces(block);
+  const text = pieces.map((p) => p.text).join('');
+  const at = text.indexOf(ref.text);
+  if (ref.fingerprint !== hash(text) || at < 0 || at !== text.lastIndexOf(ref.text))
+    return notify('未能唯一定位原句，请在本节核对摘录。');
+  const range = new Range();
+  let pos = 0;
+  for (const { node, text: part } of pieces) {
+    const end = pos + part.length;
+    if (pos <= at && at < end) {
+      if (node.nodeType === Node.TEXT_NODE) range.setStart(node, at - pos);
+      else range.setStartBefore(node);
+    }
+    const until = at + ref.text.length;
+    if (pos < until && until <= end) {
+      if (node.nodeType === Node.TEXT_NODE) range.setEnd(node, until - pos);
+      else range.setEndAfter(node);
+      break;
+    }
+    pos = end;
+  }
+  CSS.highlights.set(EXCERPT_FLASH, new Highlight(range));
+  scrollBy({ top: range.getBoundingClientRect().top - innerHeight / 3 });
+  addEventListener('pointerdown', () => CSS.highlights.delete(EXCERPT_FLASH), { once: true, signal: pageSignal() });
+}
+
+function selectionToolbar(add) {
+  const signal = pageSignal();
+  const bar = h('div.zx-quote-bar', { hidden: true, role: 'group', 'aria-label': '摘录操作' });
+  const hide = () => {
+    bar.hidden = true;
+  };
+  const take = (ask) => {
+    const sel = getSelection();
+    if (!sel?.rangeCount || sel.isCollapsed) return;
+    const refs = readExcerpts(sel.getRangeAt(0));
+    hide();
+    sel.removeAllRanges();
+    add(refs, ask);
+  };
+  for (const [label, ask] of [
+    ['＋ 摘录', false],
+    ['提问', true]
+  ]) {
+    const btn = h('button', { type: 'button' }, label);
+    btn.onpointerdown = (e) => e.preventDefault();
+    btn.onclick = () => take(ask);
+    bar.append(btn);
+  }
+  document.body.append(bar);
+  let render = 0;
+  document.addEventListener(
+    'selectionchange',
+    () => {
+      hide();
+      cancelAnimationFrame(render);
+      render = requestAnimationFrame(() => {
+        const sel = getSelection();
+        if (!sel?.rangeCount || sel.isCollapsed || $('dialog:modal')) return;
+        const range = sel.getRangeAt(0);
+        if (!$('main')?.contains(range.commonAncestorContainer)) return;
+        const rect = range.getBoundingClientRect();
+        if (!rect.width || rect.bottom <= 0 || rect.top >= innerHeight) return;
+        bar.hidden = false;
+        bar.style.left =
+          Math.max(
+            6,
+            Math.min(
+              document.documentElement.clientWidth - bar.offsetWidth - 6,
+              rect.x + (rect.width - bar.offsetWidth) / 2
+            )
+          ) + 'px';
+        bar.style.top =
+          Math.max(
+            6,
+            Math.min(
+              innerHeight - bar.offsetHeight - 6,
+              rect.top > bar.offsetHeight + 62 ? rect.top - bar.offsetHeight - 6 : rect.bottom + 6
+            )
+          ) + 'px';
+      });
+    },
+    { signal }
+  );
+  addEventListener('scroll', hide, { passive: true, signal });
+  addEventListener('resize', hide, { signal });
+  document.addEventListener(
+    'keydown',
+    (e) => {
+      if (e.key === 'Escape') hide();
+    },
+    { signal }
+  );
+  onClear(() => {
+    cancelAnimationFrame(render);
+    bar.remove();
+    CSS.highlights.delete(EXCERPT_FLASH);
+  });
+}
+
+function enableFigureQuotes(add) {
+  const main = $('main');
+  main.addEventListener(
+    'zx-evidence',
+    (e) => {
+      const figure = e.target;
+      if (!figure.matches('figure[data-zx-visual]') || !figure.id) return;
+      let btn = $('.zx-study-figure', figure);
+      if (!e.detail) {
+        btn?.remove();
+        return;
+      }
+      if (!btn) {
+        btn = h('button.zx-study-figure', { type: 'button' }, '＋ 摘录这一步');
+        figure.append(btn);
+      }
+      btn.onclick = () => add([excerptAt(figure, e.detail, true)], true);
+    },
+    { signal: pageSignal() }
+  );
+}
+
+// —— study-data.js ——
+/* The course travels without this private notebook. Review cards and attempts have independent version keys. */
+
+const STUDY_KEY = 'zhixu:study:1:' + course.id;
+const studyModes = {
+  hint: '只提示下一步',
+  check: '检查我的推理',
+  explain: '解释这处疑问',
+  vary: '换条件出一道题'
+};
+const emptyQuestion = () => ({ refs: [], question: '', mode: 'hint', reply: '' });
+
+const within = (v, limit) => typeof v === 'string' && v.length <= limit;
+const validExcerpt = (r) =>
+  r &&
+  typeof r.file === 'string' &&
+  /^[a-z0-9][a-z0-9-]*\.html$/.test(r.file) &&
+  within(r.anchor, 250) &&
+  /^(?:[a-z][a-z0-9-]*)?$/.test(r.anchor) &&
+  within(r.version, 16) &&
+  /^(?:[a-f0-9]{16})?$/.test(r.version) &&
+  within(r.text, 2000) &&
+  !!r.text.trim() &&
+  typeof r.figure === 'boolean' &&
+  (r.figure || (Number.isInteger(r.position) && r.position >= -1 && within(r.fingerprint, 12))) &&
+  within(r.quiz, 250) &&
+  /^[a-z0-9-]*$/.test(r.quiz);
+
+function isQuestion(q) {
+  return (
+    q &&
+    Array.isArray(q.refs) &&
+    q.refs.length <= 8 &&
+    q.refs.every(validExcerpt) &&
+    within(q.question, 2000) &&
+    within(q.reply, 8000) &&
+    typeof q.mode === 'string' &&
+    Object.hasOwn(studyModes, q.mode)
+  );
+}
+
+function isStudy(data) {
+  return (
+    !!data &&
+    isQuestion(data.draft) &&
+    Array.isArray(data.cards) &&
+    new Set(data.cards.map((c) => c?.id)).size === data.cards.length &&
+    data.cards.every(
+      (c) =>
+        isQuestion(c) &&
+        c.refs.length &&
+        within(c.id, 32) &&
+        /^[a-f0-9]{32}$/.test(c.id) &&
+        within(c.day, 10) &&
+        /^\d{4}-\d\d-\d\d$/.test(c.day) &&
+        within(c.retry, 2000)
+    )
+  );
+}
+
+function readStudy() {
+  const data = JSON.parse(localStorage.getItem(STUDY_KEY));
+  if (data === null || data === undefined) return { draft: emptyQuestion(), cards: [] };
+  if (!isStudy(data)) throw new Error('Invalid study record');
+  return data;
+}
+
+const saveStudy = (data) => ZHIXU.write(STUDY_KEY, data);
+
+function questionCard(draft) {
+  return { ...draft, id: annotationId(), day: today(), retry: '' };
+}
+
+/* This allowlist is also the preview. No neighboring text, private revisions, local keys or earlier replies. */
+function studyPrompt(draft) {
+  const parts = draft.refs.map(({ text }, index) => '[' + (index + 1) + '] ' + text);
+  return [studyModes[draft.mode], ...parts, draft.question.trim()].filter(Boolean).join('\n\n');
+}
+
+function studyMarkdown(card) {
+  const block = (text) =>
+    text
+      .split(/\r\n?|\n/)
+      .map((line) => '    ' + line)
+      .join('\n');
+  const header = [
+    '---',
+    'zhixu_course: ' + JSON.stringify(course.id),
+    'zhixu_card: ' + JSON.stringify(card.id),
+    'date: ' + card.day,
+    '---'
+  ].join('\n');
+  const body = [header, '# ' + studyModes[card.mode], block(card.question)];
+  for (const [i, r] of card.refs.entries()) {
+    body.push(
+      '## ' +
+        (i + 1) +
+        ' · [' +
+        r.file +
+        '](./' +
+        r.file +
+        (r.anchor ? '#' + r.anchor : '') +
+        ') · ' +
+        (r.version || '旧版'),
+      block(r.text)
+    );
+  }
+  if (card.reply) body.push('## 参考回复', block(card.reply));
+  if (card.retry) body.push('## 我的重做', block(card.retry));
+  return body.join('\n\n') + '\n';
+}
+
+// —— study.js ——
+/* A reader can gather evidence, leave a question, and attempt it again without seeing the prior explanation. */
+
+const PENDING_SOURCE = STUDY_KEY + ':locate';
+let noticeTimer;
+function studyNotice(text) {
+  let el = $('.zx-study-notice');
+  if (!el) {
+    el = h('div.zx-study-notice', { role: 'status' });
+    document.body.append(el);
+  }
+  el.textContent = text;
+  clearTimeout(noticeTimer);
+  noticeTimer = setTimeout(() => el.remove(), 4000);
+}
+
+function studyButton(label, click, primary = false) {
+  const btn = h('button.zx-btn' + (primary ? '.zx-btn--primary' : ''), { type: 'button' }, label);
+  btn.onclick = click;
+  return btn;
+}
+
+const studyRow = (...items) => h('div.zx-study-row', null, items);
+const studyNote = (text) => h('p.zx-study-note', null, text);
+const studyText = (text) => h('p.zx-study-text', null, text);
+
+/* Render whole, explicitly selected math expressions. The send preview remains exact plain text. */
+function excerptView(ref) {
+  const el = studyText(ref.text);
+  if (/^\$[^$]+\$$/.test(ref.text)) {
+    ZHIXU.need('math')
+      .then(() => {
+        if (el.isConnected)
+          katex.render(ref.text.slice(1, -1), el, { throwOnError: false, trust: false, maxExpand: 300, maxSize: 5 });
+      })
+      .catch(() => {
+        el.textContent = ref.text;
+      });
+  }
+  return el;
+}
+
+function jumpExcerpt(ref, modal) {
+  const file = annotationLesson(ref.file);
+  if (!lessonByFile(file)) return studyNotice('讲次已移除，保留原摘录。');
+  closePanel(modal);
+  if (modal.open) return;
+  if (file === page.file) return locateExcerpt(ref, studyNotice);
+  if (!ZHIXU.write(PENDING_SOURCE, ref, 'sessionStorage')) return studyNotice('无法保存跳转位置。');
+  ZHIXU.go(file, ref.anchor);
+}
+
+function excerptList(refs, modal, remove) {
+  return refs.map((ref, i) => {
+    const lesson = lessonByFile(annotationLesson(ref.file));
+    const changed = !ref.version || ref.version !== lesson?.sourceVersion;
+    const label = lesson ? '第 ' + lesson.number + ' 讲 · ' + lesson.title : '原讲次已移除';
+    const title = h('button.zx-study-link', { type: 'button', disabled: !lesson }, '[' + (i + 1) + '] ' + label);
+    title.onclick = () => jumpExcerpt(ref, modal);
+    const drop = remove && studyButton('移除', () => remove(i));
+    if (drop) drop.setAttribute('aria-label', '移除摘录 ' + (i + 1));
+    return h(
+      'div.zx-study-quote',
+      null,
+      studyRow(title, drop),
+      excerptView(ref),
+      changed && studyNote('旧版摘录 · 请回到原处核对'),
+      ref.figure && studyNote('摘录时的图中状态')
+    );
+  });
+}
+
+function studyConnection() {
+  const label = $('meta[name="zhixu-tutor"]')?.content;
+  return label && location.hostname === '127.0.0.1' && /^\/[a-f0-9]{48}\/$/.test(location.pathname) ? label : null;
+}
+
+function studyDialog(data, commit, paintBadge) {
+  $('.zx-study-notice')?.remove();
+  const body = h('div.zx-dialog-body.zx-study-body');
+  const status = h('p.zx-study-status', { role: 'status' });
+  const modal = panel('zx-dialog.zx-study', '研读', body, status);
+  modal.setAttribute('aria-label', '研读');
+  const say = (text) => {
+    status.textContent = text;
+  };
+  let pending;
+  let dirty = false;
+  const persist = () => {
+    if (!commit(data)) {
+      dirty = true;
+      say('保存失败或另一页已更新。请先导出 Markdown，关闭后重新打开。');
+      return false;
+    }
+    dirty = false;
+    paintBadge();
+    return true;
+  };
+  const stop = () => {
+    pending?.abort();
+    pending = null;
+  };
+  guardPanel(modal, (close) => {
+    if (dirty && !confirm('还有未保存的变更，仍要关闭吗？')) return;
+    stop();
+    close();
+  });
+  modal.addEventListener(
+    'close',
+    () => {
+      stop();
+      modal.remove();
+    },
+    { once: true }
+  );
+  const downloadCard = (c) => download('zhixu-' + c.id + '.md', studyMarkdown(c), 'text/markdown');
+  const resetBody = (...children) => {
+    body.replaceChildren(...children.flat().filter(Boolean));
+    body.scrollTop = 0;
+    say('');
+  };
+  const toCards = () => {
+    const list = data.cards.map((c) => {
+      const title = c.question.trim() || c.refs[0].text;
+      const view = studyButton(title.slice(0, 75) + (title.length > 75 ? '…' : ''), () => review(c));
+      return h(
+        'div.zx-card-item',
+        null,
+        studyNote(c.day + ' · ' + c.refs.length + ' 处摘录 · ' + (c.retry ? '已写重做' : '待重做')),
+        view
+      );
+    });
+    resetBody(
+      studyRow(studyButton('返回提问', draftView), h('strong', null, '复习卡 · ' + data.cards.length)),
+      list.length ? list : studyNote('保存问题后可以先独立作答，再回看摘录和原来的解释。')
+    );
+  };
+  const review = (c) => {
+    const field = h('textarea', {
+      rows: 4,
+      maxlength: 2000,
+      'aria-label': '我的重做',
+      placeholder: '先独立写下理由，再核对原文。'
+    });
+    field.value = c.retry;
+    field.oninput = () => {
+      c.retry = field.value;
+      persist();
+    };
+    const answer = h(
+      'details',
+      null,
+      h('summary', null, '核对原文与参考回复'),
+      excerptList(c.refs, modal),
+      c.reply && studyText(c.reply)
+    );
+    resetBody(
+      studyRow(
+        studyButton('全部复习卡', toCards),
+        studyButton('导出 Markdown', () => downloadCard(c)),
+        studyButton('删除', () => {
+          if (!confirm('删除这张复习卡及重做记录？')) return;
+          const old = data.cards;
+          data.cards = old.filter((item) => item.id !== c.id);
+          if (persist()) toCards();
+          else data.cards = old;
+        })
+      ),
+      h('h3', null, c.question || '试着复述当时的疑问'),
+      studyNote(c.day + ' · ' + studyModes[c.mode] + ' · 自由练习，不计入小测成绩'),
+      field,
+      answer
+    );
+  };
+  function draftView() {
+    const draft = data.draft;
+    const modes = h(
+      'select',
+      { 'aria-label': '求助方式' },
+      Object.entries(studyModes).map(([value, label]) => h('option', { value }, label))
+    );
+    modes.value = draft.mode;
+    const question = h('textarea', {
+      rows: 3,
+      maxlength: 2000,
+      'aria-label': '我的疑问',
+      placeholder: '例如，为什么这一步可以排除中点？'
+    });
+    question.value = draft.question;
+    const revise = () => {
+      draft.question = question.value;
+      draft.mode = modes.value;
+      if (draft.reply) {
+        draft.reply = '';
+        reply.replaceChildren();
+      }
+      persist();
+    };
+    question.oninput = revise;
+    modes.onchange = revise;
+    const reply = h('div.zx-study-reply');
+    function showReply() {
+      if (draft.reply)
+        reply.replaceChildren(
+          h('strong', null, 'AI 参考回复'),
+          studyText(draft.reply),
+          studyNote('请点上方编号核对依据。模型可能出错。')
+        );
+    }
+    showReply();
+    const list = excerptList(draft.refs, modal, (i) => {
+      draft.refs.splice(i, 1);
+      draft.reply = '';
+      draftView();
+      persist();
+    });
+    const next = studyButton('预览提问', preview, true);
+    const save = studyButton('存为复习卡', () => {
+      if (!draft.question.trim()) {
+        question.focus();
+        return say('写下一个问题，方便下次独立作答。');
+      }
+      const c = questionCard(draft);
+      data.cards.unshift(c);
+      data.draft = emptyQuestion();
+      if (!persist()) {
+        data.draft = draft;
+        data.cards.shift();
+        return;
+      }
+      draftView();
+      say('已存入复习卡，下次可先答后看。');
+    });
+    next.disabled = save.disabled = !draft.refs.length;
+    const help = studyButton('继续阅读', () => closePanel(modal));
+    const actions = studyRow(
+      next,
+      save,
+      draft.refs.length ? studyButton('导出 Markdown', () => downloadCard(questionCard(draft))) : null
+    );
+    resetBody(
+      studyRow(modes, studyButton('复习卡（' + data.cards.length + '）', toCards)),
+      question,
+      studyRow(h('strong', null, '摘录 · ' + draft.refs.length + ' / 8'), help),
+      list,
+      !list.length && studyNote('选中正文后点「摘录」，可跨讲累积。也可在段落菜单或支持的交互图中添加。'),
+      reply,
+      actions
+    );
+  }
+  function preview() {
+    const draft = data.draft;
+    const message = studyPrompt(draft);
+    const provider = studyConnection();
+    const back = studyButton('返回编辑', () => {
+      stop();
+      draftView();
+    });
+    const copy = studyButton('复制提问', async () => {
+      try {
+        await navigator.clipboard.writeText(message);
+        say('已复制提问。');
+      } catch {
+        say('浏览器未允许复制，请手动选择上方文字。');
+      }
+    });
+    const send = studyButton(
+      '发送给 AI',
+      async () => {
+        if (pending) return;
+        if (!persist()) return;
+        if (!markStudyHelp(draft.refs.map((r) => ({ ...r, file: annotationLesson(r.file) }))))
+          return say('题目已更新或无法记录求助，请回原题重新摘录。');
+        const controller = new AbortController();
+        pending = controller;
+        send.disabled = true;
+        back.textContent = '取消请求';
+        say('正在等待回复…');
+        try {
+          const res = await fetch(location.pathname + 'ask', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-Zhixu-Study': '1' },
+            body: JSON.stringify({ message }),
+            signal: controller.signal,
+            redirect: 'error',
+            cache: 'no-store'
+          });
+          const payload = await res.json();
+          if (!res.ok || typeof payload.text !== 'string' || !payload.text.trim() || payload.text.length > 8000)
+            throw new Error(payload.error || 'Invalid provider response');
+          if (pending !== controller || !modal.open) return;
+          draft.reply = payload.text;
+          const invalid = [...draft.reply.matchAll(/\[(\d+)\]/g)].some(
+            ([, n]) => Number(n) < 1 || Number(n) > draft.refs.length
+          );
+          draftView();
+          if (persist()) say(invalid ? '回复中含不存在的引用编号，请核对。' : '回复已保存到本机。');
+          $('.zx-study-reply', body).scrollIntoView({ block: 'nearest' });
+        } catch (err) {
+          if (!controller.signal.aborted) say('请求没有完成。' + err.message);
+        } finally {
+          if (pending === controller) pending = null;
+          send.disabled = false;
+          back.textContent = '返回编辑';
+        }
+      },
+      true
+    );
+    const hasQuiz = draft.refs.some((r) => r.quiz);
+    const guide = h(
+      'details',
+      null,
+      h('summary', null, '如何连接自己的模型？'),
+      studyNote(
+        '在可信课程目录中配置模型，运行 node template/tools/tutor.js 指定单文件，打开终端显示的本机地址。详见 template/TUTOR.md。密钥无需填入页面。'
+      )
+    );
+    resetBody(
+      h('strong', null, '核对提问内容'),
+      studyText(message),
+      studyNote(
+        provider
+          ? '将发送至 ' + provider + '。仅发送以上内容与固定教学指令。'
+          : '离线阅读 · 内容只在本机。可以复制提问或连接自己的模型。'
+      ),
+      provider && hasQuiz && studyNote('发送前将为引用的小测记一次求助，取消或请求失败也会保留。'),
+      studyRow(provider && send, copy, back),
+      !provider && guide
+    );
+  }
+  draftView();
+  show(modal);
+}
+
+function studyTool() {
+  const badge = h('span.zx-study-count', { hidden: true });
+  const name = '研读与提问';
+  const tool = h(
+    'button.zx-tool.zx-study-tool',
+    { type: 'button', 'aria-label': name, title: name + ' · Q' },
+    icon('study'),
+    h('span.zx-study-label', null, '研读'),
+    badge
+  );
+  const refresh = () => {
+    try {
+      const doc = readStudy();
+      badge.textContent = String(doc.draft.refs.length);
+      badge.hidden = !doc.draft.refs.length;
+    } catch {
+      badge.hidden = true;
+    }
+  };
+  function open(refs, ask = true) {
+    let data;
+    try {
+      data = readStudy();
+    } catch {
+      return studyNotice('研读记录无法读取。请检查本地备份。');
+    }
+    let snapshot = JSON.stringify(data);
+    const commit = (state) => {
+      try {
+        if (!isStudy(state) || snapshot !== JSON.stringify(readStudy()) || !saveStudy(state)) return false;
+        snapshot = JSON.stringify(state);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    if (refs) {
+      if (!refs.length) return studyNotice('请只选择讲义正文或题干。');
+      const seen = new Set(data.draft.refs.map((r) => JSON.stringify(r)));
+      const fresh = refs.filter((r) => !seen.has(JSON.stringify(r)));
+      if (fresh.some((r) => r.text.length > 2000) || fresh.length + data.draft.refs.length > 8)
+        return studyNotice('最多摘录 8 处，每处不超过 2,000 字。请缩小选区。');
+      if (fresh.length) {
+        data.draft.refs.push(...fresh);
+        data.draft.reply = '';
+        if (!commit(data)) return studyNotice('摘录未保存，请检查存储空间或刷新页面。');
+        refresh();
+      }
+      if (!ask) return studyNotice('研读 · 已摘录 ' + data.draft.refs.length + ' 处，按 Q 查看。');
+    }
+    studyDialog(data, commit, refresh);
+  }
+  tool.onclick = () => {
+    const selection = getSelection();
+    const refs = selection?.rangeCount && !selection.isCollapsed ? readExcerpts(selection.getRangeAt(0)) : [];
+    open(refs.length ? refs : null);
+  };
+  refresh();
+  addEventListener(
+    'storage',
+    (e) => {
+      if (e.key === STUDY_KEY) refresh();
+    },
+    { signal: pageSignal() }
+  );
+  if (!page.home) {
+    selectionToolbar(open);
+    enableFigureQuotes(open);
+    document.addEventListener(
+      'zx-quote-paragraph',
+      (event) => {
+        const range = document.createRange();
+        range.selectNodeContents(event.target);
+        open(readExcerpts(range));
+      },
+      { signal: pageSignal() }
+    );
+  }
+  return tool;
+}
+
+function settleStudy() {
+  const ref = ZHIXU.read(PENDING_SOURCE, 'sessionStorage');
+  if (ref && annotationLesson(ref.file) === page.file && !page.home) {
+    ZHIXU.write(PENDING_SOURCE, null, 'sessionStorage');
+    if (isStudy({ draft: { ...emptyQuestion(), refs: [ref] }, cards: [] })) locateExcerpt(ref, studyNotice);
+  }
+}
+
 // —— settings.js ——
 /* Reader preferences, keyboard shortcuts and local backup management. */
 
@@ -7436,6 +8466,7 @@ const SHORTCUTS = [
   ['[', '上一讲'],
   [']', '下一讲'],
   ['n', '本讲笔记'],
+  ['q', '研读与提问'],
   ['Esc', '分层关闭浮层（先关内层菜单再关面板）']
 ];
 
@@ -7533,9 +8564,22 @@ function setupSettings() {
 
   const status = h('p.zx-status', { role: 'status' });
   const picker = h('input', { type: 'file', accept: 'application/json', hidden: true });
-  picker.addEventListener('change', async () => {
-    if (picker.files[0]) status.textContent = await restore(await picker.files[0].text());
-    picker.value = '';
+  let busy = false;
+  async function runTransfer(job) {
+    if (busy) return;
+    busy = true;
+    try {
+      status.textContent = await job();
+    } catch {
+      status.textContent =
+        '操作未完成。请检查备份格式和存储空间。若本机数据损坏，请在全新的浏览器用户配置中导入完整备份。';
+    } finally {
+      busy = false;
+      picker.value = '';
+    }
+  }
+  picker.addEventListener('change', () => {
+    if (picker.files[0]) void runTransfer(async () => restore(await picker.files[0].text()));
   });
   const action = (label, onClick) => {
     const button = h('button.zx-btn', { type: 'button' }, label);
@@ -7554,17 +8598,16 @@ function setupSettings() {
       h(
         'fieldset.zx-field',
         null,
-        h('legend', null, '学习记录（进度、小测、笔记）'),
+        h('legend', null, '学习记录与私人资料'),
         h(
           'div.zx-actions',
           null,
-          action('导出备份', backup),
+          action('导出备份', () => runTransfer(backup)),
           action('从备份恢复', () => picker.click()),
-          action('清除记录', async () => {
-            status.textContent = await clear();
-          }),
+          action('清除学习记录', () => runTransfer(clear)),
           picker,
-          status
+          status,
+          h('p.zx-study-note', null, '备份含本课进度、小测、笔记、批注、个人改写和研读卡。请私密保存。')
         )
       ),
       h(
@@ -7592,46 +8635,142 @@ function setupSettings() {
   return () => show(el);
 }
 
-const FORMAT = 1;
+const FORMAT = 2;
 
-function backup() {
-  const payload = { app: 'zhixu', format: FORMAT, course: course.id, exported: today(), record: record() };
-  download(`${course.id}-学习记录-${today()}.json`, JSON.stringify(payload, null, 2), 'application/json');
+function learningSnapshot() {
+  return { record: readCourseRecord(), attempts: readAttempts(), study: readStudy() };
+}
+
+async function backup() {
+  if (!(await beforeNoteRecordChange())) return '请先处理未保存的笔记。';
+  const [rows, revisions] = await Promise.all([listAnnotations(), listReaderRevisions()]);
+  const payload = {
+    app: 'zhixu',
+    format: FORMAT,
+    course: course.id,
+    exported: today(),
+    ...learningSnapshot(),
+    reader: annotationBackup(rows, revisions)
+  };
+  download(course.id + '-学习记录-' + today() + '.json', JSON.stringify(payload, null, 2), 'application/json');
+  return (
+    '已生成完整备份，含 ' +
+    rows.length +
+    ' 条批注、' +
+    revisions.length +
+    ' 条改写、' +
+    payload.study.cards.length +
+    ' 张研读卡。'
+  );
 }
 
 function summarize(data) {
-  const answers = Object.values(data.quiz).reduce((sum, lesson) => sum + Object.keys(lesson).length, 0);
-  return `已读 ${Object.keys(data.done).length} 讲、笔记 ${Object.keys(data.notes).length} 条、小测记录 ${answers} 条`;
+  const count = (items) => Object.values(items).reduce((n, row) => n + Object.keys(row).length, 0);
+  return (
+    '已读 ' +
+    Object.keys(data.record.done).length +
+    ' 讲、讲次笔记 ' +
+    Object.keys(data.record.notes).length +
+    ' 条、作答历史 ' +
+    count(data.attempts) +
+    ' 题、旧版记录 ' +
+    count(data.record.quiz) +
+    ' 题、复习卡 ' +
+    data.study.cards.length +
+    ' 张'
+  );
+}
+
+/* Local and IndexedDB records cannot share a transaction. Compensate failed writes without reverting newer changes. */
+async function applyLearning(previous, next, plan) {
+  const operations = [
+    [readCourseRecord, saveRecord, 'record'],
+    [readAttempts, saveAttempts, 'attempts'],
+    [readStudy, saveStudy, 'study']
+  ];
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  if (!same(previous, learningSnapshot())) return '记录刚刚发生变化，请重新操作。';
+  const applied = [];
+  try {
+    for (const [read, write, key] of operations) {
+      if (same(previous[key], next[key])) continue;
+      if (!write(next[key])) throw new Error('Cannot persist learning data');
+      applied.push(() => same(read(), next[key]) && write(previous[key]));
+    }
+    if (plan && !(await importReaderBackup(plan.annotations, plan.revisions, false)))
+      throw new Error('Concurrent reader update');
+  } catch {
+    const undone = applied.reverse().map((undo) => undo());
+    return undone.includes(false)
+      ? '并发更新或存储空间不足，未能完整回滚。请保留备份并核对现有数据。'
+      : '未完成写入，已撤回本次学习记录变更。请检查存储空间并重试。';
+  }
+  rebuild();
+  return '已更新，正在刷新。';
 }
 
 async function restore(text) {
-  let payload;
-  try {
-    payload = JSON.parse(text);
-  } catch (error) {
-    return '这不是知序的备份文件。';
+  const payload = JSON.parse(text);
+  if (payload?.app !== 'zhixu' || typeof payload.exported !== 'string' || ![1, FORMAT].includes(payload.format))
+    return '不支持的备份格式。';
+  if (payload.course !== course.id) return '这份备份属于另一门课。';
+  if (!isRecord(payload.record) || !Object.hasOwn(payload.record, 'quiz') || !Object.hasOwn(payload.record, 'notes'))
+    return '学习记录不完整，没有恢复。';
+  let plan;
+  let note = '旧版备份仅替换原有进度、小测旧记录和讲次笔记。新版作答、研读和批注保持不变。';
+  if (payload.format === FORMAT) {
+    if (
+      !Object.keys(filled(null)).every((k) => Object.hasOwn(payload.record, k)) ||
+      !isAttempts(payload.attempts) ||
+      !isStudy(payload.study)
+    )
+      return '作答或研读记录无效。';
+    const parsed = parseAnnotationBackup(JSON.stringify(payload.reader));
+    const [rows, revisions] = await Promise.all([listAnnotations(), listReaderRevisions()]);
+    plan = {
+      annotations: planAnnotationImport(parsed.annotations, rows),
+      revisions: planRevisionImport(parsed.revisions, revisions)
+    };
+    const items = [...plan.annotations, ...plan.revisions];
+    note =
+      '批注和个人改写仅合并新增 ' +
+      items.filter((i) => i.status === 'new').length +
+      ' 条，保留本机冲突项 ' +
+      items.filter((i) => i.status === 'conflict').length +
+      ' 条。';
   }
-  if (payload?.app !== 'zhixu' || typeof payload.exported !== 'string') return '这不是知序的备份文件。';
-  if (payload.format !== FORMAT) return '这份备份的格式版本不对，没有恢复。';
-  if (payload.course !== course.id) return `这份备份属于另一门课（${payload.course}）。`;
-  if (!isRecord(payload.record)) return '备份文件的内容不完整或已损坏，没有恢复。';
-  const question = [
-    `这份备份导出于 ${payload.exported}，里面有：${summarize(filled(payload.record))}。`,
-    `恢复会替换这门课现在的学习记录（${summarize(record())}）。继续吗？`
-  ].join('\n');
-  if (!confirm(question)) return '没有恢复。';
-  if (!(await beforeNoteRecordChange())) return '请先完成笔记输入并处理未保存的草稿。';
-  if (!saveRecord(payload.record)) return '写入失败：浏览器不允许保存数据。';
-  rebuild();
-  return '已恢复，正在刷新页面。';
+  if (!(await beforeNoteRecordChange())) return '请先处理未保存的笔记。';
+  const previous = learningSnapshot();
+  const next = {
+    record: filled(payload.record),
+    attempts: plan ? payload.attempts : previous.attempts,
+    study: plan ? payload.study : previous.study
+  };
+  if (
+    !confirm(
+      '将用 ' +
+        payload.exported +
+        ' 的备份替换本课学习记录。包括研读草稿在内的未备份更改可能丢失。\n恢复后：' +
+        summarize(next) +
+        '。\n当前：' +
+        summarize(previous) +
+        '。\n' +
+        note +
+        '\n继续吗？'
+    )
+  )
+    return '已取消。';
+  return applyLearning(previous, next, plan);
 }
 
 async function clear() {
-  if (!confirm('清除这门课的全部学习记录？这一步无法撤销。')) return '';
-  if (!(await beforeNoteRecordChange())) return '请先完成笔记输入并处理未保存的草稿。';
-  if (!saveRecord(null)) return '写入失败：浏览器不允许保存数据。';
-  rebuild();
-  return '已清除，正在刷新页面。';
+  if (!confirm('清除本课进度、小测、讲次笔记和研读记录？批注和个人改写单独保留。操作无法撤销。')) return '';
+  if (!(await beforeNoteRecordChange())) return '请先处理未保存的笔记。';
+  return applyLearning(learningSnapshot(), {
+    record: filled(null),
+    attempts: {},
+    study: { draft: emptyQuestion(), cards: [] }
+  });
 }
 
 // —— main.js ——
@@ -7676,15 +8815,30 @@ function switchTo(file) {
 
 /* Reveal the fully enhanced lesson before measuring anchors and restoring scroll position. */
 async function mount(current) {
-  buildHeader({ search, settings, notes: page.home ? null : toggleNotes });
+  buildHeader({ search, settings, study: studyTool(), notes: page.home ? null : toggleNotes });
   const settle = page.home ? renderHome() : await renderLesson();
   if (!current()) return;
+  const goals = $('.zx-head > .goals');
+  if (goals) {
+    const button = h(
+      'button.zx-goals-toggle',
+      { type: 'button', 'aria-expanded': 'false' },
+      '展开本讲目标（' + goals.children.length + '）'
+    );
+    button.onclick = () => {
+      const open = button.getAttribute('aria-expanded') !== 'true';
+      button.setAttribute('aria-expanded', String(open));
+      button.textContent = open ? '收起本讲目标' : '展开本讲目标（' + goals.children.length + '）';
+    };
+    goals.before(button);
+  }
   root.classList.remove('zx-loading');
   settle();
   await measure();
   if (current()) {
     root.classList.add('zx-ready');
     notesReady();
+    settleStudy();
   }
 }
 
@@ -7697,7 +8851,7 @@ async function measure() {
 
 function bindKeys() {
   const forward = () => (page.home ? $('.zx-cover-go').click() : go(1));
-  const keys = { '/': search, n: toggleNotes, '[': () => go(-1), ']': forward };
+  const keys = { '/': search, n: toggleNotes, q: () => $('.zx-study-tool').click(), '[': () => go(-1), ']': forward };
 
   addEventListener('keydown', (event) => {
     if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;

@@ -100,7 +100,7 @@
   --c-note: #448aff;
   --c-insight: #00bfa5;
   --c-memory: #00b0ff;
-  --c-question: #64dd17;
+  --c-question: var(--good);
   --c-pitfall: #ff9100;
   --c-danger: #ff1744;
   --c-exam: #7c4dff;

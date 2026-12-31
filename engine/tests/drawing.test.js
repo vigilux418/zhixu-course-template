@@ -51,7 +51,10 @@ test('Drawing replaces only the requested figure and matches the example sources
   assert.equal(fs.readFileSync(path.join(dir, 'a.html'), 'utf8'), `<main>${expected}</main>`);
   assert.throws(() => drawFigure(dir, 'plot.json', { out: '../plot.html' }), /inside the course/);
   assert.ok(
-    fs.readFileSync(path.join(root, '03-time-complexity.html'), 'utf8').replace(/\r\n/g, '\n').includes(expected)
+    fs
+      .readFileSync(path.join(root, '03-time-complexity.html'), 'utf8')
+      .replace(/\r\n/g, '\n')
+      .includes(expected.replace('<figure ', '<figure data-source="visuals/growth.json" '))
   );
   const lesson = fs.readFileSync(path.join(root, '02-binary-search.html'), 'utf8');
   const html = decodeVisualPayload(lesson.match(/data-zx-visual="([^"]+)"/)[1]).html;

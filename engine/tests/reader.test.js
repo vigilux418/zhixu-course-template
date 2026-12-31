@@ -286,3 +286,119 @@ test('Packed courses support responsive figures, search, printing and quizzes of
   await page.evaluate(() => ZHIXU.go(ZHIXU.file, 'zx-quiz-qnu0ayb'));
   await page.waitForFunction(() => Math.abs(document.querySelector('#qnu0ayb').getBoundingClientRect().top) < 180);
 });
+
+test('Offline grades survive legacy progress writes, a corrected answer key and a return to the older course', async (t) => {
+  const { fragmentPage } = require('./tools/helpers');
+  function edition(answer) {
+    const dir = makeCourse({
+      'lesson.html': fragmentPage(
+        `<div class="quiz" id="stable" data-answer="${answer}"><p>1+1？</p><ol><li>3</li><li>2</li></ol>
+         <p class="hint">Count.</p></div>
+         <div class="quiz" id="reflect"><p>Why?</p><p class="explain">Explain.</p></div>`
+      )
+    });
+    const packed = lib('pack').pack(dir);
+    assert.equal(packed.result.errors, 0);
+    return path.join(dir, packed.file);
+  }
+  const context = await browser.newContext({ reducedMotion: 'reduce', offline: true });
+  t.after(() => context.close());
+  context.setDefaultTimeout(5500);
+  const page = await context.newPage();
+  await page.goto(pathToFileURL(edition('a')).href);
+  await page.waitForSelector('html.zx-ready');
+  const writeLegacy = (ok) =>
+    page.evaluate(
+      (ok) =>
+        ZHIXU.write('zhixu:course:test', {
+          quiz: { 'lesson.html': { stable: { ok, at: '2026-12-20', stem: '1+1？', id: 'stable' } } },
+          notes: { 'lesson.html': 'Keep this note.' }
+        }),
+      ok
+    );
+  await writeLegacy(true);
+  await page.reload();
+  await page
+    .locator('.zx-review')
+    .getByText(/待核验/)
+    .waitFor();
+  await page.locator('.zx-row').first().click();
+  const grade = (p) => p.locator('.zx-finish-note').textContent();
+  const submit = async (p, index) => {
+    const quiz = p.locator('#stable');
+    await quiz.locator('label.zx-opt').nth(index).click();
+    await button(quiz, '检查答案').click();
+  };
+  assert.match(await grade(page), /独立答对 0 \/ 1/);
+  await submit(page, 0);
+  await button(page.locator('#reflect'), '看参考答案').click();
+  await button(page.locator('#reflect'), '我答对了').click();
+  assert.match(await grade(page), /练习完成 2 \/ 2.*独立答对 1 \/ 1/);
+
+  const updated = await context.newPage();
+  await updated.goto(pathToFileURL(edition('b')).href);
+  await updated
+    .locator('.zx-review')
+    .getByText(/题目已更新/)
+    .waitFor();
+  await updated.locator('.zx-row').first().click();
+  assert.match(await grade(updated), /独立答对 0 \/ 1/);
+  await submit(updated, 1);
+  assert.match(await grade(updated), /独立答对 1 \/ 1/);
+
+  await writeLegacy(false);
+  await button(page.locator('#stable'), '重做').click();
+  await submit(page, 1);
+  await page.reload();
+  await submit(page, 0);
+  assert.match(await grade(page), /独立答对 0 \/ 1/);
+  assert.match(await page.locator('#stable .zx-quiz-status').textContent(), /提示后答对，明天可独立重做/);
+  await updated.reload();
+  assert.match(await grade(updated), /练习完成 2 \/ 2.*独立答对 1 \/ 1/);
+  assert.match(await updated.locator('#reflect .zx-quiz-status').textContent(), /自评答对/);
+  assert.equal(await updated.evaluate(() => ZHIXU.read('zhixu:course:test').notes['lesson.html']), 'Keep this note.');
+  const revisedQuiz = updated.locator('#stable');
+  await button(revisedQuiz, '查看答案').click();
+  await button(revisedQuiz, '重做').click();
+  await submit(updated, 1);
+  assert.match(await revisedQuiz.locator('.zx-quiz-status').textContent(), /看解后答对/);
+  assert.match(await grade(updated), /独立答对 0 \/ 1/);
+});
+
+test('Study cards retain only selected evidence, hide answers on retry and travel in a private backup', async (t) => {
+  const p = await open(t);
+  await p
+    .locator('#binary-guess > p')
+    .first()
+    .evaluate((el) => {
+      const hidden = document.createElement('span');
+      hidden.hidden = true;
+      hidden.textContent = 'PRIVATE_FIXTURE';
+      el.append(hidden);
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      getSelection().removeAllRanges();
+      getSelection().addRange(range);
+    });
+  await p.keyboard.press('q');
+  await p.getByLabel('我的疑问').fill('What premise permits this move?');
+  await button(p, '预览提问').click();
+  const preview = await p.locator('.zx-study-text').innerText();
+  assert.match(preview, /What premise/);
+  assert.doesNotMatch(preview, /PRIVATE_FIXTURE/);
+  assert.equal(await button(p, '发送给 AI').count(), 0);
+  await button(p, '返回编辑').click();
+  await button(p, '存为复习卡').click();
+  await button(p, '复习卡（1）').click();
+  await button(p, 'What premise permits this move?').click();
+  assert.equal(await p.locator('.zx-study-quote:visible').count(), 0);
+  await p.getByLabel('我的重做').fill('An ordering.');
+  await p.keyboard.press('Escape');
+  await button(p, '外观与设置').click();
+  const [file] = await Promise.all([p.waitForEvent('download'), button(p, '导出备份').click()]);
+  const data = JSON.parse(fs.readFileSync(await file.path(), 'utf8'));
+  assert.equal(data.format, 2);
+  assert.equal(data.study.cards[0].retry, 'An ordering.');
+  assert.equal(data.reader.app, 'zhixu-annotations');
+  assert.equal(data.study.cards[0].refs.length, 1);
+});

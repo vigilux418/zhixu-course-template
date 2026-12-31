@@ -29,6 +29,7 @@ export function buildHeader(actions) {
       'div.zx-tools',
       null,
       find,
+      actions.study,
       actions.notes && tool('note', '本讲笔记', actions.notes),
       !page.home && tool('print', '打印本讲', () => print(), '.zx-tool--wide'),
       tool('type', '外观与设置', actions.settings)

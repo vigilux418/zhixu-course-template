@@ -1,11 +1,21 @@
+import {
+  annotationBackup,
+  listAnnotations,
+  listReaderRevisions,
+  parseAnnotationBackup,
+  planAnnotationImport,
+  planRevisionImport,
+  importReaderBackup
+} from './annotation-store.js';
+import { emptyQuestion, isStudy, readStudy, saveStudy } from './study-data.js';
 /* Reader preferences, keyboard shortcuts and local backup management. */
 
 import { download, h, root, today } from './dom.js';
 import { course } from './course.js';
 import { panel, show } from './dialogs.js';
 import { rebuild } from './boot.js';
-import { filled, isRecord } from './record-shape.js';
-import { record, saveRecord, setPref } from './store.js';
+import { filled, isRecord, isAttempts } from './record-shape.js';
+import { readAttempts, saveAttempts, readCourseRecord, saveRecord, setPref } from './store.js';
 import { beforeNoteRecordChange } from './notebook.js';
 
 const CHOICES = [
@@ -36,6 +46,7 @@ const SHORTCUTS = [
   ['[', '上一讲'],
   [']', '下一讲'],
   ['n', '本讲笔记'],
+  ['q', '研读与提问'],
   ['Esc', '分层关闭浮层（先关内层菜单再关面板）']
 ];
 
@@ -133,9 +144,22 @@ export function setupSettings() {
 
   const status = h('p.zx-status', { role: 'status' });
   const picker = h('input', { type: 'file', accept: 'application/json', hidden: true });
-  picker.addEventListener('change', async () => {
-    if (picker.files[0]) status.textContent = await restore(await picker.files[0].text());
-    picker.value = '';
+  let busy = false;
+  async function runTransfer(job) {
+    if (busy) return;
+    busy = true;
+    try {
+      status.textContent = await job();
+    } catch {
+      status.textContent =
+        '操作未完成。请检查备份格式和存储空间。若本机数据损坏，请在全新的浏览器用户配置中导入完整备份。';
+    } finally {
+      busy = false;
+      picker.value = '';
+    }
+  }
+  picker.addEventListener('change', () => {
+    if (picker.files[0]) void runTransfer(async () => restore(await picker.files[0].text()));
   });
   const action = (label, onClick) => {
     const button = h('button.zx-btn', { type: 'button' }, label);
@@ -154,17 +178,16 @@ export function setupSettings() {
       h(
         'fieldset.zx-field',
         null,
-        h('legend', null, '学习记录（进度、小测、笔记）'),
+        h('legend', null, '学习记录与私人资料'),
         h(
           'div.zx-actions',
           null,
-          action('导出备份', backup),
+          action('导出备份', () => runTransfer(backup)),
           action('从备份恢复', () => picker.click()),
-          action('清除记录', async () => {
-            status.textContent = await clear();
-          }),
+          action('清除学习记录', () => runTransfer(clear)),
           picker,
-          status
+          status,
+          h('p.zx-study-note', null, '备份含本课进度、小测、笔记、批注、个人改写和研读卡。请私密保存。')
         )
       ),
       h(
@@ -192,44 +215,140 @@ export function setupSettings() {
   return () => show(el);
 }
 
-const FORMAT = 1;
+const FORMAT = 2;
 
-function backup() {
-  const payload = { app: 'zhixu', format: FORMAT, course: course.id, exported: today(), record: record() };
-  download(`${course.id}-学习记录-${today()}.json`, JSON.stringify(payload, null, 2), 'application/json');
+function learningSnapshot() {
+  return { record: readCourseRecord(), attempts: readAttempts(), study: readStudy() };
+}
+
+async function backup() {
+  if (!(await beforeNoteRecordChange())) return '请先处理未保存的笔记。';
+  const [rows, revisions] = await Promise.all([listAnnotations(), listReaderRevisions()]);
+  const payload = {
+    app: 'zhixu',
+    format: FORMAT,
+    course: course.id,
+    exported: today(),
+    ...learningSnapshot(),
+    reader: annotationBackup(rows, revisions)
+  };
+  download(course.id + '-学习记录-' + today() + '.json', JSON.stringify(payload, null, 2), 'application/json');
+  return (
+    '已生成完整备份，含 ' +
+    rows.length +
+    ' 条批注、' +
+    revisions.length +
+    ' 条改写、' +
+    payload.study.cards.length +
+    ' 张研读卡。'
+  );
 }
 
 function summarize(data) {
-  const answers = Object.values(data.quiz).reduce((sum, lesson) => sum + Object.keys(lesson).length, 0);
-  return `已读 ${Object.keys(data.done).length} 讲、笔记 ${Object.keys(data.notes).length} 条、小测记录 ${answers} 条`;
+  const count = (items) => Object.values(items).reduce((n, row) => n + Object.keys(row).length, 0);
+  return (
+    '已读 ' +
+    Object.keys(data.record.done).length +
+    ' 讲、讲次笔记 ' +
+    Object.keys(data.record.notes).length +
+    ' 条、作答历史 ' +
+    count(data.attempts) +
+    ' 题、旧版记录 ' +
+    count(data.record.quiz) +
+    ' 题、复习卡 ' +
+    data.study.cards.length +
+    ' 张'
+  );
+}
+
+/* Local and IndexedDB records cannot share a transaction. Compensate failed writes without reverting newer changes. */
+async function applyLearning(previous, next, plan) {
+  const operations = [
+    [readCourseRecord, saveRecord, 'record'],
+    [readAttempts, saveAttempts, 'attempts'],
+    [readStudy, saveStudy, 'study']
+  ];
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  if (!same(previous, learningSnapshot())) return '记录刚刚发生变化，请重新操作。';
+  const applied = [];
+  try {
+    for (const [read, write, key] of operations) {
+      if (same(previous[key], next[key])) continue;
+      if (!write(next[key])) throw new Error('Cannot persist learning data');
+      applied.push(() => same(read(), next[key]) && write(previous[key]));
+    }
+    if (plan && !(await importReaderBackup(plan.annotations, plan.revisions, false)))
+      throw new Error('Concurrent reader update');
+  } catch {
+    const undone = applied.reverse().map((undo) => undo());
+    return undone.includes(false)
+      ? '并发更新或存储空间不足，未能完整回滚。请保留备份并核对现有数据。'
+      : '未完成写入，已撤回本次学习记录变更。请检查存储空间并重试。';
+  }
+  rebuild();
+  return '已更新，正在刷新。';
 }
 
 async function restore(text) {
-  let payload;
-  try {
-    payload = JSON.parse(text);
-  } catch (error) {
-    return '这不是知序的备份文件。';
+  const payload = JSON.parse(text);
+  if (payload?.app !== 'zhixu' || typeof payload.exported !== 'string' || ![1, FORMAT].includes(payload.format))
+    return '不支持的备份格式。';
+  if (payload.course !== course.id) return '这份备份属于另一门课。';
+  if (!isRecord(payload.record) || !Object.hasOwn(payload.record, 'quiz') || !Object.hasOwn(payload.record, 'notes'))
+    return '学习记录不完整，没有恢复。';
+  let plan;
+  let note = '旧版备份仅替换原有进度、小测旧记录和讲次笔记。新版作答、研读和批注保持不变。';
+  if (payload.format === FORMAT) {
+    if (
+      !Object.keys(filled(null)).every((k) => Object.hasOwn(payload.record, k)) ||
+      !isAttempts(payload.attempts) ||
+      !isStudy(payload.study)
+    )
+      return '作答或研读记录无效。';
+    const parsed = parseAnnotationBackup(JSON.stringify(payload.reader));
+    const [rows, revisions] = await Promise.all([listAnnotations(), listReaderRevisions()]);
+    plan = {
+      annotations: planAnnotationImport(parsed.annotations, rows),
+      revisions: planRevisionImport(parsed.revisions, revisions)
+    };
+    const items = [...plan.annotations, ...plan.revisions];
+    note =
+      '批注和个人改写仅合并新增 ' +
+      items.filter((i) => i.status === 'new').length +
+      ' 条，保留本机冲突项 ' +
+      items.filter((i) => i.status === 'conflict').length +
+      ' 条。';
   }
-  if (payload?.app !== 'zhixu' || typeof payload.exported !== 'string') return '这不是知序的备份文件。';
-  if (payload.format !== FORMAT) return '这份备份的格式版本不对，没有恢复。';
-  if (payload.course !== course.id) return `这份备份属于另一门课（${payload.course}）。`;
-  if (!isRecord(payload.record)) return '备份文件的内容不完整或已损坏，没有恢复。';
-  const question = [
-    `这份备份导出于 ${payload.exported}，里面有：${summarize(filled(payload.record))}。`,
-    `恢复会替换这门课现在的学习记录（${summarize(record())}）。继续吗？`
-  ].join('\n');
-  if (!confirm(question)) return '没有恢复。';
-  if (!(await beforeNoteRecordChange())) return '请先完成笔记输入并处理未保存的草稿。';
-  if (!saveRecord(payload.record)) return '写入失败：浏览器不允许保存数据。';
-  rebuild();
-  return '已恢复，正在刷新页面。';
+  if (!(await beforeNoteRecordChange())) return '请先处理未保存的笔记。';
+  const previous = learningSnapshot();
+  const next = {
+    record: filled(payload.record),
+    attempts: plan ? payload.attempts : previous.attempts,
+    study: plan ? payload.study : previous.study
+  };
+  if (
+    !confirm(
+      '将用 ' +
+        payload.exported +
+        ' 的备份替换本课学习记录。包括研读草稿在内的未备份更改可能丢失。\n恢复后：' +
+        summarize(next) +
+        '。\n当前：' +
+        summarize(previous) +
+        '。\n' +
+        note +
+        '\n继续吗？'
+    )
+  )
+    return '已取消。';
+  return applyLearning(previous, next, plan);
 }
 
 async function clear() {
-  if (!confirm('清除这门课的全部学习记录？这一步无法撤销。')) return '';
-  if (!(await beforeNoteRecordChange())) return '请先完成笔记输入并处理未保存的草稿。';
-  if (!saveRecord(null)) return '写入失败：浏览器不允许保存数据。';
-  rebuild();
-  return '已清除，正在刷新页面。';
+  if (!confirm('清除本课进度、小测、讲次笔记和研读记录？批注和个人改写单独保留。操作无法撤销。')) return '';
+  if (!(await beforeNoteRecordChange())) return '请先处理未保存的笔记。';
+  return applyLearning(learningSnapshot(), {
+    record: filled(null),
+    attempts: {},
+    study: { draft: emptyQuestion(), cards: [] }
+  });
 }

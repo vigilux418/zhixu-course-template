@@ -43,7 +43,7 @@ export function guardPanel(el, guard) {
   });
 }
 
-function closePanel(el, closed) {
+export function closePanel(el, closed) {
   const close = () => {
     el.close();
     closed?.();

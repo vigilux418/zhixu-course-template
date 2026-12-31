@@ -312,6 +312,8 @@ Use `cards` for two to four parallel concepts. Use a definition list for term–
 
 Examples are numbered automatically. Optionally add `data-title`. Place the complete problem before one direct `details.answer`. Put its reasoning in the body after `summary`. Optional hints may use a separate `details` before the answer. Avoid putting givens only in a title or an earlier solution.
 
+For a prediction exercise, add `data-print-page` to `details.answer` to start its solution on a new printed page. Keep the first frame, caption, text fallback and accessible name within the same givens. Use a different input for the preceding demonstration if it would expose hidden values.
+
 ### 5.12 Quizzes
 
 ```html
@@ -425,6 +427,8 @@ Read from the start and from the practice link. Ask a separate reader to cover t
 
 ## 8. Independent review
 
+For each high-risk step, keep a private first-view capture, its visible premises and a fresh reader's justified attempt before showing any solution. Ask them to read diagrams without the caption first. Check the actual reveal and a changed condition from the lesson and revision entry points. Inspect search, keyboard focus, alternative text, narrow layouts and print for missing facts or early answers. Report any missing independent check.
+
 Run these commands from the course root. Use the same lesson filters throughout a batch. Keep packets and the private map outside the course and away from the solver until needed.
 
 ```sh
@@ -443,3 +447,13 @@ node template/tools/zx.js audit --against ../before.json
 ## 9. Acceptance
 
 Run a full `build`. Resolve all errors. Use `look`, inspect the figures and any answer routes in the reader, and check the saved course identity. Confirm wide and compact figures show the same claims. In hand-drawn diagrams mark shared facts with `data-fact` and directed connections with `data-arrow` as described in the [drawing guide](visual-guide.md). Replay intermediate states and check what the arrows actually connect. For standalone delivery, open the exported file offline and exercise links, formulas, quizzes and interactions. Report any areas that remain unverified.
+
+## Publication and upgrades
+
+- Run `build` after edits. The directory reader depends on the generated `course/data.js`. Keep the course ID, lesson files and quiz IDs stable. Correcting a key, changing a choice, moving a diagram marker or changing a local quiz image can invalidate a result. Use `data-grade-version="2"` on the quiz and increment it if a changed premise lies outside its markup. Check `audit --against` before publishing. An old unversioned score is retained as historical evidence.
+- In an interactive visual, set `document.body.dataset.zxEvidence` to a short plain-text description of the **current observation** on each transition. Keep it within 600 UTF-16 units. Do not include unopened values, later reasoning or personal data. Clear it when there is no meaningful observation. Check the caption, keyboard path, text alternative and first frame before showing a solution.
+- Run `node template/tools/zx.js pack` for a standalone file or `node template/tools/zx.js export --format zip` for a complete editable directory. Review the actual lesson source and attachments. Use only trusted input. Put linked assets under `images/`, `media/` or `files/`. A ZIP includes the lesson HTML as written, including comments. It does not follow symlinks or include unrelated workspace files. ZIP32 allows at most 65,534 entries here and requires each file and the total archive to stay below 4 GiB.
+- To publish editable diagram sources, add an explicit `data-source="visuals/name.json"` to the figure and keep its reviewed inputs in the allowed directories. Rebuild interactive figures before publishing. Use `data-source="inline"` for a hand-drawn static figure. Otherwise the inline rendering travels without a separate specification. Never put private notes or secrets in published sources.
+- Extract the archive in a fresh directory and test entry, reference jumps, a quiz and a rebuild before delivery. A new course inherits the bundled tools. Keep credentials outside the course. [Study cards and optional AI](TUTOR.md) describes the explicit opt-in workflow.
+
+The current backup can restore legacy reading records. Import legacy annotation JSON separately through the notebook. Restoring a full backup replaces local reading history and study cards and merges only new annotations and revisions. Save a separate copy of current data first. A companion origin or new browser profile may have separate storage.

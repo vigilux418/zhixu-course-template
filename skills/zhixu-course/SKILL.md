@@ -5,7 +5,7 @@ description: Create or revise offline Zhixu courses, lessons and worked tutorial
 
 # Zhixu course author
 
-Start with the requested deliverable, language and learner. Honor a request for only a hint, an excerpt, an outline or a review. Do not expand a small task into a course build. For writing, follow the [tested editorial prompt](references/author-prompt.md). For existing Zhixu courses, use their own `template/AGENTS.md` for markup and supported commands. The 6.6 template carries the same instructions in `template/teaching.md`. An older install may lack some commands. Keep the checks manual there.
+Start with the requested deliverable, language and learner. Honor a request for only a hint, an excerpt, an outline or a review. Do not expand a small task into a course build. For writing, follow the [editorial prompt](references/author-prompt.md). For existing Zhixu courses, use their own `template/AGENTS.md` for markup and supported commands. The 6.7 template carries the same instructions in `template/teaching.md`. An older install may lack some commands. Keep the checks manual there.
 
 ## Prepare
 

@@ -89,8 +89,9 @@ function createSite(root, lessons, templateDir = TEMPLATE_DIR) {
   };
 }
 
-function checkCourse(root, { templateDir = TEMPLATE_DIR } = {}) {
+function checkCourse(root, { templateDir = TEMPLATE_DIR, beforeLesson } = {}) {
   const { course, files, missing, problems } = loadCourse(root);
+  if (beforeLesson) for (const file of files) if (!missing.includes(file)) beforeLesson(file);
   const lessons = files
     .map((file, index) => (missing.includes(file) ? null : loadLesson(root, file, index + 1)))
     .filter(Boolean);

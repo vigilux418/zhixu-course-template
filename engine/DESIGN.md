@@ -10,7 +10,7 @@ The [Typora shortcut reference](https://support.typora.io/Shortcut-Keys/) inform
 
 ### Data ownership
 
-- Progress, quizzes and lesson notes use a course-scoped reading record. Its backup stays at format 1.
+- Progress, quizzes and lesson notes use a course-scoped reading record. The consolidated export uses format 2 and still accepts legacy format 1 records. Separate versioned keys protect graded attempts and study cards from older readers. Backup restoration validates the course, replaces the reading state, attempts and cards, and adds non-conflicting annotations and revisions. Local storage and IndexedDB do not share a transaction. On a reported failure, compensate only writes that still match the attempted values. An interrupted process may still need recovery from the original backup.
 - Annotations and private revisions use separate IndexedDB stores. Paragraph identity includes the lesson, location and quoted source. A semantic fingerprint detects changes to linked destinations, math, definitions and sidenotes.
 - Saving a personal revision requires explicit confirmation. The original file is never rewritten. If the source changes or cannot be verified, show the original until the reader reviews the revision.
 - Annotation-only backups use format 1. Format 2 includes revisions. Validate the course ID, targets and revision tokens before import. A conflicting update must leave newer data intact.

@@ -3,7 +3,8 @@
 import { $, $$, composing, h, icon } from './dom.js';
 import { lessonByFile, lessonName, searchIndex } from './course.js';
 import { dialog, show } from './dialogs.js';
-import { arrive, carryFind } from './find.js';
+import { arrive } from './find.js';
+import { carryFind } from './search-state.js';
 import { excerptOf, searchHits, splitHits, wordsOf } from './matching.js';
 
 export function setupSearch() {

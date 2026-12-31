@@ -3,7 +3,8 @@
 import { $, $$, composing, h, today } from './dom.js';
 import { dict, hash, own } from './plain.js';
 import { page } from './course.js';
-import { record, update } from './store.js';
+import { attempts, record, recordAttempt } from './store.js';
+import { assistedLabel, progressLabel, quizProgress } from './attempts.js';
 import { answerText, kindOf, phaseAfter } from './grading.js';
 
 const LETTERS = 'abcdefghijklmnopqrstuvwxyz';
@@ -35,21 +36,31 @@ export function readQuizzes(main) {
       .join(' ')
       .replace(/\s+/g, ' ')
       .trim();
-    return { el, stem: reviewLabel(el, list), key: el.id || `q${hash(stem)}` };
+    const key = el.id || `q${hash(stem)}`;
+    const version = own(page.lesson?.quizVersions ?? dict(), key);
+    return { el, stem: reviewLabel(el, list), key, version };
   });
 }
 
-export function enhanceQuizzes(main, quizzes, onChange) {
-  quizzes.forEach((quiz, index) => setup(quiz, index + 1, onChange));
+export function enhanceQuizzes(main, quizzes, onChange, state, history) {
+  quizzes.forEach((quiz, index) =>
+    setup(quiz, index + 1, onChange, quizProgress(state, history, page.file, quiz.key, quiz.version))
+  );
   if (quizzes.length) main.append(answerSheet(quizzes));
 }
 
-export function quizScore(quizzes) {
-  const saved = record().quiz[page.file] ?? dict();
-  return { total: quizzes.length, right: quizzes.filter((quiz) => own(saved, quiz.key)?.ok).length };
+export function quizScore(quizzes, state = record(), history = attempts()) {
+  const results = quizzes.map(({ key, version }) => quizProgress(state, history, page.file, key, version));
+  return {
+    total: quizzes.length,
+    objective: quizzes.filter(({ el }) => el.dataset.kind !== 'self').length,
+    right: results.filter((result) => result.independent).length,
+    completed: results.filter((result) => result.completed).length,
+    pending: results.filter((result) => ['legacy', 'changed'].includes(result.state)).length
+  };
 }
 
-function setup({ el, key, stem }, number, onChange) {
+function setup({ el, key, stem, version }, number, onChange, progress) {
   const list = optionList(el);
   const answer = el.dataset.answer ?? '';
   const kind = kindOf(Boolean(list), answer);
@@ -59,6 +70,7 @@ function setup({ el, key, stem }, number, onChange) {
 
   el.id ||= `zx-quiz-${key}`;
   el.dataset.key = key;
+  el.dataset.stem = stem;
   el.dataset.kind = kind;
   el.dataset.label = `小测 ${number} · ${KIND_NAMES[kind]}`;
   el.setAttribute('role', 'group');
@@ -83,21 +95,39 @@ function setup({ el, key, stem }, number, onChange) {
       : [];
   const status = h('span.zx-quiz-status', { role: 'status' });
   // Retain progress across visits without revealing the solution before a fresh attempt.
-  const saved = own(record().quiz[page.file] ?? dict(), key);
+  const saved = progress.completed;
+  const target = { file: page.file, key, version, id: el.id, stem };
   const solution = saved && kind !== 'self' ? h('button.zx-btn', { type: 'button' }, '查看答案') : null;
   const bar = h('div.zx-quiz-bar', null, field, action, solution, verdicts, status);
   if (explain) explain.before(bar);
   else el.append(bar);
 
   let phase = saved ? 'review' : 'idle';
-  let tries = 0;
+  let helpedOn = progress.help?.at;
+  let hintShown = helpedOn === today() && progress.help?.type === 'hint';
+  let failed = false;
+  // If storage is full, an already visible hint still counts on the next successful write.
+  let unsavedHelp;
+  const helpNotice = () => (kind !== 'self' && helpedOn === today() ? '今天已获帮助，明天可独立重做' : '');
+
+  function remember(type, given, followup) {
+    if (followup || type === 'solution') helpedOn = today();
+    const event = recordAttempt(target, type, given, followup, unsavedHelp);
+    if (event) unsavedHelp = undefined;
+    else if (followup || type === 'solution') unsavedHelp = { at: helpedOn, type: followup || type };
+    failed = !event;
+    onChange();
+    return event;
+  }
 
   const isRevealed = () => ['right', 'wrong', 'solution'].includes(phase);
   function paint(message) {
     const revealed = isRevealed();
     if (solution) solution.hidden = phase !== 'review';
     el.dataset.state = phase;
-    status.textContent = message;
+    status.textContent = [message, !version ? '缺少评分版本，请重新构建课程' : failed && '本次操作未保存']
+      .filter(Boolean)
+      .join(' · ');
     for (const { item, input } of options) {
       input.disabled = revealed;
       if (!revealed) delete item.dataset.mark;
@@ -116,23 +146,9 @@ function setup({ el, key, stem }, number, onChange) {
     for (const { input } of options) input.checked = false;
     if (field) field.value = '';
     phase = 'idle';
-    tries = 0;
-    paint('');
+    remember('restart');
+    paint(helpNotice());
     (field ?? options[0]?.input ?? action).focus({ preventScroll: true });
-  }
-
-  function remember(ok) {
-    update((data) => {
-      data.quiz[page.file] ??= dict();
-      data.quiz[page.file][key] = { ok, at: today(), stem, id: el.id };
-    });
-    onChange();
-  }
-
-  function settle(right, message) {
-    phase = right ? 'right' : 'wrong';
-    remember(right && tries === 1);
-    paint(message);
   }
 
   function check() {
@@ -146,16 +162,18 @@ function setup({ el, key, stem }, number, onChange) {
       paint(field ? '先填写答案' : '先选一个选项');
       return;
     }
-    tries += 1;
-    const next = phaseAfter(question, tries, given);
-    if (next === 'retry') {
-      phase = next;
-      remember(false);
-      paint('不对，再想想');
-    } else if (next === 'right') {
-      settle(true, tries === 1 ? '回答正确' : '提示后答对，可独立重做');
+    phase = phaseAfter(question, hintShown ? 2 : 1, given);
+    if (phase === 'right') {
+      const event = remember('correct', given);
+      if (event?.type === 'assisted') {
+        helpedOn = event.at;
+        paint(`${assistedLabel(event.via)}，明天可独立重做`);
+      } else if (!event && helpedOn === today()) paint('帮助后答对，不计入独立答对');
+      else paint(event?.type === 'redo-correct' ? '独立重做答对' : '回答正确');
     } else {
-      settle(false, `正确答案：${answerText(kind, answer)}`);
+      if (phase === 'retry') hintShown = true;
+      remember('wrong', given, phase === 'retry' ? 'hint' : 'solution');
+      paint(phase === 'retry' ? '不对，参考提示再想想' : `正确答案：${answerText(kind, answer)}`);
     }
   }
 
@@ -164,6 +182,7 @@ function setup({ el, key, stem }, number, onChange) {
       restart();
     } else if (kind === 'self') {
       phase = 'reference';
+      remember('reference');
       paint('对照参考答案，自己判断');
     } else {
       check();
@@ -171,8 +190,9 @@ function setup({ el, key, stem }, number, onChange) {
   });
   verdicts.forEach((button, index) => {
     button.addEventListener('click', () => {
-      tries = 1;
-      settle(index === 0, index === 0 ? '记为答对' : '记为没答对');
+      phase = index === 0 ? 'right' : 'wrong';
+      remember(index === 0 ? 'self-right' : 'self-wrong');
+      paint(index === 0 ? '自评答对，不计入独立答对' : '自评未答对');
     });
   });
   field?.addEventListener('keydown', (event) => {
@@ -181,10 +201,15 @@ function setup({ el, key, stem }, number, onChange) {
 
   solution?.addEventListener('click', () => {
     phase = 'solution';
+    remember('solution');
     paint(`正确答案：${answerText(kind, answer)}`);
     action.focus({ preventScroll: true });
   });
-  paint(!saved ? '' : saved.ok ? '上次独立答对' : '待回顾');
+  el.addEventListener('zx-quiz-help', (event) => {
+    helpedOn = event.detail;
+    if (kind !== 'self' && !isRevealed()) paint(helpNotice());
+  });
+  paint([progressLabel(progress), helpNotice()].filter(Boolean).join(' · '));
 }
 
 function answerSheet(quizzes) {

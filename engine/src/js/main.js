@@ -9,6 +9,7 @@ import { renderHome } from './home.js';
 import { renderLesson } from './lesson.js';
 import { fitWide } from './figures.js';
 import { setupSearch } from './search.js';
+import { studyTool, settleStudy } from './study.js';
 import { setupSettings } from './settings.js';
 import { notebookEditing, notesReady, rememberNotebook, setupNoteNavigation, toggleNotes } from './notebook.js';
 
@@ -50,15 +51,30 @@ function switchTo(file) {
 
 /* Reveal the fully enhanced lesson before measuring anchors and restoring scroll position. */
 async function mount(current) {
-  buildHeader({ search, settings, notes: page.home ? null : toggleNotes });
+  buildHeader({ search, settings, study: studyTool(), notes: page.home ? null : toggleNotes });
   const settle = page.home ? renderHome() : await renderLesson();
   if (!current()) return;
+  const goals = $('.zx-head > .goals');
+  if (goals) {
+    const button = h(
+      'button.zx-goals-toggle',
+      { type: 'button', 'aria-expanded': 'false' },
+      '展开本讲目标（' + goals.children.length + '）'
+    );
+    button.onclick = () => {
+      const open = button.getAttribute('aria-expanded') !== 'true';
+      button.setAttribute('aria-expanded', String(open));
+      button.textContent = open ? '收起本讲目标' : '展开本讲目标（' + goals.children.length + '）';
+    };
+    goals.before(button);
+  }
   root.classList.remove('zx-loading');
   settle();
   await measure();
   if (current()) {
     root.classList.add('zx-ready');
     notesReady();
+    settleStudy();
   }
 }
 
@@ -71,7 +87,7 @@ async function measure() {
 
 function bindKeys() {
   const forward = () => (page.home ? $('.zx-cover-go').click() : go(1));
-  const keys = { '/': search, n: toggleNotes, '[': () => go(-1), ']': forward };
+  const keys = { '/': search, n: toggleNotes, q: () => $('.zx-study-tool').click(), '[': () => go(-1), ']': forward };
 
   addEventListener('keydown', (event) => {
     if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;

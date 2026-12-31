@@ -2,6 +2,20 @@
 
 This document separates design evidence, software verification and writing trials. The examples and grading cases are synthetic. No private course materials, transcripts or conversation logs are required.
 
+## 6.7 · Study across revisions
+
+The [research record](ROADMAP.md) explains the baseline and open experiments. The [release evidence](https://github.com/vigilux418/zhixu-course-template/releases/tag/v6.7.0-lts) contains three independent AI review reports, reproducible checks, actual screenshots and the limits of each test.
+
+| Failure reproduced | Change and repeat check |
+| --- | --- |
+| The original binary search widget gave away the next endpoint before the requested prediction. | The first exercise shows the observed face and withholds the move. A fresh solver tried the new questions before reading their answers. A simulated DOM replay checked 704 combinations of endpoints and presence claims. An early build still asked for a card after a hit. The final lesson and source agreed after correction. |
+| Correcting an answer with the same ID left the earlier full score intact. Moving a highlight without changing its digits had the same problem. | Publish a grading version and separate attempt history. The old result is historical when the task changes. Replays included changed cells, tab labels, an inline SVG, an image replaced in place, a formula, text and a line break. Storage failures during a hint no longer earn unaided credit on the next successful write on that page. |
+| A repeated quote inside a closed disclosure could jump to another occurrence. | The reader verifies the edition, identifies the original block, opens the disclosure, checks a local fingerprint and highlights only a unique match. A private snapshot stays available when the source changes. A two-tab conflict cannot silently close an unsaved draft on a source jump. |
+| A guessed diagram filename could include an unpublished draft with the same ID. | Publish separate sources only by declaration. A seeded draft stayed out, as did unrelated credentials, backups and working files. Independent decompression and re-export produced a matching archive on the same machine. |
+| A model request could charge help to a quiz before a conflicting edit prevented sending. | Check the draft first. Validate all linked quiz versions and record help with one local write. Controlled loopback fixtures exercised four protocols, explicit consent, payload boundaries, plain-text rendering, cancellation and provider failure. |
+
+Tests exercised a desktop Chromium engine on Windows, including phone-sized layouts and print. No physical handset, live paid provider or human learner was tested. The revised workflow adds a first-frame artifact to the existing independent review. Its effect on learning or writing cost is unknown.
+
 ## 6.6 · Review the route to the answer
 
 This iteration started with repairs in three courses that had already used the 6.5 guide. A choice could have the right letter and a false explanation. An observer could miss an intermediate event. A proof could hide a choice in a disclosure. A wide drawing could be correct while the compact drawing reversed a relation. We separated four checks to avoid confusing one with another.

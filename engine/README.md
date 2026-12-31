@@ -1,5 +1,7 @@
 # Developing Zhixu
 
+Read [the research and decision record](ROADMAP.md) before planning an iteration. It links to the long-term study archive and lists pending experiments.
+
 Use Node.js 26 and run `npm ci` in `engine/`. Authors and readers never need the development dependencies.
 
 | Area | Source | Rebuild from this directory |
@@ -8,7 +10,7 @@ Use Node.js 26 and run `npm ci` in `engine/`. Authors and readers never need the
 | Rich text, Markdown source and preview | `src/editor/` | `npm run build:notes` |
 | Drawing geometry, shared styles | `../template/tools/lib/{drawing,trace}.js`, `src/visual/` | `npm run build:notes` and `npm run build` |
 | Course entry point | `../AGENTS.md` | `npm run build` copies it into `template/course-guide.md` for `init` |
-| Editorial prompt | `../skills/zhixu-course/references/author-prompt.md` | `npm run build` copies the tested guide into the template |
+| Editorial prompt | `../skills/zhixu-course/references/author-prompt.md` | `npm run build` copies the editorial guide into the template |
 | Course CLI and validators | `../template/tools/` | Run directly |
 | Fonts and third-party distributions | [Font guide](fonts/README.md), `vendor.js`, `notes-vendor.mjs` | Only when updating dependencies |
 
@@ -31,6 +33,7 @@ node template/tools/zx.js visual visuals/binary.json --into 02-binary-search.htm
 node template/tools/zx.js build
 node template/tools/zx.js look
 node template/tools/zx.js pack
+node template/tools/zx.js export --format zip
 ```
 
 Open the exported course in Chromium. Keep `template/VERSION`, `package.json` and both root version fields in `package-lock.json` consistent. For an overview of persistence and drawing decisions, see [Design notes](DESIGN.md).
