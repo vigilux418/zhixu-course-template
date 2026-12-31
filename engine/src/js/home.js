@@ -1,6 +1,7 @@
 /* Assemble the cover, course outline, review list and glossary. */
 
-import { $, h } from './dom.js';
+import { landscape } from './landscape.js';
+import { $, h, icon } from './dom.js';
 import { course, lessonByFile, lessonName, lessons, minutesText, page, terms } from './course.js';
 import { answersOf } from './record-shape.js';
 import { progressLabel } from './attempts.js';
@@ -10,7 +11,8 @@ import { stairPlan } from './stairs.js';
 import { arrive } from './find.js';
 import { carryFind } from './search-state.js';
 import { recallShelf } from './recall.js';
-import { practiceList } from './practice.js';
+import { practiceList, practicePairs } from './practice.js';
+import { readingLinks } from './reader-tools.js';
 import { pageSignal } from './boot.js';
 
 const REVIEW_ID = 'zx-review';
@@ -32,9 +34,12 @@ export function renderHome() {
   const overview = h('div.zx-overview');
   const summary = h('a.zx-cover-review', { href: ZHIXU.url(page.file, REVIEW_ID) });
   const shelf = recallShelf();
+  const revisit = h('a.zx-cover-review', { href: ZHIXU.url(page.file, 'zx-recall') });
   function refresh(data = record()) {
     const history = attempts();
     shelf.refresh(history);
+    revisit.hidden = shelf.el.hidden;
+    revisit.textContent = '查看隔日练习 →';
     const wrong = wrongAnswers(data, history);
     summary.hidden = !wrong.length;
     summary.textContent = wrong.length ? `${wrong.length} 道小测待回顾` : '';
@@ -43,13 +48,14 @@ export function renderHome() {
   refresh(state);
   onAttemptChange(() => refresh(), pageSignal());
 
-  const cover = h(
-    'section.zx-cover',
+  const jacket = h(
+    'section.zx-jacket',
     null,
+    h('p.zx-imprint', null, icon('stairs'), '知序讲义', course.author && h('span', null, course.author)),
     h('h1', null, course.title),
     course.subtitle && h('p.zx-cover-sub', null, course.subtitle),
     course.description && h('p.zx-cover-desc', null, course.description),
-    stairs(isDone, allDone ? null : target),
+
     h(
       'p.zx-cover-stat',
       null,
@@ -59,21 +65,33 @@ export function renderHome() {
     h(
       'a.zx-btn.zx-btn--primary.zx-cover-go',
       { href: ZHIXU.url(target.file) },
-      goLabel.map((part) => h('span', null, part))
+      goLabel.map((part) => h('span', null, part)),
+      icon('arrow')
     ),
-
-    summary,
-    shelf.el,
-    allDone && h('div.zx-cover-seal', null, seal('全书读毕')),
-    course.author && h('p.zx-cover-author', null, course.author)
+    landscape()
   );
-
+  const cover = h(
+    'div.zx-cover',
+    null,
+    jacket,
+    h(
+      'div.zx-below-jacket',
+      null,
+      h('p.zx-route-label', null, '阅读进度', h('span', null, doneCount + ' / ' + lessons.length + ' 讲')),
+      stairs(isDone, allDone ? null : target),
+      h('progress.zx-progress-count', { max: lessons.length, value: doneCount, 'aria-label': '阅读进度' }),
+      summary,
+      revisit,
+      allDone && h('div.zx-cover-seal', null, seal('全书读毕'))
+    )
+  );
   const row = (lesson) =>
     h(
       `a.zx-row${isDone(lesson) ? '.is-done' : ''}${lesson === target && !allDone ? '.is-next' : ''}`,
       { href: ZHIXU.url(lesson.file) },
       h('span.zx-row-n', null, String(lesson.number).padStart(2, '0')),
       h('span.zx-row-t', null, lesson.title),
+      icon('next'),
       h('span.zx-row-m', null, isDone(lesson) ? '已读' : lesson.minutes > 0 && `${lesson.minutes} 分钟`),
       lesson.description && h('span.zx-row-d', null, lesson.description)
     );
@@ -91,13 +109,36 @@ export function renderHome() {
     )
   );
 
+  const contents = part('目录', units);
+  contents.id = 'zx-outline';
+  contents.firstElementChild.after(readingLinks());
+  const exercises = part(
+    '练习与回顾',
+    shelf.el,
+    overview,
+    h(
+      'p.zx-review-empty',
+      null,
+      '完成小测后，需要重做的题会列在这里。',
+      practicePairs.some((pair) => pair.recall) && '原题与变式都提交后，可在这里进行隔日练习。'
+    )
+  );
+  exercises.id = 'zx-exercises';
+  const glossarySection = glossary();
+  if (glossarySection) glossarySection.id = 'zx-glossary';
+
   const stale = lessons.some((lesson) => lesson.stale);
   const home = h(
     'div.zx-home',
     { id: 'zx-main', role: 'main' },
     stale &&
       h('p.zx-alert', { role: 'alert' }, '目录数据不是最新的：请在课程根目录运行 node template/tools/zx.js build'),
-    h('div.zx-spread', null, cover, h('div.zx-contents', null, part('目录', units), overview, glossary())),
+    h(
+      'div.zx-spread',
+      null,
+      cover,
+      h('div.zx-contents', null, contents, lessons.some((item) => item.quizzes > 0) && exercises, glossarySection)
+    ),
     h('p.zx-colophon', null, '学习记录只保存在这台设备的浏览器里，可以在“外观与设置”里导出备份。')
   );
   $('main').replaceWith(home);

@@ -8,7 +8,7 @@ import { revealRevisionOriginal, waitRevisionsSettled } from './notebook.js';
 import { FIND_KEY } from './search-state.js';
 
 const UNSEARCHED =
-  '.zx-pair, .zx-back-to-task, .katex, svg, .hint, .explain, details.answer, .zx-answers, .zx-ref, .zx-quiz-bar, .zx-stepper-bar, .zx-tablist, .zx-code-bar, .zx-revision-original[hidden], .zx-revision-content, button';
+  '.zx-marginalia, .zx-pair, .zx-back-to-task, .katex, svg, .hint, .explain, details.answer, .zx-answers, .zx-ref, .zx-quiz-bar, .zx-stepper-bar, .zx-tablist, .zx-code-bar, .zx-revision-original[hidden], .zx-revision-content, button';
 const HIDDEN_ORIGINAL_SKIP = '.katex, svg, .zx-ref, button';
 
 /* History restoration takes precedence over search hits and anchors. */
@@ -45,7 +45,14 @@ export function arrive() {
   const target = document.getElementById(anchor) || (legacy && legacy.matches('.quiz') ? legacy : null);
   if (target) reveal(target);
   if (top !== undefined) scrollTo(0, top);
-  else target?.scrollIntoView();
+  else if (target) {
+    target.scrollIntoView();
+    // Packed fragments do not use the browser's native focus navigation.
+    if (target.matches('.quiz,.zx-part,.zx-recall-shelf')) {
+      target.tabIndex = -1;
+      target.focus({ preventScroll: true });
+    }
+  }
 }
 
 function paintHighlights(ranges) {

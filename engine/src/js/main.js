@@ -10,14 +10,39 @@ import { renderLesson } from './lesson.js';
 import { fitWide } from './figures.js';
 import { setupSearch } from './search.js';
 import { studyTool, settleStudy } from './study.js';
+import { setupTools } from './reader-tools.js';
 import { setupSettings } from './settings.js';
 import { notebookEditing, notesReady, rememberNotebook, setupNoteNavigation, toggleNotes } from './notebook.js';
 
 ZHIXU.started = true;
 ZHIXU.onTurn = switchTo;
+ZHIXU.keepPlace = keepReadingPlace;
+
+/* Preserve a visible block across changes of print size, font or column width.
+   Read before the preference changes. Refit figures first so their heights count. */
+function keepReadingPlace() {
+  if (!root.classList.contains('zx-ready') || !scrollY) return;
+  const line = $('.zx-header').getBoundingClientRect().bottom + 18;
+  const blocks = page.home
+    ? $$('.zx-jacket, .zx-row, .zx-part > h2, .zx-review li, .zx-glossary > div')
+    : $$('main > .zx-head, main > section > :not(.zx-dock), main > .zx-foot');
+  const anchor = blocks.find((node) => {
+    const rect = node.getBoundingClientRect();
+    return rect.height && rect.bottom > line;
+  });
+  if (!anchor) return;
+  const before = anchor.getBoundingClientRect();
+  const portion = Math.max(0, (line - before.top) / before.height);
+  return () => {
+    if (!page.home) fitWide();
+    const after = anchor.getBoundingClientRect();
+    const delta = after.top - before.top + portion * (after.height - before.height);
+    scrollBy({ top: delta, behavior: 'instant' });
+  };
+}
 
 const FAVICON =
-  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#2757c6" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 20h5v-5h5v-5h5V5h3"/></svg>';
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#075f56" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 20h5v-5h5v-5h5V5h3"/></svg>';
 
 const search = setupSearch();
 const settings = setupSettings();
@@ -51,7 +76,8 @@ function switchTo(file) {
 
 /* Reveal the fully enhanced lesson before measuring anchors and restoring scroll position. */
 async function mount(current) {
-  buildHeader({ search, settings, study: studyTool(), notes: page.home ? null : toggleNotes });
+  const actions = { search, settings, study: studyTool(), notes: page.home ? null : toggleNotes };
+  buildHeader({ ...actions, tools: setupTools(actions) });
   const settle = page.home ? renderHome() : await renderLesson();
   if (!current()) return;
   const goals = $('.zx-head > .goals');
@@ -87,7 +113,14 @@ async function measure() {
 
 function bindKeys() {
   const forward = () => (page.home ? $('.zx-cover-go').click() : go(1));
-  const keys = { '/': search, n: toggleNotes, q: () => $('.zx-study-tool').click(), '[': () => go(-1), ']': forward };
+  const keys = {
+    '?': () => $('.zx-all-tools').click(),
+    '/': search,
+    n: toggleNotes,
+    q: () => $('.zx-study-tool').click(),
+    '[': () => go(-1),
+    ']': forward
+  };
 
   addEventListener('keydown', (event) => {
     if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;

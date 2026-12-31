@@ -7,6 +7,11 @@ import { onClear, pageSignal } from './boot.js';
 import { record, setPref } from './store.js';
 
 export function buildHeader(actions) {
+  const labeled = (symbol, name, caption, action, extra) => {
+    const item = tool(symbol, name, action, extra);
+    item.append(h('span', null, caption));
+    return item;
+  };
   const find = h(
     'button.zx-tool.zx-find',
     { type: 'button', 'aria-label': '搜索' },
@@ -22,17 +27,37 @@ export function buildHeader(actions) {
   const header = h(
     'header.zx-header',
     null,
-    !page.home && tool('menu', '目录', toggleNav),
-    h('a.zx-brand', { href: ZHIXU.url('index.html') }, icon('stairs'), h('span', null, course.title)),
+    labeled(
+      'menu',
+      '目录',
+      '目录',
+      page.home
+        ? () => {
+            const outline = $('#zx-outline');
+            outline.tabIndex = -1;
+            outline.scrollIntoView();
+            outline.focus({ preventScroll: true });
+          }
+        : toggleNav,
+      '.zx-menu'
+    ),
+    h(
+      'a.zx-brand',
+      { href: ZHIXU.url('index.html'), 'aria-label': '首页 · ' + course.title },
+      icon('stairs'),
+      h('span', null, course.title),
+      h('small', null, '首页')
+    ),
     !page.home && running,
     h(
       'div.zx-tools',
       null,
       find,
-      actions.study,
-      actions.notes && tool('note', '本讲笔记', actions.notes),
-      !page.home && tool('print', '打印本讲', () => print(), '.zx-tool--wide'),
-      tool('type', '外观与设置', actions.settings)
+      actions.study.button,
+      actions.notes && labeled('note', '本讲笔记', '笔记', actions.notes),
+      !page.home && labeled('print', '打印本讲', '打印', () => print(), '.zx-print-tool'),
+      labeled('type', '外观与设置', '外观', () => actions.settings()),
+      labeled('tools', '阅读工具', '工具', actions.tools, '.zx-all-tools')
     )
   );
   const main = $('main') ?? $('.zx-home');
@@ -82,7 +107,18 @@ function navTree(sections) {
       });
     return [unit.title && h('p.zx-nav-unit', null, unit.title), h('ol', null, items)];
   });
-  return h('div.zx-nav', null, groups);
+  return h(
+    'div.zx-nav',
+    null,
+    h(
+      'a.zx-nav-home',
+      { href: ZHIXU.url('index.html', 'zx-outline') },
+      icon('book'),
+      '全书目录',
+      h('span', null, lessons.length + ' 讲')
+    ),
+    groups
+  );
 }
 
 let drawer;
@@ -101,8 +137,10 @@ function paintActive() {
 function toggleNav() {
   if (wideScreen.matches) {
     const on = root.dataset.side !== 'on';
+    const restore = ZHIXU.keepPlace?.();
     root.dataset.side = on ? 'on' : 'off';
     setPref('side', on);
+    restore?.();
     return;
   }
   if (!drawer) {
@@ -146,7 +184,7 @@ export function trackReading(sections, onSection) {
   const head = $('.zx-head');
   const progress = $('.zx-progress');
   const marks = sections.map((section) => document.getElementById(section.id));
-  let lastY = scrollY;
+
   let active = -2;
   let queued = false;
 
@@ -157,10 +195,6 @@ export function trackReading(sections, onSection) {
 
     progress.style.scale = `${span > 0 ? Math.min(1, y / span) : 0} 1`;
     root.classList.toggle('zx-past', head.getBoundingClientRect().bottom < headerHeight);
-    if (Math.abs(y - lastY) > 6) {
-      root.classList.toggle('zx-away', y > lastY && y > 240);
-      lastY = y;
-    }
 
     const atEnd = span > 0 && y >= span - 1;
     const index = atEnd
@@ -182,7 +216,7 @@ export function trackReading(sections, onSection) {
     },
     { passive: true, signal: pageSignal() }
   );
-  onClear(() => root.classList.remove('zx-past', 'zx-away'));
+  onClear(() => root.classList.remove('zx-past'));
   measure();
 }
 

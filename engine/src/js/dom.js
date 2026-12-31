@@ -30,6 +30,15 @@ export function parse(html) {
 }
 
 const ICONS = {
+  tools:
+    '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+  book: '<path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/>',
+  review: '<path d="M3 5v6h6M4 10a8 8 0 1 1 2 8M12 8v5l3 2"/>',
+  practice: '<rect x="4" y="3" width="16" height="18" rx="3"/><path d="M8 12l3 3 5-6"/>',
+  reason: '<path d="M9 17c0-4-4-4-4-9a7 7 0 0 1 14 0c0 5-4 5-4 9zm1 4h4"/>',
+  save: '<path d="M4 14v5h16v-5M12 3v11m-4-4 4 4 4-4"/>',
+  keys: '<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 9h.1m4 0h.1m4 0h.1m4 0h.1M6 12h.1m4 0h.1m4 0h.1m4 0h.1M8 15h8"/>',
+  arrow: '<path d="M3 12h17m-7-7 7 7-7 7"/>',
   study:
     '<path d="M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-8l-6 4v-4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z"/><path d="M8 9h8M8 13h5"/>',
   menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',

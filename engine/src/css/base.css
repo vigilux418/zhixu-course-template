@@ -37,7 +37,7 @@ main {
   font-size: var(--t-md);
   font-weight: var(--w-body);
   line-height: var(--lh-body);
-  overflow-wrap: break-word;
+  overflow-wrap: anywhere;
   line-break: strict;
   text-autospace: normal;
 }
@@ -121,15 +121,10 @@ section > p {
 }
 
 @media (min-width: 700px) {
-  main > p,
-  section > p {
-    text-align: justify;
-  }
-
   .lead {
-    font-size: calc(var(--read) * 1.1);
+    font-size: calc(var(--read) * 1.05);
     line-height: 1.8;
-    text-wrap: pretty;
+    text-wrap: balance;
   }
 }
 

@@ -39,6 +39,24 @@ const CHOICES = [
       ['serif', '宋体'],
       ['sans', '黑体']
     ]
+  },
+  {
+    name: 'leading',
+    legend: '行距',
+    options: [
+      ['compact', '紧凑'],
+      ['normal', '标准'],
+      ['relaxed', '宽松']
+    ]
+  },
+  {
+    name: 'measure',
+    legend: '栏宽上限',
+    options: [
+      ['narrow', '窄'],
+      ['normal', '标准'],
+      ['wide', '宽']
+    ]
   }
 ];
 
@@ -50,6 +68,7 @@ const SHORTCUTS = [
   [']', '下一讲'],
   ['n', '本讲笔记'],
   ['q', '研读与提问'],
+  ['?', '工具'],
   ['Esc', '分层关闭浮层（先关内层菜单再关面板）']
 ];
 
@@ -119,32 +138,72 @@ function restyle(change) {
   });
 }
 
-export function setupSettings() {
-  const prefs = ZHIXU.prefs();
-
-  const choices = CHOICES.map(({ name, legend, options }) => {
+function appearance() {
+  const inputs = [];
+  const warning = h('p.zx-pref-warning', { role: 'alert' });
+  const choose = (name, value) => {
+    setPref(name, value);
+    const saved = ZHIXU.prefs();
+    warning.textContent = saved[name] === value ? '' : '浏览器未能保存偏好。请检查本地存储权限。';
+    sync(saved);
+  };
+  const [theme, font, leading, measure] = CHOICES.map(({ name, legend, options }) => {
     const buttons = options.map(([value, label]) => {
-      const input = h('input', { type: 'radio', name: `zx-${name}`, value, checked: prefs[name] === value });
-      input.addEventListener('change', () => restyle(() => setPref(name, value)));
-      return h('label', null, input, label);
+      const input = h('input', { type: 'radio', name: `zx-${name}`, value });
+      inputs.push({ name, input });
+      input.addEventListener('change', () => {
+        if (name === 'theme') restyle(() => choose(name, value));
+        else choose(name, value);
+      });
+      const swatch = name === 'theme' && h('span.zx-swatch', { 'aria-hidden': 'true', 'data-tone': value });
+      return h('label', null, input, swatch, label);
     });
-    return h('fieldset.zx-field', null, h('legend', null, legend), h('div.zx-seg', null, buttons));
+    return h('fieldset.zx-field', { 'data-pref': name }, h('legend', null, legend), h('div.zx-seg', null, buttons));
   });
-
   const size = h('input', {
     type: 'range',
     min: '15',
     max: '21',
     step: '1',
-    value: String(prefs.size),
     'aria-label': '正文字号'
   });
-  const sizeLabel = h('output', null, `${prefs.size} px`);
-  size.addEventListener('input', () => {
-    sizeLabel.textContent = `${size.value} px`;
-    setPref('size', Number(size.value));
-  });
+  const sizeLabel = h('output');
+  size.addEventListener('input', () => choose('size', Number(size.value)));
 
+  function sync(prefs = ZHIXU.prefs()) {
+    for (const { name, input } of inputs) input.checked = prefs[name] === input.value;
+    size.value = String(prefs.size);
+    sizeLabel.textContent = `${size.value} px`;
+  }
+  sync();
+  addEventListener('storage', (event) => {
+    if (event.key === 'zhixu:prefs') sync();
+  });
+  return h(
+    'div.zx-appearance',
+    null,
+    theme,
+    font,
+    h('fieldset.zx-field', null, h('legend', null, '正文字号'), h('div.zx-size', null, size, sizeLabel)),
+    leading,
+    measure,
+    h(
+      'div.zx-specimen',
+      { role: 'group', 'aria-label': '字体与行距预览' },
+      '先观察，再试着解释。',
+      h('br'),
+      h('span', { lang: 'en' }, 'What makes this work?')
+    ),
+    warning
+  );
+}
+
+function shortcuts(label, bindings) {
+  const entries = bindings.map(([key, text]) => [h('dt', null, h('kbd', null, key)), h('dd', null, text)]);
+  return h('fieldset.zx-field', null, h('legend', null, label), h('dl.zx-keys', null, entries));
+}
+
+export function setupSettings() {
   const status = h('p.zx-status', { role: 'status' });
   const picker = h('input', { type: 'file', accept: 'application/json', hidden: true });
   let busy = false;
@@ -170,53 +229,58 @@ export function setupSettings() {
     return button;
   };
 
-  const el = panel(
-    'zx-dialog',
-    '外观与设置',
+  const data = h(
+    'fieldset.zx-field.zx-private',
+    null,
+    h('legend', null, '学习记录与私人资料'),
     h(
-      'div.zx-dialog-body',
+      'div.zx-actions',
       null,
-      choices,
-      h('fieldset.zx-field', null, h('legend', null, '正文字号'), h('div.zx-size', null, size, sizeLabel)),
-      h(
-        'fieldset.zx-field',
-        null,
-        h('legend', null, '学习记录与私人资料'),
-        h(
-          'div.zx-actions',
-          null,
-          action('导出备份', () => runTransfer(backup)),
-          action('从备份恢复', () => picker.click()),
-          action('推理笔记', () => showWorkingNotes(practicePairs)),
-          action('清除学习记录', () => runTransfer(clear)),
-          picker,
-          status,
-          h('p.zx-study-note', null, '备份含本课进度、小测、推理笔记、讲次笔记、批注、个人改写和研读卡。请私密保存。')
-        )
-      ),
-      h(
-        'fieldset.zx-field',
-        null,
-        h('legend', null, '阅读快捷键'),
-        h(
-          'dl.zx-keys',
-          null,
-          SHORTCUTS.map(([key, text]) => [h('dt', null, h('kbd', null, key)), h('dd', null, text)])
-        )
-      ),
-      h(
-        'fieldset.zx-field',
-        null,
-        h('legend', null, '笔记编辑器快捷键（即时排版支持输入 / 唤出快速插入）'),
-        h(
-          'dl.zx-keys',
-          null,
-          EDITOR_SHORTCUTS.map(([key, text]) => [h('dt', null, h('kbd', null, key)), h('dd', null, text)])
-        )
-      )
-    )
+      action('导出备份', () => runTransfer(backup)),
+      action('从备份恢复', () => picker.click()),
+      action('推理笔记', () => showWorkingNotes(practicePairs)),
+      picker,
+      status
+    ),
+    h('p.zx-study-note', null, '备份含本课进度、小测、推理笔记、讲次笔记、批注、个人改写和研读卡。请私密保存。'),
+    action('清除学习记录', () => runTransfer(clear))
   );
-  return () => show(el);
+  const look = appearance();
+  const keys = shortcuts('阅读快捷键', SHORTCUTS);
+  const editor = shortcuts('笔记编辑器快捷键（即时排版支持输入 / 唤出快速插入）', EDITOR_SHORTCUTS);
+  const body = h('div.zx-dialog-body', null, look, data, keys, editor);
+  const sections = [look, data, keys];
+  const jumps = sections.map((section, i) => {
+    const button = action(['阅读外观', '学习资料', '快捷键'][i], () => jump(section));
+    section.querySelector('legend').tabIndex = -1;
+    return button;
+  });
+  const el = panel(
+    'zx-dialog.zx-settings',
+    '外观与设置',
+    h('nav.zx-settings-nav', { 'aria-label': '跳到设置分组' }, jumps),
+    body
+  );
+  el.setAttribute('aria-label', '外观与设置');
+
+  // Keep every control reachable by scrolling, including outside the selected section.
+  function jump(section) {
+    section.querySelector('legend').focus({ preventScroll: true });
+    body.scrollTop = section.offsetTop - look.offsetTop;
+  }
+  function highlight() {
+    const index = sections.findLastIndex((part) => part.offsetTop <= body.scrollTop + look.offsetTop + 2);
+    jumps.forEach((button, i) => {
+      if (i === index) button.setAttribute('aria-current', 'location');
+      else button.removeAttribute('aria-current');
+    });
+  }
+  body.addEventListener('scroll', highlight);
+  return (target) =>
+    show(el, () => {
+      jump(target === 'data' ? data : target === 'keys' ? keys : look);
+      highlight();
+    });
 }
 
 const FORMAT = 2;

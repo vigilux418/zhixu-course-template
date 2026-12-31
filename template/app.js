@@ -50,6 +50,15 @@ function parse(html) {
 }
 
 const ICONS = {
+  tools:
+    '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+  book: '<path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/>',
+  review: '<path d="M3 5v6h6M4 10a8 8 0 1 1 2 8M12 8v5l3 2"/>',
+  practice: '<rect x="4" y="3" width="16" height="18" rx="3"/><path d="M8 12l3 3 5-6"/>',
+  reason: '<path d="M9 17c0-4-4-4-4-9a7 7 0 0 1 14 0c0 5-4 5-4 9zm1 4h4"/>',
+  save: '<path d="M4 14v5h16v-5M12 3v11m-4-4 4 4 4-4"/>',
+  keys: '<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 9h.1m4 0h.1m4 0h.1m4 0h.1M6 12h.1m4 0h.1m4 0h.1m4 0h.1M8 15h8"/>',
+  arrow: '<path d="M3 12h17m-7-7 7 7-7 7"/>',
   study:
     '<path d="M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-8l-6 4v-4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z"/><path d="M8 9h8M8 13h5"/>',
   menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
@@ -191,6 +200,7 @@ function dialog(classes, ...children) {
 
 function panel(classes, title, ...children) {
   const el = dialog(classes);
+  if (typeof title === 'string') el.setAttribute('aria-label', title);
   const close = tool('close', '关闭', () => closePanel(el));
   el.append(h('div.zx-dialog-head', null, h('h2', null, title), close), ...children);
   return el;
@@ -229,11 +239,20 @@ function closePanel(el, closed) {
 function openModal(el, opened) {
   if (!el.isConnected || el.open) return;
 
-  const width = () => root.getBoundingClientRect().width;
-  const before = width();
   el.showModal();
-  root.style.setProperty('--scrollbar', `${width() - before}px`);
   opened?.();
+}
+
+let noticeTimer;
+function studyNotice(text) {
+  let el = $('.zx-study-notice');
+  if (!el) {
+    el = h('div.zx-study-notice', { role: 'status' });
+    document.body.append(el);
+  }
+  el.textContent = text;
+  clearTimeout(noticeTimer);
+  noticeTimer = setTimeout(() => el.remove(), 4000);
 }
 
 const modalOpen = () => Boolean($('dialog:modal'));
@@ -642,6 +661,11 @@ function setPref(name, value) {
 
 
 function buildHeader(actions) {
+  const labeled = (symbol, name, caption, action, extra) => {
+    const item = tool(symbol, name, action, extra);
+    item.append(h('span', null, caption));
+    return item;
+  };
   const find = h(
     'button.zx-tool.zx-find',
     { type: 'button', 'aria-label': '搜索' },
@@ -657,17 +681,37 @@ function buildHeader(actions) {
   const header = h(
     'header.zx-header',
     null,
-    !page.home && tool('menu', '目录', toggleNav),
-    h('a.zx-brand', { href: ZHIXU.url('index.html') }, icon('stairs'), h('span', null, course.title)),
+    labeled(
+      'menu',
+      '目录',
+      '目录',
+      page.home
+        ? () => {
+            const outline = $('#zx-outline');
+            outline.tabIndex = -1;
+            outline.scrollIntoView();
+            outline.focus({ preventScroll: true });
+          }
+        : toggleNav,
+      '.zx-menu'
+    ),
+    h(
+      'a.zx-brand',
+      { href: ZHIXU.url('index.html'), 'aria-label': '首页 · ' + course.title },
+      icon('stairs'),
+      h('span', null, course.title),
+      h('small', null, '首页')
+    ),
     !page.home && running,
     h(
       'div.zx-tools',
       null,
       find,
-      actions.study,
-      actions.notes && tool('note', '本讲笔记', actions.notes),
-      !page.home && tool('print', '打印本讲', () => print(), '.zx-tool--wide'),
-      tool('type', '外观与设置', actions.settings)
+      actions.study.button,
+      actions.notes && labeled('note', '本讲笔记', '笔记', actions.notes),
+      !page.home && labeled('print', '打印本讲', '打印', () => print(), '.zx-print-tool'),
+      labeled('type', '外观与设置', '外观', () => actions.settings()),
+      labeled('tools', '阅读工具', '工具', actions.tools, '.zx-all-tools')
     )
   );
   const main = $('main') ?? $('.zx-home');
@@ -717,7 +761,18 @@ function navTree(sections) {
       });
     return [unit.title && h('p.zx-nav-unit', null, unit.title), h('ol', null, items)];
   });
-  return h('div.zx-nav', null, groups);
+  return h(
+    'div.zx-nav',
+    null,
+    h(
+      'a.zx-nav-home',
+      { href: ZHIXU.url('index.html', 'zx-outline') },
+      icon('book'),
+      '全书目录',
+      h('span', null, lessons.length + ' 讲')
+    ),
+    groups
+  );
 }
 
 let drawer;
@@ -736,8 +791,10 @@ function paintActive() {
 function toggleNav() {
   if (wideScreen.matches) {
     const on = root.dataset.side !== 'on';
+    const restore = ZHIXU.keepPlace?.();
     root.dataset.side = on ? 'on' : 'off';
     setPref('side', on);
+    restore?.();
     return;
   }
   if (!drawer) {
@@ -781,7 +838,7 @@ function trackReading(sections, onSection) {
   const head = $('.zx-head');
   const progress = $('.zx-progress');
   const marks = sections.map((section) => document.getElementById(section.id));
-  let lastY = scrollY;
+
   let active = -2;
   let queued = false;
 
@@ -792,10 +849,6 @@ function trackReading(sections, onSection) {
 
     progress.style.scale = `${span > 0 ? Math.min(1, y / span) : 0} 1`;
     root.classList.toggle('zx-past', head.getBoundingClientRect().bottom < headerHeight);
-    if (Math.abs(y - lastY) > 6) {
-      root.classList.toggle('zx-away', y > lastY && y > 240);
-      lastY = y;
-    }
 
     const atEnd = span > 0 && y >= span - 1;
     const index = atEnd
@@ -817,12 +870,63 @@ function trackReading(sections, onSection) {
     },
     { passive: true, signal: pageSignal() }
   );
-  onClear(() => root.classList.remove('zx-past', 'zx-away'));
+  onClear(() => root.classList.remove('zx-past'));
   measure();
 }
 
 function setRunningHead(text) {
   $('.zx-running').textContent = text;
+}
+
+// —— landscape.js ——
+/* An ornamental woodcut, shared by the cover and the chapter margin. Each family
+   interpolates between two ridgelines. Closed silhouettes mask the more distant lines. */
+
+function landscape() {
+  function ridge(top, bottom, count, color) {
+    const lines = [];
+    for (let i = 0; i < count; i++) {
+      const t = i / count;
+      const coords = top.map((v, j) => Math.round(v + (bottom[j] - v) * t));
+      const line = 'M0 ' + coords[0] + 'C' + coords.slice(1).join(' ');
+      lines.push(i ? `<path d="${line}"/>` : `<path d="${line}V241H0Z" fill="var(--sky)"/>`);
+    }
+    return `<g stroke="${color}" stroke-width="1.2" fill="none">${lines.join('')}</g>`;
+  }
+  return parse(`<svg aria-hidden="true" class="zx-landscape" viewBox="0 0 640 240" fill="none">
+    <circle cx="454" cy="66" r="42" fill="var(--sun)"/>
+    <path d="M295 49q10-2 16 7 5-12 17-12M340 29q8 0 12 5 5-8 12-8M271 76q6-2 10 3 2-6 10-8" stroke="var(--flight)" stroke-width="2.2"/>
+    ${ridge(
+      [
+        99, 59, 84, 76, 60, 132, 89, 173, 105, 203, 62, 278, 102, 374, 159, 393, 70, 518, 100, 577, 119, 608, 88, 640,
+        77
+      ],
+      [
+        188, 70, 173, 77, 197, 133, 171, 197, 157, 212, 189, 291, 170, 406, 150, 452, 184, 529, 180, 596, 174, 626, 179,
+        640, 182
+      ],
+      18,
+      'var(--far)'
+    )}
+    ${ridge(
+      [171, 102, 175, 209, 111, 335, 159, 455, 202, 511, 70, 640, 38],
+      [227, 115, 237, 197, 187, 336, 202, 457, 223, 582, 113, 640, 149],
+      22,
+      'var(--middle)'
+    )}
+    ${ridge(
+      [40, 114, 51, 151, 171, 276, 177, 395, 181, 506, 237, 640, 143],
+      [200, 103, 249, 223, 246, 318, 262, 422, 289, 574, 247, 640, 226],
+      29,
+      'var(--near)'
+    )}
+    ${ridge(
+      [197, 104, 122, 174, 152, 273, 201, 370, 247, 474, 255, 640, 205],
+      [255, 83, 228, 155, 285, 270, 273, 376, 260, 535, 274, 640, 267],
+      18,
+      'var(--middle)'
+    )}
+  </svg>`);
 }
 
 // —— seal.js ——
@@ -5710,7 +5814,7 @@ function buildNotebook() {
 
 
 const UNSEARCHED =
-  '.zx-pair, .zx-back-to-task, .katex, svg, .hint, .explain, details.answer, .zx-answers, .zx-ref, .zx-quiz-bar, .zx-stepper-bar, .zx-tablist, .zx-code-bar, .zx-revision-original[hidden], .zx-revision-content, button';
+  '.zx-marginalia, .zx-pair, .zx-back-to-task, .katex, svg, .hint, .explain, details.answer, .zx-answers, .zx-ref, .zx-quiz-bar, .zx-stepper-bar, .zx-tablist, .zx-code-bar, .zx-revision-original[hidden], .zx-revision-content, button';
 const HIDDEN_ORIGINAL_SKIP = '.katex, svg, .zx-ref, button';
 
 /* History restoration takes precedence over search hits and anchors. */
@@ -5747,7 +5851,14 @@ function arrive() {
   const target = document.getElementById(anchor) || (legacy && legacy.matches('.quiz') ? legacy : null);
   if (target) reveal(target);
   if (top !== undefined) scrollTo(0, top);
-  else target?.scrollIntoView();
+  else if (target) {
+    target.scrollIntoView();
+    // Packed fragments do not use the browser's native focus navigation.
+    if (target.matches('.quiz,.zx-part,.zx-recall-shelf')) {
+      target.tabIndex = -1;
+      target.focus({ preventScroll: true });
+    }
+  }
 }
 
 function paintHighlights(ranges) {
@@ -6920,6 +7031,189 @@ function recallShelf() {
   return { el, refresh, resume };
 }
 
+// —— reader-tools.js ——
+/* The index contains actions and public question stems only. Read grades at opening time. */
+
+const hasExercises = lessons.some((lesson) => lesson.quizzes > 0);
+const homeLink = (id) => ZHIXU.url('index.html', id);
+
+function readingLinks() {
+  return h(
+    'nav.zx-reading-links',
+    { 'aria-label': '全书索引' },
+    terms.length > 0 && h('a', { href: homeLink('zx-glossary') }, icon('book'), '术语表'),
+    hasExercises && h('a', { href: homeLink('zx-exercises') }, icon('practice'), '练习与回顾')
+  );
+}
+
+function openIndex(title, groups, filter = false, keyboard = false) {
+  const list = h('div.zx-index-list');
+  const modal = panel('zx-dialog.zx-index', title);
+  modal.onclose = () => modal.remove();
+  const items = [];
+  for (const [name, rows] of groups) {
+    const group = h('div.zx-index-group', null, h('h3', null, name));
+    for (const [symbol, label, detail, action, alias = ''] of rows.filter(Boolean)) {
+      const body = h('span', null, h('b', null, label), detail && h('small', null, detail));
+      const node =
+        typeof action === 'string'
+          ? h('a', { href: action }, icon(symbol), body, icon('next'))
+          : h('button', { type: 'button' }, icon(symbol), body, icon('next'));
+      node.onclick = (event) => {
+        if (node.href && (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey)) return;
+        modal.close();
+        if (!node.href) action();
+        else if (node.href === location.href) arrive();
+      };
+      group.append(node);
+      items.push({ node, text: [label, detail, alias].join(' ').toLowerCase() });
+    }
+    if (group.childElementCount > 1) list.append(group);
+  }
+  const scroller = h('div.zx-dialog-body', null, list);
+  let input;
+  if (filter) {
+    input = h('input', {
+      type: 'search',
+      placeholder: '查工具、批注或备份',
+      'aria-label': '查找工具'
+    });
+    const empty = h('p', { role: 'status', hidden: true }, '没有匹配的工具。试试更短的词。');
+    input.oninput = () => {
+      const q = input.value.trim().toLowerCase();
+      for (const { node, text } of items) node.hidden = !text.includes(q);
+      for (const group of list.children) group.hidden = !group.querySelector(':is(button,a):not([hidden])');
+      empty.hidden = items.some(({ node }) => !node.hidden);
+      scroller.scrollTop = 0;
+    };
+    input.onkeydown = (event) => {
+      if (composing(event)) return;
+      if (event.key === 'ArrowDown') {
+        event.preventDefault();
+        items.find(({ node }) => !node.hidden)?.node.focus();
+      }
+      if (event.key === 'Enter' && input.value.trim()) {
+        const hits = items.filter(({ node }) => !node.hidden);
+        if (hits.length === 1) {
+          event.preventDefault();
+          hits[0].node.click();
+        }
+      }
+    };
+    modal.append(h('div.zx-search-box', null, icon('search'), input));
+    scroller.append(empty);
+  }
+  modal.append(scroller);
+  show(modal, () => {
+    if (keyboard || !matchMedia('(pointer:coarse)').matches) input?.focus();
+  });
+}
+
+function openQuizIndex() {
+  const state = record(),
+    history = attempts();
+  const rows = $$('main .quiz[data-key]').map(({ id, dataset }) => {
+    const key = dataset.key;
+    const item = quizProgress(state, history, page.file, key, page.lesson?.quizVersions?.[key]);
+    return [
+      'practice',
+      dataset.label + ' · ' + (progressLabel(item) || '未作答'),
+      dataset.stem.length >= 80 ? Array.from(dataset.stem).slice(0, 74).join('') + '…' : dataset.stem,
+      ZHIXU.url(page.file, id)
+    ];
+  });
+  openIndex('本讲小测', [['选择题目，回到讲义中作答', rows]]);
+}
+
+function markParagraphs() {
+  const active = root.classList.toggle('zx-markers');
+  if (!active) return studyNotice('段落操作已恢复自动显示。');
+  const handles = $$('main p > .zx-paragraph-action, main li > .zx-paragraph-action');
+  const top = $('.zx-header').getBoundingClientRect().bottom;
+  const next = handles.find((el) => {
+    const r = el.getBoundingClientRect();
+    return (
+      r.height &&
+      r.top >= top &&
+      r.bottom <= innerHeight &&
+      el.checkVisibility() &&
+      el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2))
+    );
+  });
+  if (next) next.focus({ preventScroll: true });
+  else studyNotice('已显示段落操作。滚动到正文，点段旁的 ··· 写批注。');
+}
+
+function openTools({ settings, study, notes, search }, keyboard) {
+  const last = record().last;
+  const current = lessons.find((item) => item.file === last) || lessons[0];
+  const marking = root.classList.contains('zx-markers');
+  const quiz = $('main .quiz[data-key]');
+  openIndex(
+    '阅读工具',
+    [
+      [
+        '查阅与练习',
+        [
+          page.home && ['book', '课程目录', '选择讲次', homeLink('zx-outline'), '全部课程'],
+          ['search', '搜索讲义', '按关键词查找段落', search, '查找 全文'],
+          quiz && ['practice', '本讲小测', '按题目与作答记录跳转', openQuizIndex, '答题 测验 习题'],
+          terms.length > 0 && ['book', '术语表', '查定义，回到出处', homeLink('zx-glossary'), '词典 名词'],
+          hasExercises && [
+            'review',
+            '练习与回顾',
+            practicePairs.some((pair) => pair.recall)
+              ? '错题、变式与隔日练习'
+              : practicePairs.length
+                ? '错题与变式'
+                : '回顾需要再做的小测',
+            homeLink('zx-exercises'),
+            '复习 错题本 重做'
+          ],
+          ['reason', '推理笔记', '回看初稿与订正，导出 Markdown', () => showWorkingNotes(practicePairs), '记录']
+        ]
+      ],
+      [
+        '阅读与记录',
+        [
+          ['study', '研读与提问', '选中正文可摘录，在这里查看研读卡', study.open, '问答 AI 疑问'],
+          notes && ['note', '本讲笔记', '切换笔记面板，查看批注或导出 Markdown', notes, '编辑 记录'],
+          page.home &&
+            current && [
+              'note',
+              '进入讲义写笔记',
+              '打开《' + current.title + '》，点段旁的 ··· 写批注',
+              ZHIXU.url(current.file),
+              '段落 改写'
+            ],
+          !page.home &&
+            $('main .zx-paragraph-action') && [
+              'note',
+              marking ? '恢复自动显示' : '显示段落操作',
+              '点段旁的 ··· 批注、改写或提问',
+              markParagraphs,
+              '编辑段落 摘录 小节 段落批注'
+            ],
+          ['type', '阅读外观', '主题、字体、字号与行距', () => settings(), '深色 黑体 纸张 夜间'],
+          ['save', '学习资料与备份', '导出或恢复本课记录', () => settings('data'), '导入 进度 清除'],
+          ['keys', '快捷键', '阅读与笔记编辑', () => settings('keys'), '帮助 键盘'],
+          ['print', page.home ? '打印目录' : '打印本讲', '可在打印窗口另存为 PDF', () => print(), '导出']
+        ]
+      ]
+    ],
+    true,
+    keyboard
+  );
+}
+
+function setupTools(actions) {
+  onClear(() => {
+    root.classList.remove('zx-markers');
+    for (const el of $$('.zx-index')) el.remove();
+  });
+  return (event) => openTools(actions, event.detail === 0);
+}
+
 // —— home.js ——
 /* Assemble the cover, course outline, review list and glossary. */
 
@@ -6943,9 +7237,12 @@ function renderHome() {
   const overview = h('div.zx-overview');
   const summary = h('a.zx-cover-review', { href: ZHIXU.url(page.file, REVIEW_ID) });
   const shelf = recallShelf();
+  const revisit = h('a.zx-cover-review', { href: ZHIXU.url(page.file, 'zx-recall') });
   function refresh(data = record()) {
     const history = attempts();
     shelf.refresh(history);
+    revisit.hidden = shelf.el.hidden;
+    revisit.textContent = '查看隔日练习 →';
     const wrong = wrongAnswers(data, history);
     summary.hidden = !wrong.length;
     summary.textContent = wrong.length ? `${wrong.length} 道小测待回顾` : '';
@@ -6954,13 +7251,14 @@ function renderHome() {
   refresh(state);
   onAttemptChange(() => refresh(), pageSignal());
 
-  const cover = h(
-    'section.zx-cover',
+  const jacket = h(
+    'section.zx-jacket',
     null,
+    h('p.zx-imprint', null, icon('stairs'), '知序讲义', course.author && h('span', null, course.author)),
     h('h1', null, course.title),
     course.subtitle && h('p.zx-cover-sub', null, course.subtitle),
     course.description && h('p.zx-cover-desc', null, course.description),
-    stairs(isDone, allDone ? null : target),
+
     h(
       'p.zx-cover-stat',
       null,
@@ -6970,21 +7268,33 @@ function renderHome() {
     h(
       'a.zx-btn.zx-btn--primary.zx-cover-go',
       { href: ZHIXU.url(target.file) },
-      goLabel.map((part) => h('span', null, part))
+      goLabel.map((part) => h('span', null, part)),
+      icon('arrow')
     ),
-
-    summary,
-    shelf.el,
-    allDone && h('div.zx-cover-seal', null, seal('全书读毕')),
-    course.author && h('p.zx-cover-author', null, course.author)
+    landscape()
   );
-
+  const cover = h(
+    'div.zx-cover',
+    null,
+    jacket,
+    h(
+      'div.zx-below-jacket',
+      null,
+      h('p.zx-route-label', null, '阅读进度', h('span', null, doneCount + ' / ' + lessons.length + ' 讲')),
+      stairs(isDone, allDone ? null : target),
+      h('progress.zx-progress-count', { max: lessons.length, value: doneCount, 'aria-label': '阅读进度' }),
+      summary,
+      revisit,
+      allDone && h('div.zx-cover-seal', null, seal('全书读毕'))
+    )
+  );
   const row = (lesson) =>
     h(
       `a.zx-row${isDone(lesson) ? '.is-done' : ''}${lesson === target && !allDone ? '.is-next' : ''}`,
       { href: ZHIXU.url(lesson.file) },
       h('span.zx-row-n', null, String(lesson.number).padStart(2, '0')),
       h('span.zx-row-t', null, lesson.title),
+      icon('next'),
       h('span.zx-row-m', null, isDone(lesson) ? '已读' : lesson.minutes > 0 && `${lesson.minutes} 分钟`),
       lesson.description && h('span.zx-row-d', null, lesson.description)
     );
@@ -7002,13 +7312,36 @@ function renderHome() {
     )
   );
 
+  const contents = part('目录', units);
+  contents.id = 'zx-outline';
+  contents.firstElementChild.after(readingLinks());
+  const exercises = part(
+    '练习与回顾',
+    shelf.el,
+    overview,
+    h(
+      'p.zx-review-empty',
+      null,
+      '完成小测后，需要重做的题会列在这里。',
+      practicePairs.some((pair) => pair.recall) && '原题与变式都提交后，可在这里进行隔日练习。'
+    )
+  );
+  exercises.id = 'zx-exercises';
+  const glossarySection = glossary();
+  if (glossarySection) glossarySection.id = 'zx-glossary';
+
   const stale = lessons.some((lesson) => lesson.stale);
   const home = h(
     'div.zx-home',
     { id: 'zx-main', role: 'main' },
     stale &&
       h('p.zx-alert', { role: 'alert' }, '目录数据不是最新的：请在课程根目录运行 node template/tools/zx.js build'),
-    h('div.zx-spread', null, cover, h('div.zx-contents', null, part('目录', units), overview, glossary())),
+    h(
+      'div.zx-spread',
+      null,
+      cover,
+      h('div.zx-contents', null, contents, lessons.some((item) => item.quizzes > 0) && exercises, glossarySection)
+    ),
     h('p.zx-colophon', null, '学习记录只保存在这台设备的浏览器里，可以在“外观与设置”里导出备份。')
   );
   $('main').replaceWith(home);
@@ -8614,12 +8947,20 @@ function buildHead(main, lesson, outline, counts, savedPlace) {
       h('span.zx-kicker-n', null, lessonName(lesson)),
       lesson.unit.title && h('span', null, lesson.unit.title)
     );
+  const jump = h(
+    'button.zx-quiz-jump',
+    { type: 'button', 'aria-haspopup': 'dialog' },
+    icon('practice'),
+    `${counts.quizzes} 道小测`,
+    icon('next')
+  );
+  jump.onclick = openQuizIndex;
   const meta = h(
     'p.zx-meta',
     null,
     lesson && !lesson.stale && h('span', null, minutesText(lesson.minutes)),
     h('span', null, `${counts.sections} 个小节`),
-    counts.quizzes > 0 && h('span', null, `${counts.quizzes} 道小测`)
+    counts.quizzes > 0 && jump
   );
 
   const place = outline.findIndex((section) => section.id === savedPlace);
@@ -8640,6 +8981,13 @@ function buildHead(main, lesson, outline, counts, savedPlace) {
   const head = h(
     'header.zx-head',
     null,
+    h(
+      'aside.zx-marginalia',
+      { 'aria-label': '阅读提示' },
+      landscape(),
+      readingLinks(),
+      h('p', null, '选中正文可摘录或提问。点段旁的 ··· 可批注或改写。')
+    ),
     kicker,
     $(':scope > h1', main),
     $(':scope > .lead', main),
@@ -8768,7 +9116,19 @@ function setupSearch() {
   });
   const note = h('p.zx-search-note', null, '输入关键词，在全部讲义里查找');
   const results = h('ul.zx-results', { id: 'zx-results', role: 'listbox', 'aria-label': '搜索结果' });
-  const el = dialog('zx-dialog.zx-dialog--search', h('div.zx-search-box', null, icon('search'), input), note, results);
+  const el = dialog(
+    'zx-dialog.zx-dialog--search',
+    h(
+      'div.zx-search-box',
+      null,
+      icon('search'),
+      input,
+      tool('close', '关闭搜索', () => el.close())
+    ),
+    note,
+    results
+  );
+  el.setAttribute('aria-label', '搜索全部讲义');
 
   const select = (item) => {
     for (const other of $$('.zx-result', results)) other.setAttribute('aria-selected', String(other === item));
@@ -8794,6 +9154,7 @@ function setupSearch() {
     const index = items.findIndex((item) => item.getAttribute('aria-selected') === 'true');
     if (!items.length || composing(event)) return;
     if (event.key === 'Enter') {
+      event.preventDefault();
       items[index].click();
       return;
     }
@@ -8837,7 +9198,7 @@ function highlight(text, words) {
 /* Map a visible selection to private, versioned evidence. Never serialize surrounding HTML. */
 
 const EXCERPT_UI =
-  '.zx-pair,.zx-back-to-task,.zx-resume,.zx-finish,.zx-foot,.zx-stepper-bar,.zx-visual-notice,.zx-revision-content,.zx-answers,.zx-find-banner,.zx-note-marker';
+  '.zx-marginalia,.zx-pair,.zx-back-to-task,.zx-resume,.zx-finish,.zx-foot,.zx-stepper-bar,.zx-visual-notice,.zx-revision-content,.zx-answers,.zx-find-banner,.zx-note-marker';
 const OMIT_EXCERPT =
   EXCERPT_UI +
   ',button, input, textarea, select, script, style, [hidden], [aria-hidden="true"]:not(.katex-html), .zx-answers, .zx-quiz-bar, .zx-revision-content, .zx-revision-tools, .zx-find-banner, .zx-note-marker, .zx-hint, .hint, .explain, .answer, .zx-study-figure, .katex-mathml, svg, .zx-meta, .zx-kicker';
@@ -9074,18 +9435,6 @@ function enableFigureQuotes(add) {
 /* A reader can gather evidence, leave a question, and attempt it again without seeing the prior explanation. */
 
 const PENDING_SOURCE = STUDY_KEY + ':locate';
-let noticeTimer;
-function studyNotice(text) {
-  let el = $('.zx-study-notice');
-  if (!el) {
-    el = h('div.zx-study-notice', { role: 'status' });
-    document.body.append(el);
-  }
-  el.textContent = text;
-  clearTimeout(noticeTimer);
-  noticeTimer = setTimeout(() => el.remove(), 4000);
-}
-
 function studyButton(label, click, primary = false) {
   const btn = h('button.zx-btn' + (primary ? '.zx-btn--primary' : ''), { type: 'button' }, label);
   btn.onclick = click;
@@ -9482,7 +9831,7 @@ function studyTool() {
       { signal: pageSignal() }
     );
   }
-  return tool;
+  return { button: tool, open: () => open(null) };
 }
 
 function settleStudy() {
@@ -9515,6 +9864,24 @@ const CHOICES = [
       ['serif', '宋体'],
       ['sans', '黑体']
     ]
+  },
+  {
+    name: 'leading',
+    legend: '行距',
+    options: [
+      ['compact', '紧凑'],
+      ['normal', '标准'],
+      ['relaxed', '宽松']
+    ]
+  },
+  {
+    name: 'measure',
+    legend: '栏宽上限',
+    options: [
+      ['narrow', '窄'],
+      ['normal', '标准'],
+      ['wide', '宽']
+    ]
   }
 ];
 
@@ -9526,6 +9893,7 @@ const SHORTCUTS = [
   [']', '下一讲'],
   ['n', '本讲笔记'],
   ['q', '研读与提问'],
+  ['?', '工具'],
   ['Esc', '分层关闭浮层（先关内层菜单再关面板）']
 ];
 
@@ -9595,32 +9963,72 @@ function restyle(change) {
   });
 }
 
-function setupSettings() {
-  const prefs = ZHIXU.prefs();
-
-  const choices = CHOICES.map(({ name, legend, options }) => {
+function appearance() {
+  const inputs = [];
+  const warning = h('p.zx-pref-warning', { role: 'alert' });
+  const choose = (name, value) => {
+    setPref(name, value);
+    const saved = ZHIXU.prefs();
+    warning.textContent = saved[name] === value ? '' : '浏览器未能保存偏好。请检查本地存储权限。';
+    sync(saved);
+  };
+  const [theme, font, leading, measure] = CHOICES.map(({ name, legend, options }) => {
     const buttons = options.map(([value, label]) => {
-      const input = h('input', { type: 'radio', name: `zx-${name}`, value, checked: prefs[name] === value });
-      input.addEventListener('change', () => restyle(() => setPref(name, value)));
-      return h('label', null, input, label);
+      const input = h('input', { type: 'radio', name: `zx-${name}`, value });
+      inputs.push({ name, input });
+      input.addEventListener('change', () => {
+        if (name === 'theme') restyle(() => choose(name, value));
+        else choose(name, value);
+      });
+      const swatch = name === 'theme' && h('span.zx-swatch', { 'aria-hidden': 'true', 'data-tone': value });
+      return h('label', null, input, swatch, label);
     });
-    return h('fieldset.zx-field', null, h('legend', null, legend), h('div.zx-seg', null, buttons));
+    return h('fieldset.zx-field', { 'data-pref': name }, h('legend', null, legend), h('div.zx-seg', null, buttons));
   });
-
   const size = h('input', {
     type: 'range',
     min: '15',
     max: '21',
     step: '1',
-    value: String(prefs.size),
     'aria-label': '正文字号'
   });
-  const sizeLabel = h('output', null, `${prefs.size} px`);
-  size.addEventListener('input', () => {
-    sizeLabel.textContent = `${size.value} px`;
-    setPref('size', Number(size.value));
-  });
+  const sizeLabel = h('output');
+  size.addEventListener('input', () => choose('size', Number(size.value)));
 
+  function sync(prefs = ZHIXU.prefs()) {
+    for (const { name, input } of inputs) input.checked = prefs[name] === input.value;
+    size.value = String(prefs.size);
+    sizeLabel.textContent = `${size.value} px`;
+  }
+  sync();
+  addEventListener('storage', (event) => {
+    if (event.key === 'zhixu:prefs') sync();
+  });
+  return h(
+    'div.zx-appearance',
+    null,
+    theme,
+    font,
+    h('fieldset.zx-field', null, h('legend', null, '正文字号'), h('div.zx-size', null, size, sizeLabel)),
+    leading,
+    measure,
+    h(
+      'div.zx-specimen',
+      { role: 'group', 'aria-label': '字体与行距预览' },
+      '先观察，再试着解释。',
+      h('br'),
+      h('span', { lang: 'en' }, 'What makes this work?')
+    ),
+    warning
+  );
+}
+
+function shortcuts(label, bindings) {
+  const entries = bindings.map(([key, text]) => [h('dt', null, h('kbd', null, key)), h('dd', null, text)]);
+  return h('fieldset.zx-field', null, h('legend', null, label), h('dl.zx-keys', null, entries));
+}
+
+function setupSettings() {
   const status = h('p.zx-status', { role: 'status' });
   const picker = h('input', { type: 'file', accept: 'application/json', hidden: true });
   let busy = false;
@@ -9646,53 +10054,58 @@ function setupSettings() {
     return button;
   };
 
-  const el = panel(
-    'zx-dialog',
-    '外观与设置',
+  const data = h(
+    'fieldset.zx-field.zx-private',
+    null,
+    h('legend', null, '学习记录与私人资料'),
     h(
-      'div.zx-dialog-body',
+      'div.zx-actions',
       null,
-      choices,
-      h('fieldset.zx-field', null, h('legend', null, '正文字号'), h('div.zx-size', null, size, sizeLabel)),
-      h(
-        'fieldset.zx-field',
-        null,
-        h('legend', null, '学习记录与私人资料'),
-        h(
-          'div.zx-actions',
-          null,
-          action('导出备份', () => runTransfer(backup)),
-          action('从备份恢复', () => picker.click()),
-          action('推理笔记', () => showWorkingNotes(practicePairs)),
-          action('清除学习记录', () => runTransfer(clear)),
-          picker,
-          status,
-          h('p.zx-study-note', null, '备份含本课进度、小测、推理笔记、讲次笔记、批注、个人改写和研读卡。请私密保存。')
-        )
-      ),
-      h(
-        'fieldset.zx-field',
-        null,
-        h('legend', null, '阅读快捷键'),
-        h(
-          'dl.zx-keys',
-          null,
-          SHORTCUTS.map(([key, text]) => [h('dt', null, h('kbd', null, key)), h('dd', null, text)])
-        )
-      ),
-      h(
-        'fieldset.zx-field',
-        null,
-        h('legend', null, '笔记编辑器快捷键（即时排版支持输入 / 唤出快速插入）'),
-        h(
-          'dl.zx-keys',
-          null,
-          EDITOR_SHORTCUTS.map(([key, text]) => [h('dt', null, h('kbd', null, key)), h('dd', null, text)])
-        )
-      )
-    )
+      action('导出备份', () => runTransfer(backup)),
+      action('从备份恢复', () => picker.click()),
+      action('推理笔记', () => showWorkingNotes(practicePairs)),
+      picker,
+      status
+    ),
+    h('p.zx-study-note', null, '备份含本课进度、小测、推理笔记、讲次笔记、批注、个人改写和研读卡。请私密保存。'),
+    action('清除学习记录', () => runTransfer(clear))
   );
-  return () => show(el);
+  const look = appearance();
+  const keys = shortcuts('阅读快捷键', SHORTCUTS);
+  const editor = shortcuts('笔记编辑器快捷键（即时排版支持输入 / 唤出快速插入）', EDITOR_SHORTCUTS);
+  const body = h('div.zx-dialog-body', null, look, data, keys, editor);
+  const sections = [look, data, keys];
+  const jumps = sections.map((section, i) => {
+    const button = action(['阅读外观', '学习资料', '快捷键'][i], () => jump(section));
+    section.querySelector('legend').tabIndex = -1;
+    return button;
+  });
+  const el = panel(
+    'zx-dialog.zx-settings',
+    '外观与设置',
+    h('nav.zx-settings-nav', { 'aria-label': '跳到设置分组' }, jumps),
+    body
+  );
+  el.setAttribute('aria-label', '外观与设置');
+
+  // Keep every control reachable by scrolling, including outside the selected section.
+  function jump(section) {
+    section.querySelector('legend').focus({ preventScroll: true });
+    body.scrollTop = section.offsetTop - look.offsetTop;
+  }
+  function highlight() {
+    const index = sections.findLastIndex((part) => part.offsetTop <= body.scrollTop + look.offsetTop + 2);
+    jumps.forEach((button, i) => {
+      if (i === index) button.setAttribute('aria-current', 'location');
+      else button.removeAttribute('aria-current');
+    });
+  }
+  body.addEventListener('scroll', highlight);
+  return (target) =>
+    show(el, () => {
+      jump(target === 'data' ? data : target === 'keys' ? keys : look);
+      highlight();
+    });
 }
 
 const FORMAT = 2;
@@ -9842,9 +10255,33 @@ async function clear() {
 
 ZHIXU.started = true;
 ZHIXU.onTurn = switchTo;
+ZHIXU.keepPlace = keepReadingPlace;
+
+/* Preserve a visible block across changes of print size, font or column width.
+   Read before the preference changes. Refit figures first so their heights count. */
+function keepReadingPlace() {
+  if (!root.classList.contains('zx-ready') || !scrollY) return;
+  const line = $('.zx-header').getBoundingClientRect().bottom + 18;
+  const blocks = page.home
+    ? $$('.zx-jacket, .zx-row, .zx-part > h2, .zx-review li, .zx-glossary > div')
+    : $$('main > .zx-head, main > section > :not(.zx-dock), main > .zx-foot');
+  const anchor = blocks.find((node) => {
+    const rect = node.getBoundingClientRect();
+    return rect.height && rect.bottom > line;
+  });
+  if (!anchor) return;
+  const before = anchor.getBoundingClientRect();
+  const portion = Math.max(0, (line - before.top) / before.height);
+  return () => {
+    if (!page.home) fitWide();
+    const after = anchor.getBoundingClientRect();
+    const delta = after.top - before.top + portion * (after.height - before.height);
+    scrollBy({ top: delta, behavior: 'instant' });
+  };
+}
 
 const FAVICON =
-  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#2757c6" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 20h5v-5h5v-5h5V5h3"/></svg>';
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#075f56" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 20h5v-5h5v-5h5V5h3"/></svg>';
 
 const search = setupSearch();
 const settings = setupSettings();
@@ -9878,7 +10315,8 @@ function switchTo(file) {
 
 /* Reveal the fully enhanced lesson before measuring anchors and restoring scroll position. */
 async function mount(current) {
-  buildHeader({ search, settings, study: studyTool(), notes: page.home ? null : toggleNotes });
+  const actions = { search, settings, study: studyTool(), notes: page.home ? null : toggleNotes };
+  buildHeader({ ...actions, tools: setupTools(actions) });
   const settle = page.home ? renderHome() : await renderLesson();
   if (!current()) return;
   const goals = $('.zx-head > .goals');
@@ -9914,7 +10352,14 @@ async function measure() {
 
 function bindKeys() {
   const forward = () => (page.home ? $('.zx-cover-go').click() : go(1));
-  const keys = { '/': search, n: toggleNotes, q: () => $('.zx-study-tool').click(), '[': () => go(-1), ']': forward };
+  const keys = {
+    '?': () => $('.zx-all-tools').click(),
+    '/': search,
+    n: toggleNotes,
+    q: () => $('.zx-study-tool').click(),
+    '[': () => go(-1),
+    ']': forward
+  };
 
   addEventListener('keydown', (event) => {
     if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;

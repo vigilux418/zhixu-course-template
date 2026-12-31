@@ -4,11 +4,13 @@ Write a course in semantic HTML. Open [index.html](index.html) in Chrome or Edge
 
 The included Chinese course explores algorithms in four lessons. Try [binary search](02-binary-search.html#binary-demo) or [compare growth rates](03-time-complexity.html#fig-growth). Lessons can contain English, Chinese or both. Developer tools use English. The reader controls are in Chinese.
 
+Choose **目录** for chapters or **工具** (`?`) to find actions. Try `错题` for review, `批注` for annotations or `备份` for backups. The quiz count at a lesson opening links to the individual tasks. **外观** previews the typeface, size and line spacing. Column width is a maximum and adapts to the screen.
+
 ## Try a change of condition
 
 Open [the maximum number of guesses](02-binary-search.html#q1tu21k5). Submit an answer, follow **试试变式** and count two actual search paths. Return to the explanation from either task. Once both have been attempted, use **展开对照** to compare your responses and the rule that changed. The home page suggests what to retry. [Author a pair](template/AGENTS.md#paired-practice) with four HTML attributes.
 
-On a later local date open **隔日练习** in the contents, or choose **提前试做** for an early rehearsal. Write your reasoning before seeing any options, or skip straight to them. Lock the result, then select a reason. Check the example tied to that reason against the original passage. Save a second explanation or export both as Markdown. **外观与设置 → 推理笔记** keeps the latest four dates per question version, counting skips. Skipped entries with no text stay hidden. Only the choices are graded.
+On a later local date open **隔日练习** in the contents, or choose **提前试做** for an early rehearsal. Write your reasoning before seeing any options, or skip straight to them. Lock the result, then select a reason. Check the example tied to that reason against the original passage. Save a second explanation or export both as Markdown. **工具 → 推理笔记** keeps the latest four dates per question version, counting skips. Skipped entries with no text stay hidden. Only the choices are graded.
 
 [Write a delayed question](template/AGENTS.md#delayed-practice) · [Review without options](template/AGENTS.md#8-independent-review)
 
@@ -54,7 +56,7 @@ Return to **小测回顾** for missed questions and changed tasks. Self-reports 
 
 Press `/` to search, `[` or `]` to change lessons and `N` to take notes. Right-click a paragraph or use its **…** menu to annotate or privately revise it. In the editor, `Ctrl+/` switches between rich text and Markdown. `Ctrl+Alt+P` toggles preview. Expand the source editor on a wide screen for live side-by-side preview.
 
-**Before an upgrade**, export your data from the original reader. Use **外观与设置 → 导出备份** for progress, attempts, reasoning notes, lecture notes, study cards, annotations and private revisions. Readers before 6.7 require a second export under **本讲笔记 → 段落批注 → 批注备份与导出**. Keep backups private.
+**Before an upgrade**, export your data from the original reader. Use **外观 → 学习资料 → 导出备份** for progress, attempts, reasoning notes, lecture notes, study cards, annotations and private revisions. Readers before 6.7 require a second export under **本讲笔记 → 段落批注 → 批注备份与导出**. Keep backups private.
 
 For a 6.x course, replace `template/`, merge the author instructions, preserve the course ID and lesson filenames, and rerun `build` after every edit. Repack existing exports. Keep stable quiz IDs. Legacy results without an edition remain historical. See [publishing and migration](template/AGENTS.md#publication-and-upgrades).
 

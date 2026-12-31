@@ -75,9 +75,9 @@
   --s-8: 72px;
 
   --r-0: 2px;
-  --r-1: 4px;
-  --r-2: 8px;
-  --r-inner: 7px;
+  --r-1: 6px;
+  --r-2: 10px;
+  --r-inner: 9px;
   --r-pill: 999px;
 
   --tool: 36px;
@@ -85,11 +85,11 @@
 
   --w-body: 400;
 
-  --header-h: 52px;
-  --side-w: 272px;
-  --measure: calc(var(--read) * 39);
+  --header-h: 60px;
+  --side-w: 264px;
+  --measure: calc(var(--read) * 37);
   --note-w: 208px;
-  --note-gap: 32px;
+  --note-gap: 40px;
   --gutter: calc(var(--read) * 5);
 
   --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
@@ -97,13 +97,13 @@
   --dur-2: 220ms;
   --dur-3: 420ms;
 
-  --c-note: #448aff;
-  --c-insight: #00bfa5;
-  --c-memory: #00b0ff;
+  --c-note: var(--accent);
+  --c-insight: var(--accent);
+  --c-memory: var(--accent);
   --c-question: var(--good);
-  --c-pitfall: #ff9100;
-  --c-danger: #ff1744;
-  --c-exam: #7c4dff;
+  --c-pitfall: var(--mark);
+  --c-danger: var(--bad);
+  --c-exam: var(--code-type);
 
   --icon-note: url('data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Cpath%20d%3D%22M12%202C6.47%202%202%206.47%202%2012s4.47%2010%2010%2010%2010-4.47%2010-10S17.53%202%2012%202m3.1%205.07c.14%200%20.28.05.4.16l1.27%201.27c.23.22.23.57%200%20.78l-1%201-2.05-2.05%201-1c.1-.11.24-.16.38-.16m-1.97%201.74%202.06%202.06-6.06%206.06H7.07v-2.06z%22%2F%3E%3C%2Fsvg%3E');
   --icon-insight: url('data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Cpath%20d%3D%22M17.66%2011.2c-.23-.3-.51-.56-.77-.82-.67-.6-1.43-1.03-2.07-1.66C13.33%207.26%2013%204.85%2013.95%203c-.95.23-1.78.75-2.49%201.32-2.59%202.08-3.61%205.75-2.39%208.9.04.1.08.2.08.33%200%20.22-.15.42-.35.5-.23.1-.47.04-.66-.12a.6.6%200%200%201-.14-.17c-1.13-1.43-1.31-3.48-.55-5.12C5.78%2010%204.87%2012.3%205%2014.47c.06.5.12%201%20.29%201.5.14.6.41%201.2.71%201.73%201.08%201.73%202.95%202.97%204.96%203.22%202.14.27%204.43-.12%206.07-1.6%201.83-1.66%202.47-4.32%201.53-6.6l-.13-.26c-.21-.46-.77-1.26-.77-1.26m-3.16%206.3c-.28.24-.74.5-1.1.6-1.12.4-2.24-.16-2.9-.82%201.19-.28%201.9-1.16%202.11-2.05.17-.8-.15-1.46-.28-2.23-.12-.74-.1-1.37.17-2.06.19.38.39.76.63%201.06.77%201%201.98%201.44%202.24%202.8.04.14.06.28.06.43.03.82-.33%201.72-.93%202.27%22%2F%3E%3C%2Fsvg%3E');
@@ -120,17 +120,17 @@
 :root,
 html[data-theme='light'] {
   color-scheme: light;
-  --paper: #fcfcfa;
-  --wash: #f3f4f3;
+  --paper: #fffefa;
+  --wash: #f3f5f1;
   --raise: #ffffff;
-  --rule: #e2e4e3;
-  --rule-strong: #c5c9c9;
-  --ink: #14181f;
-  --text: #2a2f38;
-  --muted: #5f6875;
-  --accent: #2757c6;
-  --accent-strong: #1b3f96;
-  --accent-wash: #eaf0fc;
+  --rule: #e1e6e0;
+  --rule-strong: #b6c3bc;
+  --ink: #142d2a;
+  --text: #283532;
+  --muted: #546561;
+  --accent: #075f56;
+  --accent-strong: #07483f;
+  --accent-wash: #e1f1eb;
   --on-accent: #ffffff;
   --mark: #9a5b0a;
   --mark-wash: #fbf1dc;
@@ -163,10 +163,10 @@ html[data-theme='sepia'] {
   --rule-strong: #c2b69c;
   --ink: #2a2318;
   --text: #3a3125;
-  --muted: #6a5f4c;
-  --accent: #2a52a8;
-  --accent-strong: #1c3a7c;
-  --accent-wash: #e4e3dc;
+  --muted: #625543;
+  --accent: #7f421e;
+  --accent-strong: #632d13;
+  --accent-wash: #efe2cb;
   --on-accent: #ffffff;
   --mark: #8a5208;
   --mark-wash: #f1e3c2;
@@ -192,17 +192,17 @@ html[data-theme='sepia'] {
 
 html[data-theme='dark'] {
   color-scheme: dark;
-  --paper: #15181d;
-  --wash: #1d2128;
-  --raise: #21262e;
-  --rule: #2c323b;
-  --rule-strong: #414a57;
-  --ink: #eef1f5;
-  --text: #c9cfd9;
-  --muted: #949eac;
-  --accent: #8ab0fb;
-  --accent-strong: #b1cbfd;
-  --accent-wash: #1c2940;
+  --paper: #151c1d;
+  --wash: #1b2425;
+  --raise: #212c2e;
+  --rule: #354141;
+  --rule-strong: #576564;
+  --ink: #f2f3eb;
+  --text: #d1dbd8;
+  --muted: #acbab6;
+  --accent: #89d8c5;
+  --accent-strong: #b3efdf;
+  --accent-wash: #223b37;
   --on-accent: #0f1522;
   --mark: #e3b15d;
   --mark-wash: #2e2717;
@@ -217,7 +217,7 @@ html[data-theme='dark'] {
   --veil: rgb(0 0 0 / 0.56);
   --callout-tint: 18%;
 
-  --code-comment: #949eac;
+  --code-comment: #acbab6;
   --code-keyword: #f18fc2;
   --code-string: #8fd7ad;
   --code-number: #e8b872;
@@ -258,7 +258,7 @@ html[data-font='sans'] {
   --note-muted: #bdb9b2;
   --note-rule: #565860;
   --note-accent: #b3c9f2;
-  --note-on-accent: #15181d;
+  --note-on-accent: #151c1d;
   --note-code-comment: #a9a59d;
   --note-code-keyword: #f0a0c3;
   --note-code-string: #9de0b9;

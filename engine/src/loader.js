@@ -42,15 +42,27 @@
   }
 
   function prefs() {
-    return Object.assign({ theme: 'auto', font: 'serif', size: 17, side: true }, read('zhixu:prefs'));
+    return Object.assign(
+      { theme: 'auto', font: 'serif', size: 17, side: true, leading: 'normal', measure: 'normal' },
+      read('zhixu:prefs')
+    );
   }
 
   function applyPrefs() {
     var current = prefs();
+    var changed =
+      root.dataset.font !== current.font ||
+      root.dataset.leading !== current.leading ||
+      root.dataset.measure !== current.measure ||
+      root.style.getPropertyValue('--read') !== current.size + 'px';
+    var restore = changed && window.ZHIXU.keepPlace && window.ZHIXU.keepPlace();
     var theme = forcedTheme || current.theme;
     root.dataset.theme = theme === 'auto' ? (systemDark.matches ? 'dark' : 'light') : theme;
     root.dataset.font = current.font;
+    root.dataset.leading = current.leading;
+    root.dataset.measure = current.measure;
     root.style.setProperty('--read', current.size + 'px');
+    if (restore) restore();
   }
 
   function fail(message) {

@@ -879,6 +879,7 @@ figure[data-zx-visual].zx-visual-ready [data-visual-snapshot] {
   cursor: pointer;
 }
 
+html.zx-markers .zx-paragraph-action,
 .zx-paragraph-target:hover > .zx-paragraph-action,
 .zx-paragraph-action:focus-visible,
 .zx-paragraph-action[aria-expanded='true'],
@@ -1034,12 +1035,6 @@ li > .zx-revision-blocks {
   .zx-paragraph-action {
     height: var(--tool);
     opacity: 1;
-  }
-
-  .zx-paragraph-action::after {
-    content: '';
-    position: absolute;
-    inset: calc(-1 * var(--s-1)) 0 calc(-1 * var(--s-1)) calc(-1 * var(--s-4) - var(--s-1));
   }
 
   [data-zx-revised-blocks] > .zx-note-marker {

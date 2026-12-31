@@ -1,7 +1,7 @@
 /* A reader can gather evidence, leave a question, and attempt it again without seeing the prior explanation. */
 import { $, h, icon, download } from './dom.js';
 import { page, lessonByFile } from './course.js';
-import { panel, show, guardPanel, closePanel } from './dialogs.js';
+import { panel, show, guardPanel, closePanel, studyNotice } from './dialogs.js';
 import { pageSignal } from './boot.js';
 import { annotationLesson } from './annotation-targets.js';
 import { markStudyHelp } from './store.js';
@@ -19,18 +19,6 @@ import {
 } from './study-data.js';
 
 const PENDING_SOURCE = STUDY_KEY + ':locate';
-let noticeTimer;
-function studyNotice(text) {
-  let el = $('.zx-study-notice');
-  if (!el) {
-    el = h('div.zx-study-notice', { role: 'status' });
-    document.body.append(el);
-  }
-  el.textContent = text;
-  clearTimeout(noticeTimer);
-  noticeTimer = setTimeout(() => el.remove(), 4000);
-}
-
 function studyButton(label, click, primary = false) {
   const btn = h('button.zx-btn' + (primary ? '.zx-btn--primary' : ''), { type: 'button' }, label);
   btn.onclick = click;
@@ -427,7 +415,7 @@ export function studyTool() {
       { signal: pageSignal() }
     );
   }
-  return tool;
+  return { button: tool, open: () => open(null) };
 }
 
 export function settleStudy() {

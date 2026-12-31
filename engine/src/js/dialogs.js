@@ -1,6 +1,6 @@
 /* Only one modal can be open at a time. The docked notebook is nonmodal. */
 
-import { $, h, root, tool } from './dom.js';
+import { $, h, tool } from './dom.js';
 
 export function dialog(classes, ...children) {
   const el = h(`dialog.${classes}`, null, ...children);
@@ -18,6 +18,7 @@ export function dialog(classes, ...children) {
 
 export function panel(classes, title, ...children) {
   const el = dialog(classes);
+  if (typeof title === 'string') el.setAttribute('aria-label', title);
   const close = tool('close', '关闭', () => closePanel(el));
   el.append(h('div.zx-dialog-head', null, h('h2', null, title), close), ...children);
   return el;
@@ -56,11 +57,20 @@ export function closePanel(el, closed) {
 function openModal(el, opened) {
   if (!el.isConnected || el.open) return;
 
-  const width = () => root.getBoundingClientRect().width;
-  const before = width();
   el.showModal();
-  root.style.setProperty('--scrollbar', `${width() - before}px`);
   opened?.();
+}
+
+let noticeTimer;
+export function studyNotice(text) {
+  let el = $('.zx-study-notice');
+  if (!el) {
+    el = h('div.zx-study-notice', { role: 'status' });
+    document.body.append(el);
+  }
+  el.textContent = text;
+  clearTimeout(noticeTimer);
+  noticeTimer = setTimeout(() => el.remove(), 4000);
 }
 
 export const modalOpen = () => Boolean($('dialog:modal'));

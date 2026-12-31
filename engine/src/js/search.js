@@ -1,6 +1,6 @@
 /* Keyboard navigation and result selection for course search. */
 
-import { $, $$, composing, h, icon } from './dom.js';
+import { $, $$, composing, h, icon, tool } from './dom.js';
 import { lessonByFile, lessonName, searchIndex } from './course.js';
 import { dialog, show } from './dialogs.js';
 import { arrive } from './find.js';
@@ -22,7 +22,19 @@ export function setupSearch() {
   });
   const note = h('p.zx-search-note', null, '输入关键词，在全部讲义里查找');
   const results = h('ul.zx-results', { id: 'zx-results', role: 'listbox', 'aria-label': '搜索结果' });
-  const el = dialog('zx-dialog.zx-dialog--search', h('div.zx-search-box', null, icon('search'), input), note, results);
+  const el = dialog(
+    'zx-dialog.zx-dialog--search',
+    h(
+      'div.zx-search-box',
+      null,
+      icon('search'),
+      input,
+      tool('close', '关闭搜索', () => el.close())
+    ),
+    note,
+    results
+  );
+  el.setAttribute('aria-label', '搜索全部讲义');
 
   const select = (item) => {
     for (const other of $$('.zx-result', results)) other.setAttribute('aria-selected', String(other === item));
@@ -48,6 +60,7 @@ export function setupSearch() {
     const index = items.findIndex((item) => item.getAttribute('aria-selected') === 'true');
     if (!items.length || composing(event)) return;
     if (event.key === 'Enter') {
+      event.preventDefault();
       items[index].click();
       return;
     }

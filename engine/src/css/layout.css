@@ -142,81 +142,157 @@ main:focus-visible,
   inset: 0 0 auto;
   z-index: 20;
   display: flex;
-  gap: var(--s-2);
   align-items: center;
   height: var(--header-h);
-  padding-inline: var(--s-3);
   border-bottom: 1px solid var(--rule);
   background: var(--paper);
-  transition: translate var(--dur-2) var(--ease);
-}
 
-html.zx-away .zx-header:not(:focus-within) {
-  translate: 0 -100%;
+  padding-inline: clamp(12px, 2vw, 32px);
+  gap: 16px;
 }
-
-.zx-brand {
+.zx-brand,
+.zx-header .zx-tool {
   display: flex;
-  gap: var(--s-2);
+  gap: 7px;
   align-items: center;
+  justify-content: center;
+  width: auto;
   min-width: 0;
-  padding-inline: var(--s-1);
-  color: var(--ink);
-  font-size: var(--ui-md);
-  font-weight: 700;
-  text-decoration: none;
+  height: 40px;
+  padding: 0 9px;
+  color: var(--text);
+  font: 500 var(--ui-md)/1.3 var(--font-sans);
 }
-
+.zx-header .zx-tool::after {
+  content: none;
+}
+.zx-header .zx-tool:hover,
+.zx-brand:hover {
+  color: var(--accent);
+  background: var(--wash);
+}
+.zx-brand {
+  font-weight: 700;
+  font-size: var(--ui-lg);
+  padding-inline: 0;
+  text-decoration: none;
+  color: var(--ink);
+}
 .zx-brand > svg {
   flex: none;
-  width: 22px;
-  height: 22px;
-  color: var(--accent);
+  color: var(--on-accent);
+  width: 30px;
+  height: 30px;
+  background: var(--accent);
+  padding: 5px;
+  border-radius: 7px;
 }
-
-.zx-brand > span {
+@media (max-width: 1099px) {
+  .zx-header .zx-print-tool {
+    display: none;
+  }
+}
+.zx-brand > small,
+.zx-find > kbd {
+  display: none;
+}
+.zx-brand > span,
+.zx-running {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-
 .zx-running {
   flex: 1;
   min-width: 0;
-  padding: var(--s-2);
-  overflow: hidden;
+  padding: 8px;
   border: 0;
   background: none;
-  color: var(--muted);
   font: inherit;
   font-size: var(--ui-sm);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  color: var(--muted);
   cursor: pointer;
-  opacity: 0;
   visibility: hidden;
-  transition:
-    opacity var(--dur-2),
-    visibility var(--dur-2);
 }
-
 html.zx-past .zx-running {
-  opacity: 1;
   visibility: visible;
 }
-
 .zx-tools {
   display: flex;
   flex: none;
-  gap: var(--s-1);
+  gap: 4px;
   align-items: center;
   margin-left: auto;
 }
-
-.zx-find > span,
-.zx-find > kbd,
-.zx-tool--wide {
-  display: none;
+.zx-header .zx-all-tools {
+  color: var(--accent);
+  background: var(--accent-wash);
+  font-weight: 650;
+}
+.zx-header .zx-menu {
+  border: 1px solid var(--rule);
+}
+.zx-header .zx-tool .zx-icon {
+  width: 18px;
+  height: 18px;
+}
+@media (max-width: 819px) {
+  .zx-header {
+    gap: 4px;
+    padding-inline: 8px;
+  }
+  .zx-header .zx-tool {
+    height: 48px;
+    min-width: 40px;
+    padding: 0 6px;
+    flex-direction: column;
+    gap: 3px;
+    font-size: var(--ui-xs);
+  }
+  .zx-header .zx-menu {
+    border: 0;
+  }
+  .zx-running {
+    display: none;
+  }
+}
+@media (max-width: 540px) {
+  .zx-header {
+    padding-inline: 3px;
+    gap: 0;
+    justify-content: space-evenly;
+  }
+  .zx-header .zx-tools {
+    display: contents;
+  }
+  .zx-header .zx-tool,
+  .zx-brand {
+    flex: 1 1 0;
+    max-width: 68px;
+    padding: 0;
+    min-width: 0;
+  }
+  .zx-brand {
+    order: -1;
+    height: 48px;
+    flex-direction: column;
+    gap: 3px;
+    font-weight: 500;
+  }
+  .zx-brand svg {
+    color: var(--accent);
+    background: none;
+    padding: 0;
+    width: 18px;
+    height: 18px;
+  }
+  .zx-brand > span {
+    display: none;
+  }
+  .zx-brand > small {
+    display: block;
+    font: 500 var(--ui-xs)/1.3 var(--font-sans);
+  }
 }
 
 .zx-progress {
@@ -234,6 +310,7 @@ html.zx-past .zx-running {
 }
 
 .zx-nav {
+  overflow-wrap: anywhere;
   font-family: var(--font-sans);
   font-weight: 400;
 }
@@ -248,7 +325,7 @@ html.zx-past .zx-running {
   margin: var(--s-5) 0 var(--s-2);
   padding-inline: var(--s-2);
   color: var(--muted);
-  font-size: var(--ui-xs);
+  font-size: var(--ui-sm);
   font-weight: 700;
   letter-spacing: 0.06em;
 }
@@ -259,10 +336,10 @@ html.zx-past .zx-running {
 
 .zx-nav-link {
   display: grid;
-  grid-template-columns: 1.4em minmax(0, 1fr) auto;
+  grid-template-columns: minmax(1.4em, max-content) minmax(0, 1fr) auto;
   gap: var(--s-1);
   align-items: baseline;
-  padding: var(--s-2);
+  padding: 11px 10px;
   border-radius: var(--r-1);
   color: var(--text);
   font-size: var(--ui-md);
@@ -276,6 +353,7 @@ html.zx-past .zx-running {
 }
 
 .zx-nav-n {
+  white-space: nowrap;
   color: var(--muted);
   font-size: var(--ui-sm);
   font-variant-numeric: tabular-nums;
@@ -301,15 +379,15 @@ html.zx-past .zx-running {
   print-color-adjust: exact;
 }
 
-.zx-toc {
-  margin: var(--s-1) 0 var(--s-2) 1.25em;
+.zx-nav .zx-toc {
+  margin: var(--s-2) 0 var(--s-3) 1.25em;
   border-left: 1px solid var(--rule);
 }
 
 .zx-toc a {
   display: block;
   margin-left: -1px;
-  padding: 0.48em var(--s-2) 0.48em calc(var(--s-4) - var(--bar));
+  padding: 0.62em var(--s-2) 0.62em calc(var(--s-4) - var(--bar));
   border-left: var(--bar) solid transparent;
   color: var(--muted);
   font-size: var(--ui-sm);
@@ -344,45 +422,81 @@ html.zx-js main > * {
   html.zx-js main {
     padding-top: var(--s-7);
   }
-
-  .zx-find {
-    display: flex;
-    gap: var(--s-2);
-    width: auto;
-    min-width: 168px;
-    height: 34px;
-    align-items: center;
-    padding: 0 var(--s-2) 0 var(--s-3);
+}
+@media (min-width: 960px) {
+  .zx-header .zx-find {
+    min-width: clamp(148px, 16vw, 240px);
+    height: 38px;
+    padding: 0 10px 0 12px;
     border: 1px solid var(--rule);
-    border-radius: var(--r-1);
     background: var(--wash);
-    font-family: var(--font-sans);
-    font-weight: 400;
+    color: var(--muted);
     font-size: var(--ui-sm);
   }
-
   .zx-find > span {
-    display: inline;
     flex: 1;
     text-align: left;
   }
-
   .zx-find > kbd {
     display: inline;
-    padding: 0 var(--s-1);
-    border: 1px solid var(--rule-strong);
-    border-radius: var(--r-0);
+    padding: 1px 6px;
+    border: 1px solid var(--rule);
+    border-radius: 4px;
     background: var(--raise);
-    font-family: var(--font-mono);
-    font-size: var(--ui-xs);
-  }
-
-  .zx-tool--wide {
-    display: grid;
+    font: var(--ui-xs) var(--font-mono);
   }
 }
+.zx-nav-home {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink);
+  font-weight: 700;
+  font-size: var(--ui-lg);
+  text-decoration: none;
+  padding: 0 8px 18px;
+  border-bottom: 1px solid var(--rule);
+}
+.zx-nav-home .zx-icon,
+.zx-nav-home:hover {
+  color: var(--accent);
+}
+.zx-nav-home span {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: var(--ui-sm);
+  font-weight: 400;
+}
+.zx-marginalia {
+  display: none;
+}
+.zx-reading-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 22px;
+  font: 500 var(--ui-md)/1.6 var(--font-sans);
+}
+.zx-reading-links:empty {
+  display: none;
+}
+.zx-reading-links a {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--accent);
+  min-height: 36px;
+  text-decoration: none;
+}
+.zx-reading-links a:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.zx-reading-links svg {
+  width: 18px;
+  height: 18px;
+}
 
-/* Wide layouts reserve the right margin for sidenotes and the left gutter for section numbers. */
+/* Keep the chapter margin aligned with the sidenote track. */
 @media (min-width: 1000px) {
   html.zx-js main {
     grid-template-columns:
@@ -390,31 +504,28 @@ html.zx-js main > * {
       minmax(var(--s-5), 1fr);
   }
 
-  h2[data-num] {
+  html.zx-js main .zx-head {
     position: relative;
   }
-
-  h2[data-num]::before {
-    position: absolute;
-    right: 100%;
-    margin-right: 0.5em;
+  html:not(:has(.zx-dock > dialog[open]:not(:modal))) .zx-marginalia {
+    display: block;
+    float: right;
+    margin-right: calc(-1 * (var(--note-w) + var(--note-gap)));
+    width: var(--note-w);
+    font: 400 var(--ui-sm)/1.8 var(--font-sans);
+    color: var(--muted);
   }
-
-  /* Negative margins align the first baseline without reducing the title's available width. */
-  h1[data-num]::before {
-    content: attr(data-num);
-    display: inline-block;
-    width: 3em;
-    margin: 0 0.22em 0 -3.22em;
-    color: var(--accent);
-    font-size: var(--t-numeral);
-    font-weight: 400;
-    line-height: 0;
-    text-align: right;
+  .zx-marginalia .zx-reading-links {
+    margin: 8px 0;
+    gap: 0;
+    flex-direction: column;
+    align-items: start;
   }
-
-  .zx-kicker-n {
-    display: none;
+  .zx-marginalia p {
+    margin: 0;
+  }
+  .zx-head:has(.zx-marginalia) {
+    display: flow-root;
   }
 
   :where(html:not(:has(.zx-dock > dialog[open]:not(:modal)))) .zx-note--margin:not(:popover-open) {
@@ -464,6 +575,7 @@ html.zx-js main > * {
     display: block;
     height: calc(100dvh - var(--header-h));
     padding: var(--s-6) var(--s-4) var(--s-7) var(--s-4);
+    background: color-mix(in srgb, var(--wash) 60%, var(--paper));
     border-inline-end: 1px solid var(--rule);
     overflow-y: auto;
     overscroll-behavior: contain;

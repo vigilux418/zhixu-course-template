@@ -1,7 +1,5 @@
 /* Keep the reading surface quiet until the reader makes a selection. */
-.zx-study-label {
-  display: none;
-}
+
 .zx-study-count {
   position: absolute;
   top: -3px;
@@ -13,17 +11,6 @@
   font: 600 var(--ui-xs)/1.2 var(--font-sans);
 }
 @media (min-width: 820px) {
-  .zx-study-tool {
-    display: flex;
-    align-items: center;
-    width: auto;
-    padding: 0 var(--s-2);
-    gap: var(--s-1);
-  }
-  .zx-study-label {
-    display: block;
-    font: 500 var(--ui-sm) var(--font-sans);
-  }
   .zx-study-count {
     position: static;
   }
@@ -261,8 +248,8 @@
   .zx-goals-toggle[aria-expanded='false'] + .goals {
     display: none;
   }
-  .zx-head:has(.zx-goals-toggle) {
-    margin-bottom: var(--s-3);
+  .zx-head:has(.zx-goals-toggle) + section > h2 {
+    margin-top: var(--s-5);
   }
 }
 @media print {

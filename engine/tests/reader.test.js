@@ -285,6 +285,22 @@ test('Packed courses support responsive figures, search, printing and quizzes of
   assert.equal(await quiz.locator('.explain').isVisible(), false);
   await page.evaluate(() => ZHIXU.go(ZHIXU.file, 'zx-quiz-qnu0ayb'));
   await page.waitForFunction(() => Math.abs(document.querySelector('#qnu0ayb').getBoundingClientRect().top) < 180);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.keyboard.press('Shift+Slash');
+  const filter = page.getByRole('searchbox', { name: '查找工具' });
+  await filter.fill('本讲小测');
+  assert.equal(await page.locator('.zx-index-group :is(a,button):visible').count(), 1);
+  await filter.press('Enter');
+  await page.getByRole('dialog', { name: '本讲小测' }).getByRole('link').nth(1).press('Enter');
+  await page.waitForSelector('#q1fne7xx:focus');
+  const position = () => page.locator('#q1fne7xx').evaluate((el) => el.getBoundingClientRect().top);
+  const start = await position();
+  assert.ok(start >= 60 && start < 120);
+  await button(page, '外观与设置').click();
+  await page.getByRole('slider', { name: '正文字号' }).press('End');
+  await page.keyboard.press('Escape');
+  assert.ok(Math.abs((await position()) - start) < 12);
 });
 
 test('Offline grades survive legacy progress writes, a corrected answer key and a return to the older course', async (t) => {

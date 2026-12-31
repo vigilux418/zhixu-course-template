@@ -2,6 +2,25 @@
 
 This document separates design evidence, software verification and writing trials. The examples and grading cases are synthetic. No private course materials, transcripts or conversation logs are required.
 
+## 6.11 · Can I find the tool and keep my place?
+
+The local 6.10 commit, peeled tag, remote main, five release asset digests and archive manifest agreed at intake. The [decision record](ROADMAP.md) identifies sources. The [evaluation ZIP](https://github.com/vigilux418/zhixu-course-template/releases/tag/v6.11.0-lts) contains a local comparison viewer, probes, logs and four independent AI reviews.
+
+| Binary search lesson at default preferences | 1440 × 960 | 390 × 844 | 320 × 844 |
+| --- | ---: | ---: | ---: |
+| Header tool buttons with visible labels before → after | 2 / 6 → 7 / 7 | 0 / 5 → 6 / 6 | 0 / 5 → 6 / 6 |
+| Toolbar visible after scrolling down 860 px | No → Yes | No → Yes | No → Yes |
+| Fifth heading displacement in the final replay, absolute CSS px | 868 → 1 | 2139 → 1 | 2389 → 1 |
+
+The count excludes the home link and running heading. In a fresh offline profile the probe aligns the fifth heading, reverses scroll by 10 px to expose the old bar, chooses sans and increases size to 21 px. Coordinates vary across runs, especially with 6.10. These are single replay measurements. In a separate review of the candidate, 45 individual setting sequences at five widths finished within four rounded pixels. Very long paragraphs, late media, bottom clamping and new viewports can change the exact line.
+
+- **Find and return.** The candidate initially left filtered rows visible. Enter could activate two commands. Packed jumps could leave focus behind. A paragraph command could return the reader to the beginning and the cover could retain a stale due count. After repair all 16 sample questions in four configurations landed at 76 CSS px, with no scroll displacement when exposing paragraph actions. A fresh reviewer also reached a generated question in a closed disclosure in an inactive tab. Opening the index revealed no test answer tokens or new attempt.
+- **Layout.** The stable root gutter fixed a reflow when closing overlays. Forced colors preserve the selected preference. Long titles had escaped the drawer and dense courses could split three-digit numbers. A 24-view synthetic trial included a 116-lesson outline. In the release sweep, five pages × 19 widths × three preference sets gave 285 views. Checks included body bounds, header targets and specific text blocks, allowing the measured margins for row backgrounds and paragraph controls. Twelve sampled axe runs on the home and binary search pages reported no violations for the selected WCAG 2.0 and 2.1 A/AA rules.
+- **Compatibility.** The existing suite passed 65 core, 141 tools and eight offline Chromium cases. The packed scenario now includes filter, keyboard focus and reflow checks. Screen and print layout checks passed on all five pages. Four passage fingerprints, 16 quiz versions and four delayed versions survived. Synthetic backups crossed 6.10 → 6.11 → 6.10 → 6.11 → 6.11 in separate contexts. Four local protocol simulations checked the optional study companion.
+- **Cost.** The standalone grew from 14,654,209 to 14,681,428 bytes, about 0.19%. A static local import scan found 52 reader modules and 44 CLI modules without cycles. No new dependency, external font, account, telemetry or learning store was introduced.
+
+The trials used desktop Chromium, including emulated touch. No usability trial with people, hardware phone test, screen-reader certification or learning-outcome study took place. A very long introduction can put the primary link below the fold. The chapter index remains accessible from the bar.
+
 ## 6.10 · Could I explain it before seeing the choices?
 
 [6.9](https://github.com/vigilux418/zhixu-course-template/releases/tag/v6.9.0-lts) supplied alternatives on the first screen. In the four sample tasks the new opening withholds both lists. The reader can record an explanation or skip. After submitting both choices the reader can test a selected rule and write a second account. See the [decision record](ROADMAP.md), [author contract](../template/AGENTS.md#delayed-practice) and [release evidence](https://github.com/vigilux418/zhixu-course-template/releases/tag/v6.10.0-lts).

@@ -44,6 +44,11 @@
   }
 
   .zx-header,
+  .zx-reading-links,
+  .zx-marginalia,
+  .zx-landscape,
+  .zx-below-jacket,
+  .zx-quiz-jump svg,
   .zx-progress,
   .zx-side,
   .zx-skip,
@@ -280,7 +285,7 @@
   *::before,
   *::after,
   *::backdrop {
-    transition-duration: 1ms !important;
+    transition: none !important;
     animation-duration: 1ms !important;
   }
 }

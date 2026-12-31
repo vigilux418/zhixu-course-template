@@ -87,7 +87,8 @@
 }
 
 .zx-dialog--search {
-  margin-top: 12vh;
+  margin-top: min(10vh, 48px);
+  max-height: min(720px, calc(90dvh - 16px));
 }
 
 .zx-search-box {
@@ -111,6 +112,67 @@
   font-size: var(--ui-lg);
 }
 
+.zx-index-list {
+  display: grid;
+  gap: 20px;
+}
+.zx-index .zx-dialog-body {
+  padding: 16px;
+  overscroll-behavior: contain;
+}
+.zx-index-group h3 {
+  margin: 0 10px 6px;
+  font-size: var(--ui-sm);
+  color: var(--muted);
+}
+.zx-index-group :where(a, button) {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr) 18px;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 10px;
+  border: 0;
+  border-radius: var(--r-1);
+  background: none;
+  text-align: left;
+  font: inherit;
+  color: var(--ink);
+  text-decoration: none;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.zx-index-group :is(a, button):is(:hover, :focus-visible) {
+  background: var(--accent-wash);
+}
+.zx-index-group svg:first-child {
+  color: var(--accent);
+}
+.zx-index-group svg:last-child {
+  color: var(--muted);
+  width: 16px;
+}
+.zx-index-group small {
+  display: block;
+  color: var(--muted);
+  font-size: var(--ui-sm);
+  margin-top: 1px;
+}
+.zx-search-box:focus-within {
+  border-color: var(--accent);
+}
+@media (max-width: 540px) {
+  .zx-index .zx-dialog-body {
+    padding: 10px;
+  }
+  .zx-dialog.zx-index {
+    width: calc(100vw - 16px);
+    max-height: calc(100dvh - 16px);
+  }
+  .zx-index-group :is(a, button) {
+    gap: 8px;
+  }
+}
 .zx-results {
   margin: 0;
   padding: var(--s-2);
@@ -158,8 +220,70 @@
   text-align: center;
 }
 
+/* Column limits affect the screen grid only. The lesson's ResizeObserver refits wide figures. */
+@media screen {
+  html[data-leading='compact'] {
+    --lh-body: 1.65;
+  }
+
+  html[data-leading='relaxed'] {
+    --lh-body: 2.05;
+  }
+
+  html[data-measure='narrow'] {
+    --measure: calc(var(--read) * 32);
+  }
+
+  html[data-measure='wide'] {
+    --measure: calc(var(--read) * 40);
+  }
+}
+
+.zx-settings-nav {
+  display: grid;
+  flex: none;
+  grid-template-columns: repeat(3, 1fr);
+  padding-inline: var(--s-3);
+  border-bottom: 1px solid var(--rule);
+}
+
+.zx-settings-nav .zx-btn {
+  min-height: 44px;
+  justify-content: center;
+  padding: 0 var(--s-1);
+  border: none;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  color: var(--muted);
+  outline-offset: -3px;
+}
+
+.zx-settings-nav [aria-current] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.zx-settings .zx-dialog-body {
+  overscroll-behavior: contain;
+}
+
+.zx-appearance {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--s-4) var(--s-5);
+}
+
+.zx-appearance > :is([data-pref='theme'], .zx-specimen, .zx-pref-warning) {
+  grid-column: 1 / -1;
+}
+
+.zx-settings .zx-dialog-body > .zx-field {
+  margin-top: var(--s-6);
+}
+
 .zx-field {
-  margin: 0 0 var(--s-5);
+  min-inline-size: 0;
+  margin: 0;
   padding: 0;
   border: 0;
 }
@@ -167,42 +291,48 @@
 .zx-field > legend {
   margin-bottom: var(--s-2);
   padding: 0;
-  color: var(--muted);
+  color: var(--ink);
   font-size: var(--ui-sm);
   font-weight: 700;
 }
 
 .zx-seg {
   display: grid;
-
-  grid-auto-columns: minmax(max-content, 1fr);
+  grid-auto-columns: minmax(0, 1fr);
   grid-auto-flow: column;
   gap: var(--s-1);
-  padding: var(--s-1);
-  border-radius: var(--r-1);
-  background: var(--wash);
 }
 
 .zx-seg > label {
   position: relative;
   display: grid;
-  padding: var(--s-1) var(--s-2);
+  min-height: 44px;
+  gap: var(--s-1);
+  padding: var(--s-2) 0;
   place-items: center;
-  border-radius: var(--r-0);
-  color: var(--muted);
-  font-weight: 700;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--r-1);
+  color: var(--text);
+  font-size: var(--ui-sm);
   cursor: pointer;
+}
+
+.zx-seg > label:hover {
+  background: var(--wash);
 }
 
 .zx-seg input {
   position: absolute;
+  margin: 0;
   opacity: 0;
 }
 
 .zx-seg > label:has(input:checked) {
-  background: var(--raise);
-  box-shadow: 0 1px 3px var(--shade);
-  color: var(--ink);
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+  background: var(--accent-wash);
+  color: var(--accent);
+  font-weight: 700;
 }
 
 .zx-seg > label:has(input:focus-visible) {
@@ -210,14 +340,51 @@
   outline-offset: 2px;
 }
 
+@media (forced-colors: active) {
+  .zx-seg > label:has(input:checked) {
+    border: 3px double Highlight;
+  }
+  .zx-settings-nav [aria-current] {
+    text-decoration: underline;
+  }
+}
+
+.zx-swatch {
+  width: 24px;
+  height: 24px;
+  border: 1px solid #98a39f;
+  border-radius: 50%;
+  background: #fffefa;
+}
+
+.zx-swatch[data-tone='auto'] {
+  box-shadow: inset 11px 0 #151c1d;
+}
+
+.zx-swatch[data-tone='sepia'] {
+  background: #f6f0e3;
+}
+
+.zx-swatch[data-tone='dark'] {
+  background: #151c1d;
+}
+
+.zx-seg label:has([value='serif']) {
+  font: 700 var(--ui-lg) var(--font-serif);
+}
+
 .zx-size {
   display: flex;
   gap: var(--s-3);
   align-items: center;
+  min-height: 44px;
 }
 
 .zx-size > input {
   flex: 1;
+  min-width: 0;
+  height: 36px;
+  cursor: pointer;
   accent-color: var(--accent);
 }
 
@@ -228,6 +395,26 @@
   text-align: right;
 }
 
+.zx-specimen {
+  padding: var(--s-3);
+  border-block: 1px solid var(--rule);
+  background: var(--paper);
+  font: var(--w-body) var(--t-md) / var(--lh-body) var(--font-read);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.zx-private > .zx-btn,
+.zx-pref-warning {
+  color: var(--bad);
+}
+
+.zx-private > .zx-study-note {
+  margin-block: var(--s-3);
+  color: var(--muted);
+  font-size: var(--ui-sm);
+}
+
 .zx-actions {
   display: flex;
   flex-wrap: wrap;
@@ -235,9 +422,13 @@
   align-items: center;
 }
 
+.zx-pref-warning:empty,
+.zx-status:empty {
+  display: none;
+}
+
 .zx-status {
   flex-basis: 100%;
-  min-height: 1.6em;
   margin: 0;
   color: var(--muted);
   font-size: var(--ui-sm);
@@ -245,9 +436,10 @@
 
 .zx-keys {
   display: grid;
-  grid-template-columns: auto 1fr;
+  grid-template-columns: minmax(0, max-content) minmax(45%, 1fr);
   gap: var(--s-2) var(--s-4);
   margin: 0;
+  overflow-wrap: anywhere;
 }
 
 .zx-keys dd {
@@ -263,6 +455,16 @@
   color: var(--ink);
   font-family: var(--font-mono);
   font-size: var(--ui-xs);
+}
+
+@media (max-width: 520px) {
+  .zx-settings .zx-dialog-body {
+    padding: var(--s-4) var(--s-3);
+  }
+
+  .zx-appearance {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .zx-dialog--drawer {
@@ -339,18 +541,9 @@
   }
 }
 
-/* Compensate for the hidden scrollbar to prevent layout shifts when a modal opens. */
+/* Keep the root's stable gutter while the background is inert. */
 html:has(dialog:modal) {
   overflow: hidden;
-  scrollbar-gutter: auto;
-}
-
-html:has(dialog:modal) body {
-  padding-right: var(--scrollbar);
-}
-
-html:has(dialog:modal) :is(.zx-header, .zx-progress) {
-  right: var(--scrollbar);
 }
 
 .zx-dialog--lightbox {

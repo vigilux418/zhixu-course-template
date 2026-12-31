@@ -8,6 +8,12 @@ The editor stores Markdown as its interchange format. Milkdown handles rich edit
 
 The [Typora shortcut reference](https://support.typora.io/Shortcut-Keys/) informs the editing commands. Browser shortcuts can take precedence. The insertion menu exposes formatting commands, and alternative shortcuts avoid common conflicts with browser tabs.
 
+### Reader navigation and reflow
+
+The bar stays at the reading position. The chapter outline, text search and action search have different scopes. The tools dialog filters actual destinations using their labels and aliases. Enter activates a unique match outside composition. It cannot directly restore, clear, grade or send. The study shortcut opens the draft without attaching an active selection. The primary study button keeps its explicit selection behavior. The per-lesson index consumes the same public stems and grading versions as review. Links use the reader router in both formats. Destinations are focused after reveal so the next Tab stays in the target. History restoration still takes precedence.
+
+The chapter illustration, help and links stay outside excerpt blocks and print. On smaller screens their actions live in the header and tools dialog. Long courses replace dense duplicate stair links with a native progress bar and retain the full outline. Theme, type, size, leading and maximum column width use the existing browser preferences. No personal reading record is required for the defaults. A stable scrollbar gutter prevents rewrapping when a dialog opens. A typography change measures a reading block before applying preferences, refits wide figures and corrects the scroll offset using the relative point in that block. This is an approximation when a paragraph wraps, content arrives late or a page becomes shorter than its previous position.
+
 ### Data ownership
 
 - Progress, quizzes and lesson notes use a course-scoped reading record. The consolidated export uses format 2 and still accepts legacy format 1 records. Separate versioned keys protect graded attempts and study cards from older readers. Backup restoration validates the course, replaces the reading state, attempts and cards, and adds non-conflicting annotations and revisions. Local storage and IndexedDB do not share a transaction. On a reported failure, compensate only writes that still match the attempted values. An interrupted process may still need recovery from the original backup.
