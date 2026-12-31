@@ -281,7 +281,10 @@ async function launchBrowser(exe = findBrowser(), start = spawn) {
       resolve();
     };
     child.once('exit', done);
-    child.once('error', done);
+    child.on('error', () => {
+      // A failed spawn has no exit event. A failed signal does not establish that a running child exited.
+      if (!child.pid) done();
+    });
   });
   const cdp = connect(child);
   async function waitForExit() {
@@ -306,8 +309,9 @@ async function launchBrowser(exe = findBrowser(), start = spawn) {
 
         cdp.send('Browser.close', undefined, undefined, CLOSE_TIMEOUT).catch(() => null);
         if ((await waitForExit()) || exitedFlag) return;
-        const signalSent = child.kill('SIGKILL');
-        if (!signalSent || !(await waitForExit())) {
+        // The process can finish between the graceful timeout and kill(). Its exit event may still be queued.
+        child.kill('SIGKILL');
+        if (!(await waitForExit())) {
           throw new Error(`Browser did not exit. Temporary profile retained at ${profile}`);
         }
       } finally {

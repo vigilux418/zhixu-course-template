@@ -121,27 +121,29 @@ test('Unanswered navigation commands respect the deadline', { timeout: 1000 }, a
   await assert.rejects(() => page.goto('file:///hang.html', 30), /timed out/);
 });
 
-test('Unresponsive browsers are terminated and temporary profiles removed', async (t) => {
+test('Browser cleanup waits for the exit event even if the process finished just before termination', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const { child } = fakeChild();
-  let signal;
-  child.kill = (value) => {
-    signal = value;
-    child.emit('exit', null, signal);
-    return true;
-  };
-  let profile;
-  const browser = await launchBrowser(process.execPath, (_exe, flags) => {
-    const prefix = '--user-data-dir=';
-    profile = flags.find((flag) => flag.startsWith(prefix)).slice(prefix.length);
-    return child;
-  });
-  assert.ok(fs.existsSync(profile));
-  const closed = browser.close();
-  t.mock.timers.tick(3000);
-  await closed;
-  assert.equal(signal, 'SIGKILL');
-  assert.equal(fs.existsSync(profile), false);
+  for (const alreadyExited of [false, true]) {
+    const { child } = fakeChild();
+    let signal;
+    child.kill = (value) => {
+      signal = value;
+      queueMicrotask(() => child.emit('exit', alreadyExited ? 0 : null, alreadyExited ? null : signal));
+      return !alreadyExited;
+    };
+    let profile;
+    const browser = await launchBrowser(process.execPath, (_exe, flags) => {
+      const prefix = '--user-data-dir=';
+      profile = flags.find((flag) => flag.startsWith(prefix)).slice(prefix.length);
+      return child;
+    });
+    assert.ok(fs.existsSync(profile));
+    const closed = browser.close();
+    t.mock.timers.tick(3000);
+    await closed;
+    assert.equal(signal, 'SIGKILL');
+    assert.equal(fs.existsSync(profile), false);
+  }
 });
 
 test('Print inspection always restores screen state', async () => {
