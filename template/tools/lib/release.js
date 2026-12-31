@@ -32,7 +32,7 @@ const INVENTORY = [
     'fonts/',
     `
     jbm.woff serif.woff serif.ranges.txt wenkai.woff OFL-JetBrainsMono.txt OFL-KaTeX.txt OFL-LXGWWenKai.txt
-    OFL-NotoSerifSC.txt
+    OFL-NotoSerifSC.txt ui.woff2 ui-sc.woff2 OFL-Inter.txt OFL-NotoSansSC.txt
   `
   ),
   ...files(

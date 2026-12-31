@@ -1,18 +1,16 @@
 /* Assemble the cover, course outline, review list and glossary. */
 
-import { landscape } from './landscape.js';
 import { $, h, icon } from './dom.js';
-import { course, lessonByFile, lessonName, lessons, minutesText, page, terms } from './course.js';
+import { course, lessonByFile, lessonName, lessons, minutesText, page, searchIndex, terms } from './course.js';
 import { answersOf } from './record-shape.js';
 import { progressLabel } from './attempts.js';
 import { attempts, record, onAttemptChange } from './store.js';
 import { seal } from './seal.js';
-import { stairPlan } from './stairs.js';
 import { arrive } from './find.js';
 import { carryFind } from './search-state.js';
 import { recallShelf } from './recall.js';
 import { practiceList, practicePairs } from './practice.js';
-import { readingLinks } from './reader-tools.js';
+import { readingLinks } from './shell.js';
 import { pageSignal } from './boot.js';
 
 const REVIEW_ID = 'zx-review';
@@ -26,11 +24,15 @@ export function renderHome() {
   const target = allDone ? lessons[0] : last && !isDone(last) ? last : lessons.find((lesson) => !isDone(lesson));
   const started = doneCount > 0 || Boolean(last);
 
-  const goLabel = allDone
-    ? ['从头重温']
-    : started
-      ? ['继续阅读', `${lessonName(target)} ${target.title}`]
-      : ['开始阅读'];
+  const resume =
+    !allDone &&
+    last === target &&
+    searchIndex.find(
+      (section) => section.file === target.file && section.id && section.id === state.place[target.file]
+    );
+  const goLabel = allDone ? '从头重温' : started ? '继续阅读' : '开始阅读';
+  const length = lessons.reduce((sum, lesson) => sum + lesson.minutes, 0);
+  const exercises = h('details.zx-index-fold.zx-part', { id: 'zx-exercises' });
   const overview = h('div.zx-overview');
   const summary = h('a.zx-cover-review', { href: ZHIXU.url(page.file, REVIEW_ID) });
   const shelf = recallShelf();
@@ -44,88 +46,132 @@ export function renderHome() {
     summary.hidden = !wrong.length;
     summary.textContent = wrong.length ? `${wrong.length} 道小测待回顾` : '';
     overview.replaceChildren(...[practiceList(data, history), review(wrong)].filter(Boolean));
+    if (!exercises.isConnected) exercises.open = !shelf.el.hidden || !!overview.childElementCount;
   }
   refresh(state);
   onAttemptChange(() => refresh(), pageSignal());
 
   const jacket = h(
-    'section.zx-jacket',
+    'header.zx-jacket',
     null,
-    h('p.zx-imprint', null, icon('stairs'), '知序讲义', course.author && h('span', null, course.author)),
-    h('h1', null, course.title),
-    course.subtitle && h('p.zx-cover-sub', null, course.subtitle),
-    course.description && h('p.zx-cover-desc', null, course.description),
-
     h(
-      'p.zx-cover-stat',
+      'div.zx-title',
       null,
-      `共 ${lessons.length} 讲，${minutesText(lessons.reduce((sum, lesson) => sum + lesson.minutes, 0))}。`,
-      doneCount > 0 && `已读 ${doneCount} 讲。`
-    ),
-    h(
-      'a.zx-btn.zx-btn--primary.zx-cover-go',
-      { href: ZHIXU.url(target.file) },
-      goLabel.map((part) => h('span', null, part)),
-      icon('arrow')
-    ),
-    landscape()
-  );
-  const cover = h(
-    'div.zx-cover',
-    null,
-    jacket,
-    h(
-      'div.zx-below-jacket',
-      null,
-      h('p.zx-route-label', null, '阅读进度', h('span', null, doneCount + ' / ' + lessons.length + ' 讲')),
-      stairs(isDone, allDone ? null : target),
-      h('progress.zx-progress-count', { max: lessons.length, value: doneCount, 'aria-label': '阅读进度' }),
-      summary,
-      revisit,
-      allDone && h('div.zx-cover-seal', null, seal('全书读毕'))
-    )
-  );
-  const row = (lesson) =>
-    h(
-      `a.zx-row${isDone(lesson) ? '.is-done' : ''}${lesson === target && !allDone ? '.is-next' : ''}`,
-      { href: ZHIXU.url(lesson.file) },
-      h('span.zx-row-n', null, String(lesson.number).padStart(2, '0')),
-      h('span.zx-row-t', null, lesson.title),
-      icon('next'),
-      h('span.zx-row-m', null, isDone(lesson) ? '已读' : lesson.minutes > 0 && `${lesson.minutes} 分钟`),
-      lesson.description && h('span.zx-row-d', null, lesson.description)
-    );
-  const units = course.units.map((unit) =>
-    h(
-      'section.zx-unit',
-      null,
-      unit.title && h('h3', null, unit.title),
-      unit.description && h('p', null, unit.description),
+      h('h1', null, course.title),
+      course.subtitle && h('p.zx-cover-sub', null, course.subtitle),
       h(
-        'ol',
+        'p.zx-imprint',
         null,
-        lessons.filter((lesson) => lesson.unit === unit).map((lesson) => h('li', null, row(lesson)))
+        [course.author, lessons.length + ' 讲', length && minutesText(length), doneCount && '已读 ' + doneCount + ' 讲']
+          .filter(Boolean)
+          .map((label) => h('span', null, label))
+      )
+    ),
+    h(
+      'div.zx-introduction',
+      null,
+      course.description && h('p.zx-deck', null, course.description),
+      h(
+        'div.zx-start',
+        null,
+        resume && h('span.zx-place', null, lessonName(target) + ' · ' + resume.title),
+        h('a.zx-btn.zx-btn--primary.zx-cover-go', { href: ZHIXU.url(target.file, resume?.id) }, goLabel, icon('arrow')),
+        summary,
+        revisit,
+        allDone && h('div.zx-cover-seal', null, seal('全书读毕'))
       )
     )
   );
 
-  const contents = part('目录', units);
-  contents.id = 'zx-outline';
-  contents.firstElementChild.after(readingLinks());
-  const exercises = part(
-    '练习与回顾',
+  // A Back traversal should restore the reader's expanded outlines for this entry.
+  const restored = history.state?.zhixuExpanded;
+  const expanded = new Set(Array.isArray(restored) ? restored : []);
+  const row = (lesson) => {
+    const chapters = lesson.sections;
+    const name = 'zx-sections-' + lesson.number;
+    const button = h(
+      'button.zx-reveal-sections',
+      { type: 'button', 'aria-expanded': 'false', 'aria-controls': name, 'aria-label': lesson.title + '的小节' },
+      icon('next')
+    );
+    const sections = h('ol.zx-section-links', { id: name, hidden: true });
+    function toggle() {
+      const open = sections.hidden;
+      if (open && !sections.childElementCount)
+        sections.append(
+          ...chapters.map((section, i) =>
+            h(
+              'li',
+              null,
+              h(
+                'a',
+                { href: ZHIXU.url(lesson.file, section.id) },
+                h('span', null, lesson.number + '.' + (i + 1)),
+                section.title
+              )
+            )
+          )
+        );
+      sections.hidden = !open;
+      button.setAttribute('aria-expanded', String(open));
+    }
+    if (expanded.has(lesson.file)) toggle();
+    button.onclick = () => {
+      toggle();
+      if (sections.hidden) expanded.delete(lesson.file);
+      else expanded.add(lesson.file);
+      try {
+        history.replaceState({ ...history.state, zhixuExpanded: [...expanded] }, '');
+      } catch {
+        /* Sandboxed files or rate limits can disable history writes. Keep the outline usable. */
+      }
+    };
+    return h(
+      'li.zx-entry',
+      null,
+      h(
+        'a.zx-row' + (isDone(lesson) ? '.is-done' : ''),
+        { href: ZHIXU.url(lesson.file) },
+        h('span.zx-row-n', null, String(lesson.number).padStart(2, '0')),
+        h('span.zx-row-t', null, lesson.title),
+        h('span.zx-row-m', null, isDone(lesson) ? '已读' : lesson.minutes > 0 && lesson.minutes + ' 分钟'),
+        lesson.description && h('span.zx-row-d', null, lesson.description)
+      ),
+      chapters.length > 0 && [button, sections]
+    );
+  };
+  const units = course.units.map((unit) =>
+    h(
+      'section.zx-unit',
+      null,
+      (unit.title || unit.description) &&
+        h(
+          'div.zx-unit-intro',
+          null,
+          unit.title && h('h3', null, unit.title),
+          unit.description && h('p', null, unit.description)
+        ),
+      h('ol', null, lessons.filter((lesson) => lesson.unit === unit).map(row))
+    )
+  );
+  const contents = h(
+    'section.zx-part',
+    { id: 'zx-outline' },
+    h('div.zx-index-head', null, h('h2', null, '课程目录'), readingLinks()),
+    units
+  );
+  exercises.append(
+    h('summary', null, '练习与回顾', icon('next')),
     shelf.el,
     overview,
     h(
       'p.zx-review-empty',
       null,
-      '完成小测后，需要重做的题会列在这里。',
-      practicePairs.some((pair) => pair.recall) && '原题与变式都提交后，可在这里进行隔日练习。'
+      '完成小测后，可在这里回顾错题。',
+      practicePairs.some((pair) => pair.recall) && '提交原题与变式后，可进行隔日练习。'
     )
   );
-  exercises.id = 'zx-exercises';
   const glossarySection = glossary();
-  if (glossarySection) glossarySection.id = 'zx-glossary';
 
   const stale = lessons.some((lesson) => lesson.stale);
   const home = h(
@@ -133,14 +179,16 @@ export function renderHome() {
     { id: 'zx-main', role: 'main' },
     stale &&
       h('p.zx-alert', { role: 'alert' }, '目录数据不是最新的：请在课程根目录运行 node template/tools/zx.js build'),
-    h(
-      'div.zx-spread',
-      null,
-      cover,
-      h('div.zx-contents', null, contents, lessons.some((item) => item.quizzes > 0) && exercises, glossarySection)
-    ),
-    h('p.zx-colophon', null, '学习记录只保存在这台设备的浏览器里，可以在“外观与设置”里导出备份。')
+    jacket,
+    contents,
+    h('div.zx-index-end', null, lessons.some((item) => item.quizzes > 0) && exercises, glossarySection),
+    h('p.zx-colophon', null, '学习记录保存在本机浏览器，可在「外观」中备份。')
   );
+  home.addEventListener('click', (event) => {
+    if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    const link = event.target.closest('a');
+    if (link && link.hash && link.href === location.href) arrive();
+  });
   $('main').replaceWith(home);
 
   return () => {
@@ -151,32 +199,6 @@ export function renderHome() {
 }
 
 const part = (title, ...children) => h('section.zx-part', null, h('h2', null, title), children);
-
-/* The staircase duplicates the outline links, so it should not add a second set of keyboard stops. */
-function stairs(isDone, target) {
-  const plan = stairPlan(lessons.map((lesson) => lesson.unit));
-  const steps = lessons.map((lesson, index) => {
-    const { level, landing } = plan.steps[index];
-    const states = [isDone(lesson) && '.is-done', lesson === target && '.is-next', landing && '.is-landing'];
-    const step = h(
-      `a${states.filter(Boolean).join('')}`,
-      { href: ZHIXU.url(lesson.file), tabindex: '-1' },
-      h('b', null, String(lesson.number)),
-      h('span', null, `${lessonName(lesson)}　${lesson.title}`)
-    );
-    step.style.setProperty('--n', level);
-    return step;
-  });
-  const map = h(
-    'div.zx-stairs',
-    { 'aria-hidden': 'true' },
-    Array.from({ length: plan.flights }, (unused, order) =>
-      h('div.zx-flight', null, steps.slice(order * plan.size, (order + 1) * plan.size))
-    )
-  );
-  map.style.setProperty('--rise', `${plan.rise}px`);
-  return map;
-}
 
 function wrongAnswers(state, history) {
   return lessons.flatMap((lesson) => {
@@ -213,5 +235,13 @@ function glossary() {
       link.addEventListener('click', () => carryFind([entry.term.toLowerCase()], entry.file, entry.id));
       return h('div', null, h('dt', null, link), h('dd', null, entry.def));
     });
-  return entries.length > 0 && part('术语表', h('dl.zx-glossary', null, entries));
+  return (
+    entries.length > 0 &&
+    h(
+      'details.zx-index-fold.zx-part',
+      { id: 'zx-glossary' },
+      h('summary', null, '术语表', icon('next')),
+      h('dl.zx-glossary', null, entries)
+    )
+  );
 }

@@ -74,7 +74,11 @@ export function setupSearch() {
     const link = event.target.closest('a');
     if (!link) return;
     el.close();
-    if (link.href === location.href) arrive();
+    if (link.href === location.href && !event.ctrlKey && !event.shiftKey && !event.metaKey && !event.altKey) {
+      event.preventDefault();
+      if (!ZHIXU.anchor()) scrollTo({ top: 0 });
+      arrive();
+    }
   });
 
   return () => show(el, () => input.select());

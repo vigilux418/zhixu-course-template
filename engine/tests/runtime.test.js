@@ -147,36 +147,6 @@ test('Joining highlight segments recovers the exact source', async () => {
   assert.equal(joined, text);
 });
 
-test('Long courses distribute steps across balanced flights', async () => {
-  const { stairPlan } = await load('stairs');
-  const plan = (count) => {
-    const { flights, size, rise, steps } = stairPlan(Array(count).fill('同一个单元'));
-    return { flights, size, rise, levels: steps.map((step) => step.level).join(' ') };
-  };
-  assert.deepEqual(plan(1), { flights: 1, size: 1, rise: 24, levels: '0' });
-  assert.deepEqual(plan(4), { flights: 1, size: 4, rise: 22, levels: '0 1 2 3' });
-  assert.deepEqual([plan(16).flights, plan(16).size, plan(16).rise], [1, 16, 5]);
-  assert.deepEqual(plan(17), { flights: 2, size: 9, rise: 9, levels: '0 1 2 3 4 5 6 7 8 0 1 2 3 4 5 6 7' });
-  assert.deepEqual([plan(26).flights, plan(26).size, plan(26).rise], [2, 13, 6]);
-  assert.deepEqual([plan(40).flights, plan(40).size, plan(40).rise], [3, 14, 6]);
-});
-
-test('Unit boundaries extend the corresponding steps', async () => {
-  const { stairPlan } = await load('stairs');
-  const landings = (units) =>
-    stairPlan([...units])
-      .steps.map((step, index) => (step.landing ? index + 1 : null))
-      .filter(Boolean);
-  assert.deepEqual(landings('甲甲乙乙'), [2], 'Only the first unit boundary has a landing');
-  assert.deepEqual(landings('甲乙丙'), [1, 2]);
-  assert.deepEqual(landings('甲甲甲'), []);
-
-  const pairs = Array.from({ length: 26 }, (unused, n) => Math.floor(n / 2));
-  assert.deepEqual(landings(pairs), [2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24]);
-
-  assert.deepEqual(landings([...Array(13).fill('上'), ...Array(13).fill('下')]), []);
-});
-
 test('Reading records fill missing fields and drop retired ones', async () => {
   const { filled } = await load('record-shape');
   const blank = filled(null);

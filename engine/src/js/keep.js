@@ -12,6 +12,21 @@ const OPENERS_ONLY = /^[（《〈【〔［｛“‘「『([{]$/;
 
 const LONG_RUN = /[!-~]{20,}/;
 
+/* Keep short Han words together in display copy. Do not add break characters
+   or modify markup in the source, search index, or selectable paragraphs. */
+export function groupShortWords() {
+  const segmenter = new Intl.Segmenter('zh', { granularity: 'word' });
+  for (const el of $$('.zx-title h1,.zx-head h1,.zx-deck,.zx-unit-intro p,.zx-cover-sub')) {
+    const text = el.textContent;
+    if (el.childElementCount || text.length > 160 || !/\p{Script=Han}/u.test(text)) continue;
+    el.replaceChildren(
+      ...Array.from(segmenter.segment(text), ({ segment }) =>
+        /^\p{Script=Han}{2,4}$/u.test(segment) ? h('span.zx-word', null, segment) : segment
+      )
+    );
+  }
+}
+
 export function tuneBreaks(main) {
   for (const el of $$(':not(pre) > code, a', main)) {
     const only = el.childNodes.length === 1 && el.firstChild;

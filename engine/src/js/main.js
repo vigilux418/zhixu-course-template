@@ -1,6 +1,7 @@
 /* Reader entry point. The shell persists across packed navigation. */
 
-import { $, $$, h, refreshScrollers, root } from './dom.js';
+import { $, $$, h, refreshScrollers, revealable, root } from './dom.js';
+import { groupShortWords } from './keep.js';
 import { course, lessonName, lessons, page } from './course.js';
 import { modalOpen } from './dialogs.js';
 import { failed, rebuild, turn } from './boot.js';
@@ -42,7 +43,7 @@ function keepReadingPlace() {
 }
 
 const FAVICON =
-  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#075f56" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 20h5v-5h5v-5h5V5h3"/></svg>';
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#2256ab" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5l7 3v12l-7-3zm11 3 7-3v12l-7 3z"/></svg>';
 
 const search = setupSearch();
 const settings = setupSettings();
@@ -82,18 +83,21 @@ async function mount(current) {
   if (!current()) return;
   const goals = $('.zx-head > .goals');
   if (goals) {
+    goals.id ||= 'zx-goals';
     const button = h(
       'button.zx-goals-toggle',
-      { type: 'button', 'aria-expanded': 'false' },
-      '展开本讲目标（' + goals.children.length + '）'
+      { type: 'button', 'aria-expanded': 'false', 'aria-controls': goals.id },
+      '本讲目标'
     );
     button.onclick = () => {
-      const open = button.getAttribute('aria-expanded') !== 'true';
-      button.setAttribute('aria-expanded', String(open));
-      button.textContent = open ? '收起本讲目标' : '展开本讲目标（' + goals.children.length + '）';
+      button.setAttribute('aria-expanded', String(button.getAttribute('aria-expanded') !== 'true'));
     };
-    goals.before(button);
+    $('.zx-head .zx-meta').append(button);
+    revealable(goals, () => {
+      if (!goals.checkVisibility() && button.getAttribute('aria-expanded') === 'false') button.click();
+    });
   }
+  groupShortWords();
   root.classList.remove('zx-loading');
   settle();
   await measure();
@@ -117,6 +121,7 @@ function bindKeys() {
     '?': () => $('.zx-all-tools').click(),
     '/': search,
     n: toggleNotes,
+    f: () => $('.zx-focus-tool')?.click(),
     q: () => $('.zx-study-tool').click(),
     '[': () => go(-1),
     ']': forward
@@ -133,6 +138,14 @@ function bindKeys() {
     }
     if (event.ctrlKey || event.metaKey || event.altKey || modalOpen()) return;
     if (event.target.closest('input, textarea, select, [contenteditable]')) return;
+    if (
+      event.key === 'Escape' &&
+      root.classList.contains('zx-focus') &&
+      !$('.zx-paragraph-menu, .zx-notebook[open], :popover-open')
+    ) {
+      $('.zx-focus-tool').click();
+      return;
+    }
     const action = keys[event.key];
     if (!action) return;
     event.preventDefault();

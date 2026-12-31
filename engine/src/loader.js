@@ -43,7 +43,7 @@
 
   function prefs() {
     return Object.assign(
-      { theme: 'auto', font: 'serif', size: 17, side: true, leading: 'normal', measure: 'normal' },
+      { theme: 'auto', font: 'serif', size: 18, side: true, leading: 'normal', measure: 'normal' },
       read('zhixu:prefs')
     );
   }

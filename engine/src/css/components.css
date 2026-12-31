@@ -1,46 +1,58 @@
 /* Classes prefixed with zx- belong to the reader. Unprefixed classes are part of the authoring API. */
 
 .goals {
-  margin: var(--s-4) 0 0;
-  padding: var(--s-3) 0 0;
-  border-top: 1px solid var(--rule);
-  font-size: var(--t-sm);
-  line-height: var(--lh-snug);
-  list-style: none;
+  margin: 16px 0 0;
+  padding: 0 0 0 1.15em;
+  list-style: disc;
+  font: var(--w-body) var(--t-sm)/1.8 var(--font-read);
 }
-
 .goals::before {
-  content: '学完这一讲，你能';
+  content: '本讲目标';
   display: block;
-  margin-bottom: var(--s-2);
-  color: var(--muted);
-  font-family: var(--font-sans);
-  font-weight: 400;
-  font-size: var(--ui-sm);
+  margin: 0 0 10px -1.15em;
+  font: 600 var(--ui-md)/1.6 var(--font-ui);
+  color: var(--ink);
 }
-
-@media (min-width: 820px) {
-  .goals {
+.goals li {
+  margin: 6px 0;
+}
+.goals li::marker {
+  color: var(--muted);
+  font-size: 0.76em;
+}
+/* Let the margin column contribute to the header height, even for long objectives. */
+@media screen and (min-width: 1000px) {
+  html:not(.zx-focus):not(:has(.zx-dock > dialog[open]:not(:modal))) .zx-head:has(.goals) {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 16em), 1fr));
-    gap: var(--s-1) var(--s-4);
-    padding: var(--s-4) 0;
-    border-block: 1px solid var(--rule);
+    grid-template-columns: 100% var(--note-w);
+    column-gap: var(--note-gap);
+    align-items: start;
+  }
+  .zx-head > * {
+    grid-column: 1;
+    min-width: 0;
+  }
+  html:not(.zx-focus):not(:has(.zx-dock > dialog[open]:not(:modal))) .zx-head > .goals {
+    display: block;
+    grid-area: 1/2/7/3;
+    margin: 0;
+    padding: 0;
+    font-size: max(14px, 0.82em);
+    color: var(--muted);
+    list-style: none;
   }
   .goals::before {
-    grid-column: 1 / -1;
-    margin-bottom: var(--s-1);
-    color: var(--accent-strong);
-    font-weight: 600;
+    margin-left: 0;
+  }
+  .goals li {
+    margin: 10px 0;
+    text-wrap: balance;
   }
 }
-.goals > li,
 .recap li {
   position: relative;
   padding-left: 1.7em;
 }
-
-.goals > li::before,
 .recap li::before {
   content: '';
   position: absolute;
@@ -73,9 +85,11 @@
 
 h2[data-num]::before {
   content: attr(data-num);
-  margin-right: 0.55em;
-  color: var(--accent);
-  font-weight: 500;
+  margin-right: 0.75em;
+  color: var(--muted);
+  font-family: var(--font-ui);
+  font-size: 0.77em;
+  font-weight: 470;
   font-variant-numeric: tabular-nums;
 }
 
@@ -128,11 +142,13 @@ h2[data-num]::before {
   --c: var(--c-note);
   --icon: var(--icon-note);
   --title: '补充';
-  --icon-size: 20px;
+  --icon-size: 17px;
   position: relative;
   padding: 0 var(--s-4) var(--s-3);
-  border: 1px solid color-mix(in srgb, var(--c) 28%, var(--paper));
-  border-radius: var(--r-2);
+  border: 0;
+  border-left: 2px solid color-mix(in srgb, var(--c) 65%, var(--paper));
+  background: color-mix(in srgb, var(--c) 4%, var(--paper));
+  border-radius: 0 var(--r-1) var(--r-1) 0;
   font-size: var(--t-sm);
   line-height: 1.75;
 }
@@ -179,16 +195,19 @@ details.callout > summary {
   margin: 0 calc(-1 * var(--s-4)) var(--s-3);
   padding: var(--s-3) calc(var(--s-4) + var(--icon-size) + var(--s-2));
   border-radius: var(--r-inner) var(--r-inner) 0 0;
-  background: color-mix(in srgb, var(--c) 7%, var(--paper));
+
   color: var(--ink);
   font-family: var(--font-sans);
-  font-size: var(--ui-md);
-  font-weight: 700;
+  font-size: max(var(--ui-md), 0.97em);
+  font-weight: 580;
   line-height: var(--lh-snug);
 }
 
 div.callout::before {
   content: var(--title);
+  font-family: var(--font-ui);
+  color: var(--c);
+  margin-bottom: 0;
 }
 
 div.callout[data-title]::before {
@@ -214,7 +233,7 @@ div.callout::after,
 details.callout > summary::before {
   content: '';
   position: absolute;
-  top: 13px;
+  top: 15px;
   left: var(--s-4);
   width: var(--icon-size);
   height: var(--icon-size);
@@ -1511,17 +1530,6 @@ main dfn[tabindex] {
   font-size: var(--ui-xs);
 }
 
-@media (min-width: 700px) {
-  .zx-head {
-    margin-bottom: 0;
-  }
-
-  .goals {
-    margin-top: var(--s-5);
-    padding-top: var(--s-4);
-  }
-}
-
 .zx-kicker,
 .zx-meta {
   display: flex;
@@ -1546,12 +1554,6 @@ main dfn[tabindex] {
   align-items: center;
   gap: 10px;
 }
-.zx-kicker-n::before {
-  content: '';
-  width: 24px;
-  height: 2px;
-  background: var(--seal);
-}
 .zx-quiz-jump {
   display: inline-flex;
   gap: 5px;
@@ -1572,29 +1574,42 @@ main dfn[tabindex] {
   width: 16px;
   height: 16px;
 }
+.zx-head {
+  border-bottom: 1px solid var(--rule);
+  padding-bottom: 24px;
+}
+.zx-head + section > h2 {
+  margin-top: 36px;
+}
 .zx-head h1 {
   font-size: clamp(1.7em, 5vw, 2.3em);
-  letter-spacing: 0.02em;
+  letter-spacing: -0.015em;
+}
+.zx-head .lead {
+  margin-bottom: 0;
 }
 .zx-meta {
+  font-family: var(--font-ui);
   align-items: center;
   margin: var(--s-4) 0 0;
 }
 
 .zx-kicker > span:not(:last-child),
-.zx-meta > span:not(:last-child) {
+.zx-meta > span:has(~ :is(span, .zx-quiz-jump)) {
   padding-right: var(--s-3);
   border-right: 1px solid var(--rule-strong);
 }
 
-@media (max-width: 360px) {
+@media (max-width: 395px) {
   .zx-meta {
     column-gap: 7px;
   }
-  .zx-meta > span:not(:last-child) {
+  .zx-meta > span:has(~ :is(span, .zx-quiz-jump)) {
     padding-right: 7px;
   }
-  .zx-quiz-jump .zx-icon:last-child {
+}
+@media (max-width: 365px) {
+  .zx-meta:has(.zx-goals-toggle, .zx-quiz-jump) > .zx-section-count {
     display: none;
   }
 }

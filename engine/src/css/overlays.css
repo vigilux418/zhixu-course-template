@@ -11,7 +11,7 @@
   background: var(--raise);
   box-shadow: 0 18px 60px var(--shade);
   color: var(--text);
-  font-family: var(--font-sans);
+  font-family: var(--font-ui);
   font-weight: 400;
   font-size: var(--ui-md);
 }
@@ -112,65 +112,121 @@
   font-size: var(--ui-lg);
 }
 
-.zx-index-list {
-  display: grid;
-  gap: 20px;
+.zx-index {
+  width: min(520px, calc(100vw - 24px));
+  border: 0;
+  border-radius: 12px;
 }
 .zx-index .zx-dialog-body {
-  padding: 16px;
+  padding: 8px 12px 14px;
   overscroll-behavior: contain;
 }
 .zx-index-group h3 {
-  margin: 0 10px 6px;
-  font-size: var(--ui-sm);
+  margin: 9px 12px;
   color: var(--muted);
+  font: 500 13px/1.6 var(--font-ui);
+}
+.zx-index-group + .zx-index-group {
+  margin-top: 8px;
+  border-top: 1px solid var(--rule);
 }
 .zx-index-group :where(a, button) {
   display: grid;
-  grid-template-columns: 22px minmax(0, 1fr) 18px;
-  align-items: center;
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: 12px;
+  align-items: center;
+  min-height: 40px;
   width: 100%;
-  padding: 10px;
   border: 0;
-  border-radius: var(--r-1);
   background: none;
-  text-align: left;
-  font: inherit;
-  color: var(--ink);
-  text-decoration: none;
+  border-radius: 6px;
   cursor: pointer;
+  padding: 10px 12px;
+  color: var(--ink);
+  font: inherit;
+  text-align: start;
+  text-decoration: none;
   overflow-wrap: anywhere;
 }
 .zx-index-group :is(a, button):is(:hover, :focus-visible) {
-  background: var(--accent-wash);
+  background: var(--wash);
 }
-.zx-index-group svg:first-child {
-  color: var(--accent);
+.zx-index-group b {
+  font: 550 15px/1.6 var(--font-ui);
 }
-.zx-index-group svg:last-child {
+.zx-index-group svg {
   color: var(--muted);
-  width: 16px;
+  width: 17px;
+  height: 17px;
 }
 .zx-index-group small {
   display: block;
+  font: 400 14px/1.65 var(--font-sans);
   color: var(--muted);
-  font-size: var(--ui-sm);
-  margin-top: 1px;
+  margin-top: 4px;
+}
+.zx-command {
+  max-height: min(814px, calc(100dvh - 28px));
+}
+.zx-command .zx-index-group :where(a, button) {
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  padding-block: 7px;
+}
+.zx-command .zx-index-group b {
+  font-size: var(--ui-md);
+  font-weight: 500;
+}
+.zx-command .zx-index-group span {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 14px;
+}
+.zx-command .zx-index-group small {
+  margin: 0;
+  font: 400 var(--ui-sm)/1.6 var(--font-ui);
+}
+.zx-command kbd {
+  font: 500 var(--ui-xs)/1.6 var(--font-ui);
+  color: var(--muted);
+  min-width: 22px;
+  text-align: center;
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+}
+.zx-command .zx-search-box {
+  padding-block: 10px;
+}
+.zx-command .zx-search-box input {
+  min-height: 28px;
 }
 .zx-search-box:focus-within {
   border-color: var(--accent);
 }
 @media (max-width: 540px) {
   .zx-index .zx-dialog-body {
-    padding: 10px;
+    padding-inline: 7px;
+  }
+  .zx-index-group :where(a, button) {
+    min-height: 44px;
+  }
+  .zx-command .zx-index-group span {
+    column-gap: 8px;
+  }
+  .zx-command kbd {
+    display: none;
+  }
+  .zx-index-group h3 {
+    margin: 6px 12px;
   }
   .zx-dialog.zx-index {
     width: calc(100vw - 16px);
     max-height: calc(100dvh - 16px);
   }
-  .zx-index-group :is(a, button) {
-    gap: 8px;
+}
+@media (max-width: 360px) {
+  .zx-command:has(input:placeholder-shown) small {
+    display: none;
   }
 }
 .zx-results {
@@ -263,6 +319,13 @@
   color: var(--accent);
 }
 
+.zx-settings {
+  border: 0;
+  border-radius: 12px;
+}
+.zx-settings-nav .zx-btn {
+  font-weight: 520;
+}
 .zx-settings .zx-dialog-body {
   overscroll-behavior: contain;
 }
@@ -300,7 +363,10 @@
   display: grid;
   grid-auto-columns: minmax(0, 1fr);
   grid-auto-flow: column;
-  gap: var(--s-1);
+  gap: 3px;
+  background: var(--wash);
+  border-radius: 8px;
+  padding: 3px;
 }
 
 .zx-seg > label {
@@ -310,15 +376,16 @@
   gap: var(--s-1);
   padding: var(--s-2) 0;
   place-items: center;
-  border: 1px solid var(--rule-strong);
-  border-radius: var(--r-1);
+  border: 1px solid transparent;
+  border-radius: 6px;
   color: var(--text);
-  font-size: var(--ui-sm);
+  font-size: var(--ui-md);
   cursor: pointer;
 }
 
 .zx-seg > label:hover {
-  background: var(--wash);
+  color: var(--accent);
+  background: var(--accent-wash);
 }
 
 .zx-seg input {
@@ -328,11 +395,11 @@
 }
 
 .zx-seg > label:has(input:checked) {
-  border-color: var(--accent);
-  box-shadow: inset 0 0 0 1px var(--accent);
-  background: var(--accent-wash);
-  color: var(--accent);
-  font-weight: 700;
+  border-color: var(--rule);
+  background: var(--raise);
+  color: var(--accent-strong);
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--shade) 60%, transparent);
+  font-weight: 620;
 }
 
 .zx-seg > label:has(input:focus-visible) {
@@ -354,11 +421,11 @@
   height: 24px;
   border: 1px solid #98a39f;
   border-radius: 50%;
-  background: #fffefa;
+  background: #ffffff;
 }
 
 .zx-swatch[data-tone='auto'] {
-  box-shadow: inset 11px 0 #151c1d;
+  box-shadow: inset 11px 0 #16181d;
 }
 
 .zx-swatch[data-tone='sepia'] {
@@ -366,7 +433,7 @@
 }
 
 .zx-swatch[data-tone='dark'] {
-  background: #151c1d;
+  background: #16181d;
 }
 
 .zx-seg label:has([value='serif']) {
@@ -404,7 +471,12 @@
   overflow-wrap: anywhere;
 }
 
-.zx-private > .zx-btn,
+.zx-record-options summary {
+  cursor: pointer;
+  color: var(--muted);
+  padding: 8px 0;
+}
+.zx-record-options .zx-btn,
 .zx-pref-warning {
   color: var(--bad);
 }

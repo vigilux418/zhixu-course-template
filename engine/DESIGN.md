@@ -8,11 +8,19 @@ The editor stores Markdown as its interchange format. Milkdown handles rich edit
 
 The [Typora shortcut reference](https://support.typora.io/Shortcut-Keys/) informs the editing commands. Browser shortcuts can take precedence. The insertion menu exposes formatting commands, and alternative shortcuts avoid common conflicts with browser tabs.
 
-### Reader navigation and reflow
+### Page design and navigation
+
+The home page pairs the book title with an introduction and a single reading action. Each lesson has a direct link. Section links are created on first expansion, using the compiled outline. The expanded lesson filenames are local to the current browser history entry, sharing space with the standalone router's existing fields. When a browser refuses history writes the current outline still works. The saved reading target is looked up in the current course search index, including a named or generated recap. If it is missing or the suggested lesson has changed, open the beginning.
+
+Wide openings set the objectives in a second grid track. It contributes to header height even when the objectives are long. A narrow layout, focus mode or a docked notebook puts them behind an inline disclosure. Search and excerpt links can open it. At 365 CSS pixels or below the section count can yield its place to the controls. The full outline remains in the drawer. Focus mode is temporary for this lesson. It centers the text, returns marginal notes to popovers and keeps an exit visible. Pressing Escape dismisses a foreground interaction first. Printing hides reading controls and includes objectives. Printing does not disclose private drafts.
+
+The [interface font subsets](fonts/README.md) cover labels and numerals. Use the ordinary reading stack for course prose. The initial type size is 18 px and the default screen measure is 38 em. Explicit preferences have priority. Chinese word segmentation groups short words in selected plain display text only. Browser dictionaries differ and longer text can still wrap mid-word.
+
+### Reader controls and reflow
 
 The bar stays at the reading position. The chapter outline, text search and action search have different scopes. The tools dialog filters actual destinations using their labels and aliases. Enter activates a unique match outside composition. It cannot directly restore, clear, grade or send. The study shortcut opens the draft without attaching an active selection. The primary study button keeps its explicit selection behavior. The per-lesson index consumes the same public stems and grading versions as review. Links use the reader router in both formats. Destinations are focused after reveal so the next Tab stays in the target. History restoration still takes precedence.
 
-The chapter illustration, help and links stay outside excerpt blocks and print. On smaller screens their actions live in the header and tools dialog. Long courses replace dense duplicate stair links with a native progress bar and retain the full outline. Theme, type, size, leading and maximum column width use the existing browser preferences. No personal reading record is required for the defaults. A stable scrollbar gutter prevents rewrapping when a dialog opens. A typography change measures a reading block before applying preferences, refits wide figures and corrects the scroll offset using the relative point in that block. This is an approximation when a paragraph wraps, content arrives late or a page becomes shorter than its previous position.
+The reading action, chapter list and grading feedback share the existing reading record. Theme, type, size, leading and maximum column width use the existing browser preferences. No personal reading record is required for the defaults. A stable scrollbar gutter prevents rewrapping when a dialog opens. A typography change measures a reading block before applying preferences, refits wide figures and corrects the scroll offset using the relative point in that block. This is an approximation when a paragraph wraps, content arrives late or a page becomes shorter than its previous position.
 
 ### Data ownership
 

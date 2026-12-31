@@ -45,9 +45,11 @@
 
   .zx-header,
   .zx-reading-links,
-  .zx-marginalia,
-  .zx-landscape,
-  .zx-below-jacket,
+  .zx-reveal-sections,
+  .zx-section-links,
+  .zx-jacket::before,
+  .zx-start,
+  .zx-index-fold > summary .zx-icon,
   .zx-quiz-jump svg,
   .zx-progress,
   .zx-side,
@@ -264,19 +266,23 @@
     text-underline-offset: 0.2em !important;
   }
 
-  .zx-spread {
-    display: block !important;
+  .zx-jacket {
+    display: block;
+    padding-block: 0;
+    margin-bottom: 20px;
   }
-
-  .zx-cover {
-    position: static !important;
-    min-height: 0 !important;
-    padding: 0 0 var(--s-6) !important;
+  .zx-deck {
+    margin-top: 12px;
   }
-
-  .zx-contents {
-    padding: 0 !important;
-    border: 0 !important;
+  .zx-entry {
+    display: block;
+    break-inside: avoid;
+  }
+  .zx-unit-intro {
+    break-after: avoid;
+  }
+  .zx-head > .goals {
+    display: block;
   }
 }
 

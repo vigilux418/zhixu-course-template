@@ -4,7 +4,9 @@ Write a course in semantic HTML. Open [index.html](index.html) in Chrome or Edge
 
 The included Chinese course explores algorithms in four lessons. Try [binary search](02-binary-search.html#binary-demo) or [compare growth rates](03-time-complexity.html#fig-growth). Lessons can contain English, Chinese or both. Developer tools use English. The reader controls are in Chinese.
 
-Choose **目录** for chapters or **工具** (`?`) to find actions. Try `错题` for review, `批注` for annotations or `备份` for backups. The quiz count at a lesson opening links to the individual tasks. **外观** previews the typeface, size and line spacing. Column width is a maximum and adapts to the screen.
+Open a lesson or expand its row to jump to a section. **继续阅读** returns to the saved section of the current unfinished lesson. Click the quiz count to choose a task. **外观** previews the typeface, size and spacing.
+
+Press `F` in a lesson to read with fewer controls. On a narrow screen choose **工具 → 专注阅读**. Use **退出专注** to return. Press `?` for tools, then try `错题` for review, `批注` for annotations or `备份` for backups.
 
 ## Try a change of condition
 

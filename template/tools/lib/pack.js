@@ -121,6 +121,8 @@ function licenseBlock(templateDir, files) {
   const names = [
     'LICENSE',
     'LICENSE-MDI.txt',
+    'fonts/OFL-Inter.txt',
+    'fonts/OFL-NotoSansSC.txt',
     'fonts/OFL-NotoSerifSC.txt',
     'fonts/OFL-LXGWWenKai.txt',
     'fonts/OFL-JetBrainsMono.txt'

@@ -1032,6 +1032,15 @@ li > .zx-revision-blocks {
 }
 
 @media (pointer: coarse) {
+  html.zx-focus:not(.zx-markers) .zx-paragraph-action:not(:focus-visible, [aria-expanded='true']) {
+    opacity: 0;
+    pointer-events: none;
+  }
+  .zx-paragraph-action > .zx-icon {
+    width: 14px;
+    height: 14px;
+    transform: rotate(90deg);
+  }
   .zx-paragraph-action {
     height: var(--tool);
     opacity: 1;

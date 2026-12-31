@@ -93,6 +93,8 @@ test('An independently extracted ZIP preserves public sources, media, tools and 
     'template/vendor/VERSIONS.txt',
     'template/vendor/notes/LICENSES.txt',
     'template/fonts/OFL-KaTeX.txt',
+    'template/fonts/OFL-Inter.txt',
+    'template/fonts/OFL-NotoSansSC.txt',
     'template/LICENSE',
     'template/LICENSE-MDI.txt'
   ])

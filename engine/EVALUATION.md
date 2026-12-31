@@ -2,6 +2,23 @@
 
 This document separates design evidence, software verification and writing trials. The examples and grading cases are synthetic. No private course materials, transcripts or conversation logs are required.
 
+## 6.12 · Reading and returning to a section
+
+The 6.11 local checkout and peeled tag matched remote main. The previous release had five assets matching the local digest and byte count. See the [design record](ROADMAP.md) and the [offline viewer and independent reports](https://github.com/vigilux418/zhixu-course-template/releases/tag/v6.12.0-lts).
+
+| Public algorithms example, 6.11 → 6.12 defaults | 1440 × 960 | 390 × 844 | 320 × 844 |
+| --- | ---: | ---: | ---: |
+| Complete lesson rows in the opening viewport | 4 → 4 | 0 → 2 | 0 → 1 |
+| First paragraph top in lesson 2, CSS px | 548 → 392 | 400 → 375 | 463 → 442 |
+| Fully visible commands in the tools panel | 8/12 → 13/13 | 9/12 → 13/13 | 8/12 → 13/13 |
+| Heading displacement after switching to sans at 21 px, rounded CSS px | 0 → 0 | 1 → 1 | 5 → 3 |
+
+The initial size rose from 17 to 18 px. Fresh contexts used the same authored content. Desktop shows the same four lessons with the first row lower on the screen. A long author line or large print can require more scrolling. The figures are observations from the release replay. They measure neither time saved nor aesthetic preference.
+
+- **Independent reviews.** A brand label omitted the visible name, a repeated fragment could leave a disclosure closed and Back lost the section list. Continue missed the recap. Search could highlight invisible objectives. Tab could return to the wrong control, and Escape could close two layers. The first compact menu cut off Print. Independent AI reviewers verified fixes, including 66 focus round trips, 64 quiz destinations, ten goal searches and synthetic courses of one and 100 lessons. The final gate retested the packed book at the small-screen breakpoint.
+- **Rendering.** A separate sweep covered five pages at 19 widths and three preference sets. All 285 layouts passed the selected bounds checks. Twelve sets of axe observations on the contents and second lesson returned no violations for the chosen WCAG 2.0 and 2.1 A/AA rules. Chromium screen and print checks passed on all five pages. Real input methods, assistive technologies and physical phones remain untested.
+- **Scope and cost.** Two tests for the retired stairs were removed. The existing packed case now exercises a section jump, focus and Back. The 63 core, 141 tool and eight Chromium tests passed. Static local dependency counts are 50 reader and 44 CLI modules without cycles. The sample gained 254,299 bytes (1.73%), including two offline font subsets and their licenses. No new reader service or npm dependency is required. All four source fingerprints and all 20 grade versions remained unchanged. Existing preferences are respected. Exact line recovery is not guaranteed across reflow or history traversal.
+
 ## 6.11 · Can I find the tool and keep my place?
 
 The local 6.10 commit, peeled tag, remote main, five release asset digests and archive manifest agreed at intake. The [decision record](ROADMAP.md) identifies sources. The [evaluation ZIP](https://github.com/vigilux418/zhixu-course-template/releases/tag/v6.11.0-lts) contains a local comparison viewer, probes, logs and four independent AI reviews.

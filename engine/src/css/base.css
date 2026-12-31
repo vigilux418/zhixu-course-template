@@ -16,7 +16,7 @@ html {
 body {
   margin: 0;
   color: var(--text);
-  font-family: var(--font-sans);
+  font-family: var(--font-ui);
   font-weight: 400;
   font-size: var(--ui-md);
   line-height: var(--lh-snug);
@@ -73,6 +73,10 @@ main
     .figures
   ) {
   margin-block: 0 var(--flow);
+}
+
+.zx-word {
+  white-space: nowrap;
 }
 
 main h1 {

@@ -67,6 +67,7 @@ const SHORTCUTS = [
   ['[', '上一讲'],
   [']', '下一讲'],
   ['n', '本讲笔记'],
+  ['f', '进入或退出专注阅读'],
   ['q', '研读与提问'],
   ['?', '工具'],
   ['Esc', '分层关闭浮层（先关内层菜单再关面板）']
@@ -243,7 +244,12 @@ export function setupSettings() {
       status
     ),
     h('p.zx-study-note', null, '备份含本课进度、小测、推理笔记、讲次笔记、批注、个人改写和研读卡。请私密保存。'),
-    action('清除学习记录', () => runTransfer(clear))
+    h(
+      'details.zx-record-options',
+      null,
+      h('summary', null, '管理学习记录'),
+      action('清除学习记录', () => runTransfer(clear))
+    )
   );
   const look = appearance();
   const keys = shortcuts('阅读快捷键', SHORTCUTS);

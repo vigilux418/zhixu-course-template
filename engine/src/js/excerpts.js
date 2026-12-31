@@ -5,7 +5,7 @@ import { page } from './course.js';
 import { onClear, pageSignal } from './boot.js';
 
 const EXCERPT_UI =
-  '.zx-marginalia,.zx-pair,.zx-back-to-task,.zx-resume,.zx-finish,.zx-foot,.zx-stepper-bar,.zx-visual-notice,.zx-revision-content,.zx-answers,.zx-find-banner,.zx-note-marker';
+  '.zx-pair,.zx-back-to-task,.zx-resume,.zx-finish,.zx-foot,.zx-stepper-bar,.zx-visual-notice,.zx-revision-content,.zx-answers,.zx-find-banner,.zx-note-marker';
 const OMIT_EXCERPT =
   EXCERPT_UI +
   ',button, input, textarea, select, script, style, [hidden], [aria-hidden="true"]:not(.katex-html), .zx-answers, .zx-quiz-bar, .zx-revision-content, .zx-revision-tools, .zx-find-banner, .zx-note-marker, .zx-hint, .hint, .explain, .answer, .zx-study-figure, .katex-mathml, svg, .zx-meta, .zx-kicker';
@@ -205,7 +205,10 @@ export function selectionToolbar(add) {
   document.addEventListener(
     'keydown',
     (e) => {
-      if (e.key === 'Escape') hide();
+      if (e.key === 'Escape' && !bar.hidden) {
+        e.preventDefault();
+        hide();
+      }
     },
     { signal }
   );

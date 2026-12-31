@@ -12,8 +12,7 @@ import { enhanceQuizzes, quizScore, readQuizzes } from './quiz.js';
 import { enhanceSteppers, enhanceTabs, enhanceTasks, readTasks } from './widgets.js';
 import { enhanceFigures, refitOnResize } from './figures.js';
 import { buildSidebar, markDone, setRunningHead, trackReading } from './shell.js';
-import { openQuizIndex, readingLinks } from './reader-tools.js';
-import { landscape } from './landscape.js';
+import { openQuizIndex } from './reader-tools.js';
 import { seal } from './seal.js';
 import { arrive } from './find.js';
 import { attachPractice } from './practice.js';
@@ -126,7 +125,6 @@ function buildHead(main, lesson, outline, counts, savedPlace) {
   const jump = h(
     'button.zx-quiz-jump',
     { type: 'button', 'aria-haspopup': 'dialog' },
-    icon('practice'),
     `${counts.quizzes} 道小测`,
     icon('next')
   );
@@ -135,7 +133,7 @@ function buildHead(main, lesson, outline, counts, savedPlace) {
     'p.zx-meta',
     null,
     lesson && !lesson.stale && h('span', null, minutesText(lesson.minutes)),
-    h('span', null, `${counts.sections} 个小节`),
+    h('span.zx-section-count', null, `${counts.sections} 个小节`),
     counts.quizzes > 0 && jump
   );
 
@@ -157,13 +155,6 @@ function buildHead(main, lesson, outline, counts, savedPlace) {
   const head = h(
     'header.zx-head',
     null,
-    h(
-      'aside.zx-marginalia',
-      { 'aria-label': '阅读提示' },
-      landscape(),
-      readingLinks(),
-      h('p', null, '选中正文可摘录或提问。点段旁的 ··· 可批注或改写。')
-    ),
     kicker,
     $(':scope > h1', main),
     $(':scope > .lead', main),

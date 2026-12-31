@@ -73,7 +73,9 @@ const ICONS = {
   prev: '<path d="M14.5 6l-6 6 6 6"/>',
   next: '<path d="M9.5 6l6 6-6 6"/>',
   expand: '<path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5"/>',
-  stairs: '<path d="M3 20h5v-5h5v-5h5V5h3" stroke-width="2.2"/>',
+  folio:
+    '<g fill="currentColor" stroke="none"><path d="M1 3.5 10.5 7v15L1 18.5z"/><path d="M13 7 23 2v15.5L13 22z"/><path d="m5.5 1 9 2.4-3 1.6-6-2Z" opacity=".6"/></g>',
+  focus: '<path d="M3 9V4h5m8 0h5v5M3 15v5h5m8 0h5v-5M8 10h8m-8 4h8"/>',
   link: '<path d="M10.5 13.5a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1.2 1.2"/><path d="M13.5 10.5a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1.2-1.2"/>'
 };
 
@@ -128,6 +130,92 @@ function download(name, text, type) {
 }
 
 const today = () => new Date().toLocaleDateString('sv-SE');
+
+// —— keep.js ——
+/* Treat punctuation, inline equations and sidenote markers as line-breaking clusters. */
+
+
+const CLOSERS = /^[，。、；：？！）》」』”’〉】〕］｝,.;:?!)\]%]+/;
+
+const QUOTES = '“”‘’「」『』"\'`';
+
+const OPENERS = `（《〈【〔［｛([{${QUOTES}`;
+
+const OPENERS_ONLY = /^[（《〈【〔［｛“‘「『([{]$/;
+
+const LONG_RUN = /[!-~]{20,}/;
+
+/* Keep short Han words together in display copy. Do not add break characters
+   or modify markup in the source, search index, or selectable paragraphs. */
+function groupShortWords() {
+  const segmenter = new Intl.Segmenter('zh', { granularity: 'word' });
+  for (const el of $$('.zx-title h1,.zx-head h1,.zx-deck,.zx-unit-intro p,.zx-cover-sub')) {
+    const text = el.textContent;
+    if (el.childElementCount || text.length > 160 || !/\p{Script=Han}/u.test(text)) continue;
+    el.replaceChildren(
+      ...Array.from(segmenter.segment(text), ({ segment }) =>
+        /^\p{Script=Han}{2,4}$/u.test(segment) ? h('span.zx-word', null, segment) : segment
+      )
+    );
+  }
+}
+
+function tuneBreaks(main) {
+  for (const el of $$(':not(pre) > code, a', main)) {
+    const only = el.childNodes.length === 1 && el.firstChild;
+    if (only?.nodeType !== Node.TEXT_NODE || !LONG_RUN.test(only.data)) continue;
+    const parts = clusters(only.data);
+    el.replaceChildren(...parts.flatMap((part, index) => (index ? [h('wbr'), part] : [part])));
+  }
+
+  for (const atom of $$('span.zx-math, sup.zx-ref', main)) {
+    if (atom.parentElement.classList.contains('zx-keep')) continue;
+    const run = [atom];
+    const before = atom.previousSibling;
+    if (atom.matches('span.zx-math') && before?.nodeType === Node.TEXT_NODE && OPENERS_ONLY.test(before.data.at(-1))) {
+      run.unshift(before.splitText(before.length - 1));
+    }
+    for (let next = atom.nextSibling; next; next = run.at(-1).nextSibling) {
+      if (next.nodeType === Node.ELEMENT_NODE && next.matches('sup.zx-ref, span.zx-note')) {
+        run.push(next);
+        continue;
+      }
+      const tail = next.nodeType === Node.TEXT_NODE && next.data.match(CLOSERS)?.[0];
+      if (tail) {
+        next.splitText(tail.length);
+        run.push(next);
+      }
+      break;
+    }
+    if (run.length === 1) continue;
+    const keep = h('span.zx-keep');
+    run[0].before(keep);
+    keep.append(...run);
+    if (atom.matches('span.zx-math')) letFormulaBreak(atom);
+  }
+}
+
+function clusters(text) {
+  const parts = [];
+  let open = false;
+  for (const char of text) {
+    const sticks = open || (parts.length > 0 && CLOSERS.test(char));
+    if (sticks) parts[parts.length - 1] += char;
+    else parts.push(char);
+    open = OPENERS.includes(char);
+  }
+  return parts.map((part) => h('span.zx-long', null, part));
+}
+
+function letFormulaBreak(formula) {
+  const pieces = $$('.katex-html > .katex-base', formula);
+  if (pieces.length < 2) return;
+  const head = pieces[0].parentElement;
+  const tail = head.cloneNode(false);
+  head.classList.add('zx-wrap');
+  head.after(tail);
+  tail.append(pieces.at(-1));
+}
 
 // —— course.js ——
 /* Course metadata shared by the reader and navigation. */
@@ -678,9 +766,19 @@ function buildHeader(actions) {
   const running = h('button.zx-running', { type: 'button', title: '回到顶部' });
   running.addEventListener('click', () => scrollTo({ top: 0 }));
 
+  const focus = labeled('focus', '专注阅读', '专注', toggleFocus, '.zx-focus-tool');
+  focus.setAttribute('aria-pressed', 'false');
   const header = h(
     'header.zx-header',
-    null,
+    { 'data-home': page.home ? 'true' : null },
+    h(
+      'a.zx-brand',
+      { href: ZHIXU.url('index.html'), 'aria-label': '首页 · 知序 ' + (page.home ? '' : course.title) },
+      icon('folio'),
+      h('strong', null, '知序'),
+      !page.home && h('span', null, course.title),
+      h('small', null, '首页')
+    ),
     labeled(
       'menu',
       '目录',
@@ -695,13 +793,6 @@ function buildHeader(actions) {
         : toggleNav,
       '.zx-menu'
     ),
-    h(
-      'a.zx-brand',
-      { href: ZHIXU.url('index.html'), 'aria-label': '首页 · ' + course.title },
-      icon('stairs'),
-      h('span', null, course.title),
-      h('small', null, '首页')
-    ),
     !page.home && running,
     h(
       'div.zx-tools',
@@ -709,11 +800,23 @@ function buildHeader(actions) {
       find,
       actions.study.button,
       actions.notes && labeled('note', '本讲笔记', '笔记', actions.notes),
-      !page.home && labeled('print', '打印本讲', '打印', () => print(), '.zx-print-tool'),
+      !page.home && focus,
       labeled('type', '外观与设置', '外观', () => actions.settings()),
       labeled('tools', '阅读工具', '工具', actions.tools, '.zx-all-tools')
     )
   );
+  onClear(() => root.classList.remove('zx-focus'));
+  function toggleFocus() {
+    const restore = ZHIXU.keepPlace?.();
+    const active = root.classList.toggle('zx-focus');
+    focus.setAttribute('aria-pressed', String(active));
+    focus.setAttribute('aria-label', active ? '退出专注' : '专注阅读');
+    focus.title = active ? '退出专注 · F' : '专注阅读 · F';
+    $('span', focus).textContent = active ? '退出专注' : '专注';
+    restore?.();
+    if (active) focus.focus({ preventScroll: true });
+    else if (!focus.checkVisibility()) $('.zx-all-tools').focus({ preventScroll: true });
+  }
   const main = $('main') ?? $('.zx-home');
   main.id ||= 'zx-main';
 
@@ -729,6 +832,15 @@ function buildHeader(actions) {
   $('.zx-header')?.remove();
   $('.zx-progress')?.remove();
   document.body.prepend(skip, header, h('div.zx-progress', { 'aria-hidden': 'true' }));
+}
+
+function readingLinks() {
+  return h(
+    'nav.zx-reading-links',
+    { 'aria-label': '全书索引' },
+    terms.length > 0 && h('a', { href: ZHIXU.url('index.html', 'zx-glossary') }, '术语表'),
+    lessons.some((item) => item.quizzes > 0) && h('a', { href: ZHIXU.url('index.html', 'zx-exercises') }, '练习与回顾')
+  );
 }
 
 function navTree(sections) {
@@ -771,7 +883,8 @@ function navTree(sections) {
       '全书目录',
       h('span', null, lessons.length + ' 讲')
     ),
-    groups
+    groups,
+    readingLinks()
   );
 }
 
@@ -878,57 +991,6 @@ function setRunningHead(text) {
   $('.zx-running').textContent = text;
 }
 
-// —— landscape.js ——
-/* An ornamental woodcut, shared by the cover and the chapter margin. Each family
-   interpolates between two ridgelines. Closed silhouettes mask the more distant lines. */
-
-function landscape() {
-  function ridge(top, bottom, count, color) {
-    const lines = [];
-    for (let i = 0; i < count; i++) {
-      const t = i / count;
-      const coords = top.map((v, j) => Math.round(v + (bottom[j] - v) * t));
-      const line = 'M0 ' + coords[0] + 'C' + coords.slice(1).join(' ');
-      lines.push(i ? `<path d="${line}"/>` : `<path d="${line}V241H0Z" fill="var(--sky)"/>`);
-    }
-    return `<g stroke="${color}" stroke-width="1.2" fill="none">${lines.join('')}</g>`;
-  }
-  return parse(`<svg aria-hidden="true" class="zx-landscape" viewBox="0 0 640 240" fill="none">
-    <circle cx="454" cy="66" r="42" fill="var(--sun)"/>
-    <path d="M295 49q10-2 16 7 5-12 17-12M340 29q8 0 12 5 5-8 12-8M271 76q6-2 10 3 2-6 10-8" stroke="var(--flight)" stroke-width="2.2"/>
-    ${ridge(
-      [
-        99, 59, 84, 76, 60, 132, 89, 173, 105, 203, 62, 278, 102, 374, 159, 393, 70, 518, 100, 577, 119, 608, 88, 640,
-        77
-      ],
-      [
-        188, 70, 173, 77, 197, 133, 171, 197, 157, 212, 189, 291, 170, 406, 150, 452, 184, 529, 180, 596, 174, 626, 179,
-        640, 182
-      ],
-      18,
-      'var(--far)'
-    )}
-    ${ridge(
-      [171, 102, 175, 209, 111, 335, 159, 455, 202, 511, 70, 640, 38],
-      [227, 115, 237, 197, 187, 336, 202, 457, 223, 582, 113, 640, 149],
-      22,
-      'var(--middle)'
-    )}
-    ${ridge(
-      [40, 114, 51, 151, 171, 276, 177, 395, 181, 506, 237, 640, 143],
-      [200, 103, 249, 223, 246, 318, 262, 422, 289, 574, 247, 640, 226],
-      29,
-      'var(--near)'
-    )}
-    ${ridge(
-      [197, 104, 122, 174, 152, 273, 201, 370, 247, 474, 255, 640, 205],
-      [255, 83, 228, 155, 285, 270, 273, 376, 260, 535, 274, 640, 267],
-      18,
-      'var(--middle)'
-    )}
-  </svg>`);
-}
-
 // —— seal.js ——
 /* Draw the completion seal. */
 
@@ -948,30 +1010,6 @@ function seal(text, fresh = false) {
 <text x="69" y="45">${a}</text><text x="69" y="81">${b}</text><text x="31" y="45">${c}</text><text x="31" y="81">${d}</text>
 </g>
 </svg>`);
-}
-
-// —— stairs.js ——
-/* Split longer courses into balanced flights of at most 16 steps. */
-
-const FLIGHT_MAX = 16;
-const FLIGHT_RISE = 88;
-const RISE_RANGE = [4, 24];
-
-/* Preserve unit boundaries while keeping step height within the readable range. */
-function stairPlan(units) {
-  const flights = Math.ceil(units.length / FLIGHT_MAX);
-  const size = Math.ceil(units.length / flights);
-  const [lowest, highest] = RISE_RANGE;
-  return {
-    flights,
-    size,
-    rise: Math.max(lowest, Math.min(highest, Math.floor(FLIGHT_RISE / size))),
-    steps: units.map((unit, index) => {
-      const level = index % size;
-      const last = level === size - 1 || index === units.length - 1;
-      return { level, landing: !last && units[index + 1] !== unit };
-    })
-  };
 }
 
 // —— note-commands.js ——
@@ -5814,7 +5852,7 @@ function buildNotebook() {
 
 
 const UNSEARCHED =
-  '.zx-marginalia, .zx-pair, .zx-back-to-task, .katex, svg, .hint, .explain, details.answer, .zx-answers, .zx-ref, .zx-quiz-bar, .zx-stepper-bar, .zx-tablist, .zx-code-bar, .zx-revision-original[hidden], .zx-revision-content, button';
+  '.zx-pair, .zx-back-to-task, .katex, svg, .hint, .explain, details.answer, .zx-answers, .zx-ref, .zx-quiz-bar, .zx-stepper-bar, .zx-tablist, .zx-code-bar, .zx-revision-original[hidden], .zx-revision-content, button';
 const HIDDEN_ORIGINAL_SKIP = '.katex, svg, .zx-ref, button';
 
 /* History restoration takes precedence over search hits and anchors. */
@@ -5854,9 +5892,12 @@ function arrive() {
   else if (target) {
     target.scrollIntoView();
     // Packed fragments do not use the browser's native focus navigation.
-    if (target.matches('.quiz,.zx-part,.zx-recall-shelf')) {
-      target.tabIndex = -1;
-      target.focus({ preventScroll: true });
+    const destination = target.matches('.quiz,.zx-part,.zx-recall-shelf')
+      ? target
+      : ZHIXU.packed && target.matches('main > section') && $(':scope > h2', target);
+    if (destination) {
+      destination.tabIndex = -1;
+      destination.focus({ preventScroll: true });
     }
   }
 }
@@ -7031,189 +7072,6 @@ function recallShelf() {
   return { el, refresh, resume };
 }
 
-// —— reader-tools.js ——
-/* The index contains actions and public question stems only. Read grades at opening time. */
-
-const hasExercises = lessons.some((lesson) => lesson.quizzes > 0);
-const homeLink = (id) => ZHIXU.url('index.html', id);
-
-function readingLinks() {
-  return h(
-    'nav.zx-reading-links',
-    { 'aria-label': '全书索引' },
-    terms.length > 0 && h('a', { href: homeLink('zx-glossary') }, icon('book'), '术语表'),
-    hasExercises && h('a', { href: homeLink('zx-exercises') }, icon('practice'), '练习与回顾')
-  );
-}
-
-function openIndex(title, groups, filter = false, keyboard = false) {
-  const list = h('div.zx-index-list');
-  const modal = panel('zx-dialog.zx-index', title);
-  modal.onclose = () => modal.remove();
-  const items = [];
-  for (const [name, rows] of groups) {
-    const group = h('div.zx-index-group', null, h('h3', null, name));
-    for (const [symbol, label, detail, action, alias = ''] of rows.filter(Boolean)) {
-      const body = h('span', null, h('b', null, label), detail && h('small', null, detail));
-      const node =
-        typeof action === 'string'
-          ? h('a', { href: action }, icon(symbol), body, icon('next'))
-          : h('button', { type: 'button' }, icon(symbol), body, icon('next'));
-      node.onclick = (event) => {
-        if (node.href && (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey)) return;
-        modal.close();
-        if (!node.href) action();
-        else if (node.href === location.href) arrive();
-      };
-      group.append(node);
-      items.push({ node, text: [label, detail, alias].join(' ').toLowerCase() });
-    }
-    if (group.childElementCount > 1) list.append(group);
-  }
-  const scroller = h('div.zx-dialog-body', null, list);
-  let input;
-  if (filter) {
-    input = h('input', {
-      type: 'search',
-      placeholder: '查工具、批注或备份',
-      'aria-label': '查找工具'
-    });
-    const empty = h('p', { role: 'status', hidden: true }, '没有匹配的工具。试试更短的词。');
-    input.oninput = () => {
-      const q = input.value.trim().toLowerCase();
-      for (const { node, text } of items) node.hidden = !text.includes(q);
-      for (const group of list.children) group.hidden = !group.querySelector(':is(button,a):not([hidden])');
-      empty.hidden = items.some(({ node }) => !node.hidden);
-      scroller.scrollTop = 0;
-    };
-    input.onkeydown = (event) => {
-      if (composing(event)) return;
-      if (event.key === 'ArrowDown') {
-        event.preventDefault();
-        items.find(({ node }) => !node.hidden)?.node.focus();
-      }
-      if (event.key === 'Enter' && input.value.trim()) {
-        const hits = items.filter(({ node }) => !node.hidden);
-        if (hits.length === 1) {
-          event.preventDefault();
-          hits[0].node.click();
-        }
-      }
-    };
-    modal.append(h('div.zx-search-box', null, icon('search'), input));
-    scroller.append(empty);
-  }
-  modal.append(scroller);
-  show(modal, () => {
-    if (keyboard || !matchMedia('(pointer:coarse)').matches) input?.focus();
-  });
-}
-
-function openQuizIndex() {
-  const state = record(),
-    history = attempts();
-  const rows = $$('main .quiz[data-key]').map(({ id, dataset }) => {
-    const key = dataset.key;
-    const item = quizProgress(state, history, page.file, key, page.lesson?.quizVersions?.[key]);
-    return [
-      'practice',
-      dataset.label + ' · ' + (progressLabel(item) || '未作答'),
-      dataset.stem.length >= 80 ? Array.from(dataset.stem).slice(0, 74).join('') + '…' : dataset.stem,
-      ZHIXU.url(page.file, id)
-    ];
-  });
-  openIndex('本讲小测', [['选择题目，回到讲义中作答', rows]]);
-}
-
-function markParagraphs() {
-  const active = root.classList.toggle('zx-markers');
-  if (!active) return studyNotice('段落操作已恢复自动显示。');
-  const handles = $$('main p > .zx-paragraph-action, main li > .zx-paragraph-action');
-  const top = $('.zx-header').getBoundingClientRect().bottom;
-  const next = handles.find((el) => {
-    const r = el.getBoundingClientRect();
-    return (
-      r.height &&
-      r.top >= top &&
-      r.bottom <= innerHeight &&
-      el.checkVisibility() &&
-      el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2))
-    );
-  });
-  if (next) next.focus({ preventScroll: true });
-  else studyNotice('已显示段落操作。滚动到正文，点段旁的 ··· 写批注。');
-}
-
-function openTools({ settings, study, notes, search }, keyboard) {
-  const last = record().last;
-  const current = lessons.find((item) => item.file === last) || lessons[0];
-  const marking = root.classList.contains('zx-markers');
-  const quiz = $('main .quiz[data-key]');
-  openIndex(
-    '阅读工具',
-    [
-      [
-        '查阅与练习',
-        [
-          page.home && ['book', '课程目录', '选择讲次', homeLink('zx-outline'), '全部课程'],
-          ['search', '搜索讲义', '按关键词查找段落', search, '查找 全文'],
-          quiz && ['practice', '本讲小测', '按题目与作答记录跳转', openQuizIndex, '答题 测验 习题'],
-          terms.length > 0 && ['book', '术语表', '查定义，回到出处', homeLink('zx-glossary'), '词典 名词'],
-          hasExercises && [
-            'review',
-            '练习与回顾',
-            practicePairs.some((pair) => pair.recall)
-              ? '错题、变式与隔日练习'
-              : practicePairs.length
-                ? '错题与变式'
-                : '回顾需要再做的小测',
-            homeLink('zx-exercises'),
-            '复习 错题本 重做'
-          ],
-          ['reason', '推理笔记', '回看初稿与订正，导出 Markdown', () => showWorkingNotes(practicePairs), '记录']
-        ]
-      ],
-      [
-        '阅读与记录',
-        [
-          ['study', '研读与提问', '选中正文可摘录，在这里查看研读卡', study.open, '问答 AI 疑问'],
-          notes && ['note', '本讲笔记', '切换笔记面板，查看批注或导出 Markdown', notes, '编辑 记录'],
-          page.home &&
-            current && [
-              'note',
-              '进入讲义写笔记',
-              '打开《' + current.title + '》，点段旁的 ··· 写批注',
-              ZHIXU.url(current.file),
-              '段落 改写'
-            ],
-          !page.home &&
-            $('main .zx-paragraph-action') && [
-              'note',
-              marking ? '恢复自动显示' : '显示段落操作',
-              '点段旁的 ··· 批注、改写或提问',
-              markParagraphs,
-              '编辑段落 摘录 小节 段落批注'
-            ],
-          ['type', '阅读外观', '主题、字体、字号与行距', () => settings(), '深色 黑体 纸张 夜间'],
-          ['save', '学习资料与备份', '导出或恢复本课记录', () => settings('data'), '导入 进度 清除'],
-          ['keys', '快捷键', '阅读与笔记编辑', () => settings('keys'), '帮助 键盘'],
-          ['print', page.home ? '打印目录' : '打印本讲', '可在打印窗口另存为 PDF', () => print(), '导出']
-        ]
-      ]
-    ],
-    true,
-    keyboard
-  );
-}
-
-function setupTools(actions) {
-  onClear(() => {
-    root.classList.remove('zx-markers');
-    for (const el of $$('.zx-index')) el.remove();
-  });
-  return (event) => openTools(actions, event.detail === 0);
-}
-
 // —— home.js ——
 /* Assemble the cover, course outline, review list and glossary. */
 
@@ -7229,11 +7087,15 @@ function renderHome() {
   const target = allDone ? lessons[0] : last && !isDone(last) ? last : lessons.find((lesson) => !isDone(lesson));
   const started = doneCount > 0 || Boolean(last);
 
-  const goLabel = allDone
-    ? ['从头重温']
-    : started
-      ? ['继续阅读', `${lessonName(target)} ${target.title}`]
-      : ['开始阅读'];
+  const resume =
+    !allDone &&
+    last === target &&
+    searchIndex.find(
+      (section) => section.file === target.file && section.id && section.id === state.place[target.file]
+    );
+  const goLabel = allDone ? '从头重温' : started ? '继续阅读' : '开始阅读';
+  const length = lessons.reduce((sum, lesson) => sum + lesson.minutes, 0);
+  const exercises = h('details.zx-index-fold.zx-part', { id: 'zx-exercises' });
   const overview = h('div.zx-overview');
   const summary = h('a.zx-cover-review', { href: ZHIXU.url(page.file, REVIEW_ID) });
   const shelf = recallShelf();
@@ -7247,88 +7109,132 @@ function renderHome() {
     summary.hidden = !wrong.length;
     summary.textContent = wrong.length ? `${wrong.length} 道小测待回顾` : '';
     overview.replaceChildren(...[practiceList(data, history), review(wrong)].filter(Boolean));
+    if (!exercises.isConnected) exercises.open = !shelf.el.hidden || !!overview.childElementCount;
   }
   refresh(state);
   onAttemptChange(() => refresh(), pageSignal());
 
   const jacket = h(
-    'section.zx-jacket',
+    'header.zx-jacket',
     null,
-    h('p.zx-imprint', null, icon('stairs'), '知序讲义', course.author && h('span', null, course.author)),
-    h('h1', null, course.title),
-    course.subtitle && h('p.zx-cover-sub', null, course.subtitle),
-    course.description && h('p.zx-cover-desc', null, course.description),
-
     h(
-      'p.zx-cover-stat',
+      'div.zx-title',
       null,
-      `共 ${lessons.length} 讲，${minutesText(lessons.reduce((sum, lesson) => sum + lesson.minutes, 0))}。`,
-      doneCount > 0 && `已读 ${doneCount} 讲。`
-    ),
-    h(
-      'a.zx-btn.zx-btn--primary.zx-cover-go',
-      { href: ZHIXU.url(target.file) },
-      goLabel.map((part) => h('span', null, part)),
-      icon('arrow')
-    ),
-    landscape()
-  );
-  const cover = h(
-    'div.zx-cover',
-    null,
-    jacket,
-    h(
-      'div.zx-below-jacket',
-      null,
-      h('p.zx-route-label', null, '阅读进度', h('span', null, doneCount + ' / ' + lessons.length + ' 讲')),
-      stairs(isDone, allDone ? null : target),
-      h('progress.zx-progress-count', { max: lessons.length, value: doneCount, 'aria-label': '阅读进度' }),
-      summary,
-      revisit,
-      allDone && h('div.zx-cover-seal', null, seal('全书读毕'))
-    )
-  );
-  const row = (lesson) =>
-    h(
-      `a.zx-row${isDone(lesson) ? '.is-done' : ''}${lesson === target && !allDone ? '.is-next' : ''}`,
-      { href: ZHIXU.url(lesson.file) },
-      h('span.zx-row-n', null, String(lesson.number).padStart(2, '0')),
-      h('span.zx-row-t', null, lesson.title),
-      icon('next'),
-      h('span.zx-row-m', null, isDone(lesson) ? '已读' : lesson.minutes > 0 && `${lesson.minutes} 分钟`),
-      lesson.description && h('span.zx-row-d', null, lesson.description)
-    );
-  const units = course.units.map((unit) =>
-    h(
-      'section.zx-unit',
-      null,
-      unit.title && h('h3', null, unit.title),
-      unit.description && h('p', null, unit.description),
+      h('h1', null, course.title),
+      course.subtitle && h('p.zx-cover-sub', null, course.subtitle),
       h(
-        'ol',
+        'p.zx-imprint',
         null,
-        lessons.filter((lesson) => lesson.unit === unit).map((lesson) => h('li', null, row(lesson)))
+        [course.author, lessons.length + ' 讲', length && minutesText(length), doneCount && '已读 ' + doneCount + ' 讲']
+          .filter(Boolean)
+          .map((label) => h('span', null, label))
+      )
+    ),
+    h(
+      'div.zx-introduction',
+      null,
+      course.description && h('p.zx-deck', null, course.description),
+      h(
+        'div.zx-start',
+        null,
+        resume && h('span.zx-place', null, lessonName(target) + ' · ' + resume.title),
+        h('a.zx-btn.zx-btn--primary.zx-cover-go', { href: ZHIXU.url(target.file, resume?.id) }, goLabel, icon('arrow')),
+        summary,
+        revisit,
+        allDone && h('div.zx-cover-seal', null, seal('全书读毕'))
       )
     )
   );
 
-  const contents = part('目录', units);
-  contents.id = 'zx-outline';
-  contents.firstElementChild.after(readingLinks());
-  const exercises = part(
-    '练习与回顾',
+  // A Back traversal should restore the reader's expanded outlines for this entry.
+  const restored = history.state?.zhixuExpanded;
+  const expanded = new Set(Array.isArray(restored) ? restored : []);
+  const row = (lesson) => {
+    const chapters = lesson.sections;
+    const name = 'zx-sections-' + lesson.number;
+    const button = h(
+      'button.zx-reveal-sections',
+      { type: 'button', 'aria-expanded': 'false', 'aria-controls': name, 'aria-label': lesson.title + '的小节' },
+      icon('next')
+    );
+    const sections = h('ol.zx-section-links', { id: name, hidden: true });
+    function toggle() {
+      const open = sections.hidden;
+      if (open && !sections.childElementCount)
+        sections.append(
+          ...chapters.map((section, i) =>
+            h(
+              'li',
+              null,
+              h(
+                'a',
+                { href: ZHIXU.url(lesson.file, section.id) },
+                h('span', null, lesson.number + '.' + (i + 1)),
+                section.title
+              )
+            )
+          )
+        );
+      sections.hidden = !open;
+      button.setAttribute('aria-expanded', String(open));
+    }
+    if (expanded.has(lesson.file)) toggle();
+    button.onclick = () => {
+      toggle();
+      if (sections.hidden) expanded.delete(lesson.file);
+      else expanded.add(lesson.file);
+      try {
+        history.replaceState({ ...history.state, zhixuExpanded: [...expanded] }, '');
+      } catch {
+        /* Sandboxed files or rate limits can disable history writes. Keep the outline usable. */
+      }
+    };
+    return h(
+      'li.zx-entry',
+      null,
+      h(
+        'a.zx-row' + (isDone(lesson) ? '.is-done' : ''),
+        { href: ZHIXU.url(lesson.file) },
+        h('span.zx-row-n', null, String(lesson.number).padStart(2, '0')),
+        h('span.zx-row-t', null, lesson.title),
+        h('span.zx-row-m', null, isDone(lesson) ? '已读' : lesson.minutes > 0 && lesson.minutes + ' 分钟'),
+        lesson.description && h('span.zx-row-d', null, lesson.description)
+      ),
+      chapters.length > 0 && [button, sections]
+    );
+  };
+  const units = course.units.map((unit) =>
+    h(
+      'section.zx-unit',
+      null,
+      (unit.title || unit.description) &&
+        h(
+          'div.zx-unit-intro',
+          null,
+          unit.title && h('h3', null, unit.title),
+          unit.description && h('p', null, unit.description)
+        ),
+      h('ol', null, lessons.filter((lesson) => lesson.unit === unit).map(row))
+    )
+  );
+  const contents = h(
+    'section.zx-part',
+    { id: 'zx-outline' },
+    h('div.zx-index-head', null, h('h2', null, '课程目录'), readingLinks()),
+    units
+  );
+  exercises.append(
+    h('summary', null, '练习与回顾', icon('next')),
     shelf.el,
     overview,
     h(
       'p.zx-review-empty',
       null,
-      '完成小测后，需要重做的题会列在这里。',
-      practicePairs.some((pair) => pair.recall) && '原题与变式都提交后，可在这里进行隔日练习。'
+      '完成小测后，可在这里回顾错题。',
+      practicePairs.some((pair) => pair.recall) && '提交原题与变式后，可进行隔日练习。'
     )
   );
-  exercises.id = 'zx-exercises';
   const glossarySection = glossary();
-  if (glossarySection) glossarySection.id = 'zx-glossary';
 
   const stale = lessons.some((lesson) => lesson.stale);
   const home = h(
@@ -7336,14 +7242,16 @@ function renderHome() {
     { id: 'zx-main', role: 'main' },
     stale &&
       h('p.zx-alert', { role: 'alert' }, '目录数据不是最新的：请在课程根目录运行 node template/tools/zx.js build'),
-    h(
-      'div.zx-spread',
-      null,
-      cover,
-      h('div.zx-contents', null, contents, lessons.some((item) => item.quizzes > 0) && exercises, glossarySection)
-    ),
-    h('p.zx-colophon', null, '学习记录只保存在这台设备的浏览器里，可以在“外观与设置”里导出备份。')
+    jacket,
+    contents,
+    h('div.zx-index-end', null, lessons.some((item) => item.quizzes > 0) && exercises, glossarySection),
+    h('p.zx-colophon', null, '学习记录保存在本机浏览器，可在「外观」中备份。')
   );
+  home.addEventListener('click', (event) => {
+    if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    const link = event.target.closest('a');
+    if (link && link.hash && link.href === location.href) arrive();
+  });
   $('main').replaceWith(home);
 
   return () => {
@@ -7354,32 +7262,6 @@ function renderHome() {
 }
 
 const part = (title, ...children) => h('section.zx-part', null, h('h2', null, title), children);
-
-/* The staircase duplicates the outline links, so it should not add a second set of keyboard stops. */
-function stairs(isDone, target) {
-  const plan = stairPlan(lessons.map((lesson) => lesson.unit));
-  const steps = lessons.map((lesson, index) => {
-    const { level, landing } = plan.steps[index];
-    const states = [isDone(lesson) && '.is-done', lesson === target && '.is-next', landing && '.is-landing'];
-    const step = h(
-      `a${states.filter(Boolean).join('')}`,
-      { href: ZHIXU.url(lesson.file), tabindex: '-1' },
-      h('b', null, String(lesson.number)),
-      h('span', null, `${lessonName(lesson)}　${lesson.title}`)
-    );
-    step.style.setProperty('--n', level);
-    return step;
-  });
-  const map = h(
-    'div.zx-stairs',
-    { 'aria-hidden': 'true' },
-    Array.from({ length: plan.flights }, (unused, order) =>
-      h('div.zx-flight', null, steps.slice(order * plan.size, (order + 1) * plan.size))
-    )
-  );
-  map.style.setProperty('--rise', `${plan.rise}px`);
-  return map;
-}
 
 function wrongAnswers(state, history) {
   return lessons.flatMap((lesson) => {
@@ -7416,7 +7298,15 @@ function glossary() {
       link.addEventListener('click', () => carryFind([entry.term.toLowerCase()], entry.file, entry.id));
       return h('div', null, h('dt', null, link), h('dd', null, entry.def));
     });
-  return entries.length > 0 && part('术语表', h('dl.zx-glossary', null, entries));
+  return (
+    entries.length > 0 &&
+    h(
+      'details.zx-index-fold.zx-part',
+      { id: 'zx-glossary' },
+      h('summary', null, '术语表', icon('next')),
+      h('dl.zx-glossary', null, entries)
+    )
+  );
 }
 
 // —— numbering.js ——
@@ -7736,77 +7626,6 @@ async function enhanceMath(main) {
     }
     if (display) keyboardScrollable($('.katex-display', formula));
   }
-}
-
-// —— keep.js ——
-/* Treat punctuation, inline equations and sidenote markers as line-breaking clusters. */
-
-
-const CLOSERS = /^[，。、；：？！）》」』”’〉】〕］｝,.;:?!)\]%]+/;
-
-const QUOTES = '“”‘’「」『』"\'`';
-
-const OPENERS = `（《〈【〔［｛([{${QUOTES}`;
-
-const OPENERS_ONLY = /^[（《〈【〔［｛“‘「『([{]$/;
-
-const LONG_RUN = /[!-~]{20,}/;
-
-function tuneBreaks(main) {
-  for (const el of $$(':not(pre) > code, a', main)) {
-    const only = el.childNodes.length === 1 && el.firstChild;
-    if (only?.nodeType !== Node.TEXT_NODE || !LONG_RUN.test(only.data)) continue;
-    const parts = clusters(only.data);
-    el.replaceChildren(...parts.flatMap((part, index) => (index ? [h('wbr'), part] : [part])));
-  }
-
-  for (const atom of $$('span.zx-math, sup.zx-ref', main)) {
-    if (atom.parentElement.classList.contains('zx-keep')) continue;
-    const run = [atom];
-    const before = atom.previousSibling;
-    if (atom.matches('span.zx-math') && before?.nodeType === Node.TEXT_NODE && OPENERS_ONLY.test(before.data.at(-1))) {
-      run.unshift(before.splitText(before.length - 1));
-    }
-    for (let next = atom.nextSibling; next; next = run.at(-1).nextSibling) {
-      if (next.nodeType === Node.ELEMENT_NODE && next.matches('sup.zx-ref, span.zx-note')) {
-        run.push(next);
-        continue;
-      }
-      const tail = next.nodeType === Node.TEXT_NODE && next.data.match(CLOSERS)?.[0];
-      if (tail) {
-        next.splitText(tail.length);
-        run.push(next);
-      }
-      break;
-    }
-    if (run.length === 1) continue;
-    const keep = h('span.zx-keep');
-    run[0].before(keep);
-    keep.append(...run);
-    if (atom.matches('span.zx-math')) letFormulaBreak(atom);
-  }
-}
-
-function clusters(text) {
-  const parts = [];
-  let open = false;
-  for (const char of text) {
-    const sticks = open || (parts.length > 0 && CLOSERS.test(char));
-    if (sticks) parts[parts.length - 1] += char;
-    else parts.push(char);
-    open = OPENERS.includes(char);
-  }
-  return parts.map((part) => h('span.zx-long', null, part));
-}
-
-function letFormulaBreak(formula) {
-  const pieces = $$('.katex-html > .katex-base', formula);
-  if (pieces.length < 2) return;
-  const head = pieces[0].parentElement;
-  const tail = head.cloneNode(false);
-  head.classList.add('zx-wrap');
-  head.after(tail);
-  tail.append(pieces.at(-1));
 }
 
 // —— grading.js ——
@@ -8313,6 +8132,216 @@ function refitOnResize(column) {
   });
   observer.observe(column);
   onClear(() => observer.disconnect());
+}
+
+// —— reader-tools.js ——
+/* The index contains actions and public question stems only. Read grades at opening time. */
+
+const hasExercises = lessons.some((lesson) => lesson.quizzes > 0);
+const homeLink = (id) => ZHIXU.url('index.html', id);
+
+function openIndex(title, groups, filter = false, keyboard = false) {
+  const list = h('div.zx-index-list');
+  const modal = panel('zx-dialog.zx-index', title);
+  modal.onclose = () => modal.remove();
+  modal.classList.toggle('zx-command', filter);
+  const shortcuts = { search: '/', study: 'Q', focus: 'F' };
+  const items = [];
+  for (const [name, rows] of groups) {
+    const group = h('div.zx-index-group', null, h('h3', null, name));
+    for (const [symbol, label, detail, action, alias = ''] of rows.filter(Boolean)) {
+      const hint = !filter || symbol === 'note' || symbol === 'review';
+      const shortcut = label === '本讲笔记' ? 'N' : shortcuts[symbol];
+      const body = h('span', null, h('b', null, label), hint && detail && h('small', null, detail));
+      const suffix = filter ? shortcut && h('kbd', null, shortcut) : icon('next');
+      const node =
+        typeof action === 'string'
+          ? h('a', { href: action }, filter && icon(symbol), body, suffix)
+          : h('button', { type: 'button' }, filter && icon(symbol), body, suffix);
+      node.onclick = (event) => {
+        if (node.href && (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey)) return;
+        modal.close();
+        if (!node.href) action();
+        else if (node.href === location.href) arrive();
+      };
+      group.append(node);
+      items.push({ node, text: [label, detail, alias].join(' ').toLowerCase() });
+    }
+    if (group.childElementCount > 1) list.append(group);
+  }
+  const scroller = h('div.zx-dialog-body', null, list);
+  let input;
+  if (filter) {
+    input = h('input', {
+      type: 'search',
+      placeholder: '查工具、批注或备份',
+      'aria-label': '查找工具'
+    });
+    const empty = h('p', { role: 'status', hidden: true }, '没有匹配的工具。试试更短的词。');
+    input.oninput = () => {
+      const q = input.value.trim().toLowerCase();
+      for (const { node, text } of items) node.hidden = !text.includes(q);
+      for (const group of list.children) group.hidden = !group.querySelector(':is(button,a):not([hidden])');
+      empty.hidden = items.some(({ node }) => !node.hidden);
+      scroller.scrollTop = 0;
+    };
+    list.onkeydown = (event) => {
+      if (
+        composing(event) ||
+        event.altKey ||
+        event.ctrlKey ||
+        event.metaKey ||
+        !['ArrowUp', 'ArrowDown'].includes(event.key)
+      )
+        return;
+      const visible = items.filter((item) => !item.node.hidden);
+      const index = visible.findIndex((item) => item.node === event.target);
+      if (index < 0) return;
+      event.preventDefault();
+      const next = visible[index + (event.key === 'ArrowDown' ? 1 : -1)];
+      (next?.node || input).focus();
+    };
+    input.onkeydown = (event) => {
+      if (composing(event)) return;
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault();
+        items
+          .filter((item) => !item.node.hidden)
+          .at(event.key === 'ArrowDown' ? 0 : -1)
+          ?.node.focus();
+      }
+      if (event.key === 'Enter' && input.value.trim()) {
+        const hits = items.filter(({ node }) => !node.hidden);
+        if (hits.length === 1) {
+          event.preventDefault();
+          hits[0].node.click();
+        }
+      }
+    };
+    modal.append(h('div.zx-search-box', null, icon('search'), input));
+    scroller.append(empty);
+  }
+  modal.append(scroller);
+  show(modal, () => {
+    if (keyboard || !matchMedia('(pointer:coarse)').matches) input?.focus();
+  });
+}
+
+function openQuizIndex() {
+  const state = record(),
+    history = attempts();
+  const rows = $$('main .quiz[data-key]').map(({ id, dataset }) => {
+    const key = dataset.key;
+    const item = quizProgress(state, history, page.file, key, page.lesson?.quizVersions?.[key]);
+    return [
+      'practice',
+      dataset.label + ' · ' + (progressLabel(item) || '未作答'),
+      dataset.stem.length >= 80 ? Array.from(dataset.stem).slice(0, 74).join('') + '…' : dataset.stem,
+      ZHIXU.url(page.file, id)
+    ];
+  });
+  openIndex('本讲小测', [['选择题目，回到讲义中作答', rows]]);
+}
+
+function markParagraphs() {
+  const active = root.classList.toggle('zx-markers');
+  if (!active) return studyNotice('段落操作已恢复自动显示。');
+  const handles = $$('main p > .zx-paragraph-action, main li > .zx-paragraph-action');
+  const top = $('.zx-header').getBoundingClientRect().bottom;
+  const next = handles.find((el) => {
+    const r = el.getBoundingClientRect();
+    return (
+      r.height &&
+      r.top >= top &&
+      r.bottom <= innerHeight &&
+      el.checkVisibility() &&
+      el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2))
+    );
+  });
+  if (next) next.focus({ preventScroll: true });
+  else studyNotice('已显示段落操作。滚动到正文，点段旁的 ··· 写批注。');
+}
+
+function openTools({ settings, study, notes, search }, keyboard) {
+  const last = record().last;
+  const current = lessons.find((item) => item.file === last) || lessons[0];
+  const marking = root.classList.contains('zx-markers');
+  const quiz = $('main .quiz[data-key]');
+  openIndex(
+    '阅读工具',
+    [
+      [
+        '查阅与练习',
+        [
+          page.home && ['book', '课程目录', '选择讲次', homeLink('zx-outline'), '全部课程'],
+          ['search', '搜索讲义', '按关键词查找段落', search, '查找 全文'],
+          quiz && ['practice', '本讲小测', '按题目与作答记录跳转', openQuizIndex, '答题 测验 习题'],
+          terms.length > 0 && ['book', '术语表', '查定义，回到出处', homeLink('zx-glossary'), '词典 名词'],
+          hasExercises && [
+            'review',
+            '练习与回顾',
+            practicePairs.some((pair) => pair.recall)
+              ? '错题、变式与隔日练习'
+              : practicePairs.length
+                ? '错题与变式'
+                : '回顾需要再做的小测',
+            homeLink('zx-exercises'),
+            '复习 错题本 重做'
+          ]
+        ]
+      ],
+      [
+        '阅读与笔记',
+        [
+          ['reason', '推理笔记', '回看初稿与订正，导出 Markdown', () => showWorkingNotes(practicePairs), '记录'],
+          ['study', '研读与提问', '选中正文可摘录，在这里查看研读卡', study.open, '问答 AI 疑问'],
+          notes && ['note', '本讲笔记', '查看批注、导出 Markdown', notes, '编辑 记录'],
+          page.home &&
+            current && [
+              'note',
+              '进入讲义写笔记',
+              '打开《' + current.title + '》，点段旁的 ··· 写批注',
+              ZHIXU.url(current.file),
+              '段落 改写'
+            ],
+          !page.home &&
+            $('main .zx-paragraph-action') && [
+              'note',
+              marking ? '恢复自动显示' : '显示段落操作',
+              '批注、改写或摘录',
+              markParagraphs,
+              '编辑段落 摘录 小节 段落批注'
+            ],
+          !page.home && [
+            'focus',
+            root.classList.contains('zx-focus') ? '退出专注' : '专注阅读',
+            '收起目录与工具栏',
+            () => $('.zx-focus-tool').click(),
+            '全屏 沉浸'
+          ]
+        ]
+      ],
+      [
+        '设置与导出',
+        [
+          ['type', '阅读外观', '主题、字体、字号与行距', () => settings(), '深色 黑体 纸张 夜间 栏宽 宽度 紧凑'],
+          ['save', '学习资料与备份', '导出或恢复本课记录', () => settings('data'), '导入 进度 清除 私人资料'],
+          ['keys', '快捷键', '阅读与笔记编辑', () => settings('keys'), '帮助 键盘'],
+          ['print', page.home ? '打印目录' : '打印本讲', '可在打印窗口另存为 PDF', () => print(), '导出']
+        ]
+      ]
+    ],
+    true,
+    keyboard
+  );
+}
+
+function setupTools(actions) {
+  onClear(() => {
+    root.classList.remove('zx-markers');
+    for (const el of $$('.zx-index')) el.remove();
+  });
+  return (event) => openTools(actions, event.detail === 0);
 }
 
 // —— visual-artifacts.js ——
@@ -8950,7 +8979,6 @@ function buildHead(main, lesson, outline, counts, savedPlace) {
   const jump = h(
     'button.zx-quiz-jump',
     { type: 'button', 'aria-haspopup': 'dialog' },
-    icon('practice'),
     `${counts.quizzes} 道小测`,
     icon('next')
   );
@@ -8959,7 +8987,7 @@ function buildHead(main, lesson, outline, counts, savedPlace) {
     'p.zx-meta',
     null,
     lesson && !lesson.stale && h('span', null, minutesText(lesson.minutes)),
-    h('span', null, `${counts.sections} 个小节`),
+    h('span.zx-section-count', null, `${counts.sections} 个小节`),
     counts.quizzes > 0 && jump
   );
 
@@ -8981,13 +9009,6 @@ function buildHead(main, lesson, outline, counts, savedPlace) {
   const head = h(
     'header.zx-head',
     null,
-    h(
-      'aside.zx-marginalia',
-      { 'aria-label': '阅读提示' },
-      landscape(),
-      readingLinks(),
-      h('p', null, '选中正文可摘录或提问。点段旁的 ··· 可批注或改写。')
-    ),
     kicker,
     $(':scope > h1', main),
     $(':scope > .lead', main),
@@ -9168,7 +9189,11 @@ function setupSearch() {
     const link = event.target.closest('a');
     if (!link) return;
     el.close();
-    if (link.href === location.href) arrive();
+    if (link.href === location.href && !event.ctrlKey && !event.shiftKey && !event.metaKey && !event.altKey) {
+      event.preventDefault();
+      if (!ZHIXU.anchor()) scrollTo({ top: 0 });
+      arrive();
+    }
   });
 
   return () => show(el, () => input.select());
@@ -9198,7 +9223,7 @@ function highlight(text, words) {
 /* Map a visible selection to private, versioned evidence. Never serialize surrounding HTML. */
 
 const EXCERPT_UI =
-  '.zx-marginalia,.zx-pair,.zx-back-to-task,.zx-resume,.zx-finish,.zx-foot,.zx-stepper-bar,.zx-visual-notice,.zx-revision-content,.zx-answers,.zx-find-banner,.zx-note-marker';
+  '.zx-pair,.zx-back-to-task,.zx-resume,.zx-finish,.zx-foot,.zx-stepper-bar,.zx-visual-notice,.zx-revision-content,.zx-answers,.zx-find-banner,.zx-note-marker';
 const OMIT_EXCERPT =
   EXCERPT_UI +
   ',button, input, textarea, select, script, style, [hidden], [aria-hidden="true"]:not(.katex-html), .zx-answers, .zx-quiz-bar, .zx-revision-content, .zx-revision-tools, .zx-find-banner, .zx-note-marker, .zx-hint, .hint, .explain, .answer, .zx-study-figure, .katex-mathml, svg, .zx-meta, .zx-kicker';
@@ -9398,7 +9423,10 @@ function selectionToolbar(add) {
   document.addEventListener(
     'keydown',
     (e) => {
-      if (e.key === 'Escape') hide();
+      if (e.key === 'Escape' && !bar.hidden) {
+        e.preventDefault();
+        hide();
+      }
     },
     { signal }
   );
@@ -9892,6 +9920,7 @@ const SHORTCUTS = [
   ['[', '上一讲'],
   [']', '下一讲'],
   ['n', '本讲笔记'],
+  ['f', '进入或退出专注阅读'],
   ['q', '研读与提问'],
   ['?', '工具'],
   ['Esc', '分层关闭浮层（先关内层菜单再关面板）']
@@ -10068,7 +10097,12 @@ function setupSettings() {
       status
     ),
     h('p.zx-study-note', null, '备份含本课进度、小测、推理笔记、讲次笔记、批注、个人改写和研读卡。请私密保存。'),
-    action('清除学习记录', () => runTransfer(clear))
+    h(
+      'details.zx-record-options',
+      null,
+      h('summary', null, '管理学习记录'),
+      action('清除学习记录', () => runTransfer(clear))
+    )
   );
   const look = appearance();
   const keys = shortcuts('阅读快捷键', SHORTCUTS);
@@ -10281,7 +10315,7 @@ function keepReadingPlace() {
 }
 
 const FAVICON =
-  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#075f56" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 20h5v-5h5v-5h5V5h3"/></svg>';
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#2256ab" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5l7 3v12l-7-3zm11 3 7-3v12l-7 3z"/></svg>';
 
 const search = setupSearch();
 const settings = setupSettings();
@@ -10321,18 +10355,21 @@ async function mount(current) {
   if (!current()) return;
   const goals = $('.zx-head > .goals');
   if (goals) {
+    goals.id ||= 'zx-goals';
     const button = h(
       'button.zx-goals-toggle',
-      { type: 'button', 'aria-expanded': 'false' },
-      '展开本讲目标（' + goals.children.length + '）'
+      { type: 'button', 'aria-expanded': 'false', 'aria-controls': goals.id },
+      '本讲目标'
     );
     button.onclick = () => {
-      const open = button.getAttribute('aria-expanded') !== 'true';
-      button.setAttribute('aria-expanded', String(open));
-      button.textContent = open ? '收起本讲目标' : '展开本讲目标（' + goals.children.length + '）';
+      button.setAttribute('aria-expanded', String(button.getAttribute('aria-expanded') !== 'true'));
     };
-    goals.before(button);
+    $('.zx-head .zx-meta').append(button);
+    revealable(goals, () => {
+      if (!goals.checkVisibility() && button.getAttribute('aria-expanded') === 'false') button.click();
+    });
   }
+  groupShortWords();
   root.classList.remove('zx-loading');
   settle();
   await measure();
@@ -10356,6 +10393,7 @@ function bindKeys() {
     '?': () => $('.zx-all-tools').click(),
     '/': search,
     n: toggleNotes,
+    f: () => $('.zx-focus-tool')?.click(),
     q: () => $('.zx-study-tool').click(),
     '[': () => go(-1),
     ']': forward
@@ -10372,6 +10410,14 @@ function bindKeys() {
     }
     if (event.ctrlKey || event.metaKey || event.altKey || modalOpen()) return;
     if (event.target.closest('input, textarea, select, [contenteditable]')) return;
+    if (
+      event.key === 'Escape' &&
+      root.classList.contains('zx-focus') &&
+      !$('.zx-paragraph-menu, .zx-notebook[open], :popover-open')
+    ) {
+      $('.zx-focus-tool').click();
+      return;
+    }
     const action = keys[event.key];
     if (!action) return;
     event.preventDefault();

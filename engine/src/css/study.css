@@ -234,22 +234,40 @@
   .zx-study-quote .zx-btn {
     flex: none;
   }
+}
+@media screen {
   .zx-goals-toggle {
     display: inline-flex;
     align-items: center;
     cursor: pointer;
-    font: 550 var(--ui-md) var(--font-sans);
+    font: 500 var(--ui-sm)/1.6 var(--font-ui);
     color: var(--accent);
-    padding: 10px 0;
-    margin-top: var(--s-2);
     background: none;
     border: 0;
+    padding: 6px 0;
   }
-  .zx-goals-toggle[aria-expanded='false'] + .goals {
+  .zx-goals-toggle::after {
+    content: '';
+    width: 12px;
+    height: 12px;
+    margin-left: 5px;
+    background: currentColor;
+    mask: var(--icon-chevron) center/contain no-repeat;
+    rotate: 90deg;
+  }
+  .zx-goals-toggle[aria-expanded='true']::after {
+    rotate: -90deg;
+  }
+  .zx-head:has(.zx-goals-toggle[aria-expanded='false']) > .goals {
     display: none;
   }
   .zx-head:has(.zx-goals-toggle) + section > h2 {
     margin-top: var(--s-5);
+  }
+}
+@media screen and (min-width: 1000px) {
+  html:not(.zx-focus):not(:has(.zx-dock > dialog[open]:not(:modal))) .zx-head .zx-goals-toggle {
+    display: none;
   }
 }
 @media print {

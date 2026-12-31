@@ -214,6 +214,8 @@ test('Packing writes only the exported HTML', () => {
   for (const name of [
     'LICENSE',
     'LICENSE-MDI.txt',
+    'fonts/OFL-Inter.txt',
+    'fonts/OFL-NotoSansSC.txt',
     'fonts/OFL-NotoSerifSC.txt',
     'fonts/OFL-LXGWWenKai.txt',
     'fonts/OFL-JetBrainsMono.txt'
@@ -292,6 +294,10 @@ test('Scaffolded courses validate with their own tools', () => {
     'template/tools/lib/html.js',
     'template/vendor/katex/katex.min.js',
     'template/fonts/OFL-KaTeX.txt',
+    'template/fonts/ui.woff2',
+    'template/fonts/ui-sc.woff2',
+    'template/fonts/OFL-Inter.txt',
+    'template/fonts/OFL-NotoSansSC.txt',
     'template/fonts/serif.ranges.txt'
   ]) {
     assert.ok(fs.existsSync(path.join(target, file)), file);

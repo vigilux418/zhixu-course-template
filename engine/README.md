@@ -44,7 +44,7 @@ Open the exported course in Chromium. Keep `template/VERSION`, `package.json` an
 
 Zhixu by [vigilux418](https://github.com/vigilux418) uses the [MIT license](../LICENSE). The standalone export includes notices for the engine and bundled dependencies in the `zx-licenses` comment.
 
-- Noto Serif SC, LXGW WenKai Screen, JetBrains Mono and KaTeX fonts use SIL OFL 1.1. See [font licenses](../template/fonts/).
+- Inter, Noto Sans SC, Noto Serif SC, LXGW WenKai Screen, JetBrains Mono and KaTeX fonts use SIL OFL 1.1. See [font licenses](../template/fonts/).
 - KaTeX, Milkdown, CodeMirror, Mermaid, unified, remark and Dagre use MIT licenses. See [third-party notices](../template/vendor/) for D3 and highlight.js and [editor licenses](../template/vendor/notes/LICENSES.txt) for transitive dependencies.
 - Mermaid includes [elkjs 0.12.0](https://github.com/kieler/elkjs/tree/0.12.0) under EPL-2.0 and DOMPurify 3.4.17 under Apache-2.0. See [Mermaid notices](../template/vendor/notes/MERMAID-LICENSES.txt).
 - The [review protocol](../skills/zhixu-course/NOTICE) adapts Google Research's PaperVizAgent under Apache-2.0. See also [Material Design Icons](../template/LICENSE-MDI.txt) and the [Han inventory](fonts/LICENSE-hanzi-8105.txt).

@@ -53,7 +53,9 @@ const ICONS = {
   prev: '<path d="M14.5 6l-6 6 6 6"/>',
   next: '<path d="M9.5 6l6 6-6 6"/>',
   expand: '<path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5"/>',
-  stairs: '<path d="M3 20h5v-5h5v-5h5V5h3" stroke-width="2.2"/>',
+  folio:
+    '<g fill="currentColor" stroke="none"><path d="M1 3.5 10.5 7v15L1 18.5z"/><path d="M13 7 23 2v15.5L13 22z"/><path d="m5.5 1 9 2.4-3 1.6-6-2Z" opacity=".6"/></g>',
+  focus: '<path d="M3 9V4h5m8 0h5v5M3 15v5h5m8 0h5v-5M8 10h8m-8 4h8"/>',
   link: '<path d="M10.5 13.5a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1.2 1.2"/><path d="M13.5 10.5a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1.2-1.2"/>'
 };
 

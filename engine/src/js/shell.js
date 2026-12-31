@@ -1,7 +1,7 @@
 /* Persistent header, lesson navigation, section tracking and scroll progress. */
 
 import { $, $$, h, icon, root, tool, wideScreen } from './dom.js';
-import { course, lessons, page } from './course.js';
+import { course, lessons, page, terms } from './course.js';
 import { panel, show } from './dialogs.js';
 import { onClear, pageSignal } from './boot.js';
 import { record, setPref } from './store.js';
@@ -24,9 +24,19 @@ export function buildHeader(actions) {
   const running = h('button.zx-running', { type: 'button', title: '回到顶部' });
   running.addEventListener('click', () => scrollTo({ top: 0 }));
 
+  const focus = labeled('focus', '专注阅读', '专注', toggleFocus, '.zx-focus-tool');
+  focus.setAttribute('aria-pressed', 'false');
   const header = h(
     'header.zx-header',
-    null,
+    { 'data-home': page.home ? 'true' : null },
+    h(
+      'a.zx-brand',
+      { href: ZHIXU.url('index.html'), 'aria-label': '首页 · 知序 ' + (page.home ? '' : course.title) },
+      icon('folio'),
+      h('strong', null, '知序'),
+      !page.home && h('span', null, course.title),
+      h('small', null, '首页')
+    ),
     labeled(
       'menu',
       '目录',
@@ -41,13 +51,6 @@ export function buildHeader(actions) {
         : toggleNav,
       '.zx-menu'
     ),
-    h(
-      'a.zx-brand',
-      { href: ZHIXU.url('index.html'), 'aria-label': '首页 · ' + course.title },
-      icon('stairs'),
-      h('span', null, course.title),
-      h('small', null, '首页')
-    ),
     !page.home && running,
     h(
       'div.zx-tools',
@@ -55,11 +58,23 @@ export function buildHeader(actions) {
       find,
       actions.study.button,
       actions.notes && labeled('note', '本讲笔记', '笔记', actions.notes),
-      !page.home && labeled('print', '打印本讲', '打印', () => print(), '.zx-print-tool'),
+      !page.home && focus,
       labeled('type', '外观与设置', '外观', () => actions.settings()),
       labeled('tools', '阅读工具', '工具', actions.tools, '.zx-all-tools')
     )
   );
+  onClear(() => root.classList.remove('zx-focus'));
+  function toggleFocus() {
+    const restore = ZHIXU.keepPlace?.();
+    const active = root.classList.toggle('zx-focus');
+    focus.setAttribute('aria-pressed', String(active));
+    focus.setAttribute('aria-label', active ? '退出专注' : '专注阅读');
+    focus.title = active ? '退出专注 · F' : '专注阅读 · F';
+    $('span', focus).textContent = active ? '退出专注' : '专注';
+    restore?.();
+    if (active) focus.focus({ preventScroll: true });
+    else if (!focus.checkVisibility()) $('.zx-all-tools').focus({ preventScroll: true });
+  }
   const main = $('main') ?? $('.zx-home');
   main.id ||= 'zx-main';
 
@@ -75,6 +90,15 @@ export function buildHeader(actions) {
   $('.zx-header')?.remove();
   $('.zx-progress')?.remove();
   document.body.prepend(skip, header, h('div.zx-progress', { 'aria-hidden': 'true' }));
+}
+
+export function readingLinks() {
+  return h(
+    'nav.zx-reading-links',
+    { 'aria-label': '全书索引' },
+    terms.length > 0 && h('a', { href: ZHIXU.url('index.html', 'zx-glossary') }, '术语表'),
+    lessons.some((item) => item.quizzes > 0) && h('a', { href: ZHIXU.url('index.html', 'zx-exercises') }, '练习与回顾')
+  );
 }
 
 function navTree(sections) {
@@ -117,7 +141,8 @@ function navTree(sections) {
       '全书目录',
       h('span', null, lessons.length + ' 讲')
     ),
-    groups
+    groups,
+    readingLinks()
   );
 }
 

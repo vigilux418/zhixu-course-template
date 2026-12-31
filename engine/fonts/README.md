@@ -5,10 +5,25 @@
 | Noto Serif SC | 2.003-H1 | `serif.woff` |
 | LXGW WenKai Screen | 1.530 | `wenkai.woff` |
 | JetBrains Mono | 2.305 | `jbm.woff` |
+| Inter | 4.001 | `ui.woff2` |
+| Noto Sans SC | 2.004-H2 | `ui-sc.woff2` |
 
 These fonts are distributed under SIL OFL 1.1. See the [license files](../../template/fonts/), including the separate KaTeX font notice.
 
-## Rebuild
+## Rebuild interface fonts
+
+Use Python 3, fontTools 4.68.0 and Brotli 1.2.1 to reproduce the WOFF2 subsets. Save these four upstream files under the local names below. Run `python -B engine/fonts/ui.py <source-directory>` when changing interface copy. The script checks all four source digests before writing. It assigns the subsets distinct names, preserves copyright and license metadata and copies both OFL notices into the template. Course authors can use the shipped fonts without installing Python.
+
+| Local input | Google Fonts source |
+| --- | --- |
+| `inter.ttf` | [Inter variable](https://github.com/google/fonts/raw/main/ofl/inter/Inter%5Bopsz,wght%5D.ttf) |
+| `inter-OFL.txt` | [Inter license](https://raw.githubusercontent.com/google/fonts/main/ofl/inter/OFL.txt) |
+| `notosanssc.ttf` | [Noto Sans SC variable](https://github.com/google/fonts/raw/main/ofl/notosanssc/NotoSansSC%5Bwght%5D.ttf) |
+| `notosanssc-OFL.txt` | [Noto Sans SC license](https://raw.githubusercontent.com/google/fonts/main/ofl/notosanssc/OFL.txt) |
+
+Both interface faces retain weights 400–700. Inter uses the 14 pt optical design and keeps tabular numerals. The Chinese subset covers Han characters in reader JS and CSS, along with CJK punctuation. Course-specific names and text can use the next face in the font stack. The subset is independent of private courses.
+
+## Rebuild reading fonts
 
 Install Python 3 and fontTools. Place these exact source files in one directory. The script checks their SHA-256 digests before subsetting. If a moving upstream URL produces a different version, locate the pinned file in its history.
 

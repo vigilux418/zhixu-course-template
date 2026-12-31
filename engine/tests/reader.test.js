@@ -233,6 +233,16 @@ test('Packed courses support responsive figures, search, printing and quizzes of
   const packed = lib('pack').pack(dir);
   assert.equal(packed.result.errors, 0);
   const page = await open(t, path.join(dir, packed.file), 390);
+  const sections = page.locator('.zx-reveal-sections').nth(1);
+  await sections.click();
+  await page.locator('#zx-sections-2 a').nth(2).click();
+  await page.waitForSelector('#binary-code h2:focus');
+  await page.keyboard.press('f');
+  await page.waitForSelector('html.zx-focus');
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('html.zx-focus').count(), 0);
+  await page.goBack();
+  await page.waitForSelector('#zx-sections-2 a');
   await page.locator('.zx-row').nth(2).click();
   const fig = page.locator('#fig-growth');
   await fig.locator('svg[data-drawing="compact"]').waitFor();
